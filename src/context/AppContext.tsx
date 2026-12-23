@@ -1,0 +1,675 @@
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { 
+  ScreenId, 
+  User, 
+  UserRole,
+  SchoolInfo, 
+  Student, 
+  TeacherStaff, 
+  FeeStructureItem, 
+  PaymentTransaction, 
+  Invoice,
+  NotificationItem, 
+  Language,
+  AttendanceRecord,
+  ExamRecord
+  ,AuditLogEntry
+} from '../types';
+import { 
+  INITIAL_SCHOOL, 
+  INITIAL_STUDENTS, 
+  INITIAL_STAFF, 
+  INITIAL_FEE_STRUCTURE, 
+  INITIAL_TRANSACTIONS, 
+  INITIAL_NOTIFICATIONS 
+} from '../data/initialData';
+import { supabase } from '../lib/supabase';
+
+const legacyDemoStorageKeys = [
+  'sims-demo-school-v1',
+  'sims-demo-students-v1',
+  'sims-demo-staff-v1',
+  'sims-demo-fees-v1',
+  'sims-demo-transactions-v1',
+  'sims-demo-invoices-v1',
+  'sims-demo-attendance-v1',
+  'sims-demo-exams-v1'
+];
+const legacyLocalStorageKeys = [
+  'sims-local-school-v1',
+  'sims-local-students-v1',
+  'sims-local-staff-v1',
+  'sims-local-fees-v1',
+  'sims-local-transactions-v1',
+  'sims-local-invoices-v1',
+  'sims-local-attendance-v1',
+  'sims-local-exams-v1'
+];
+
+if (typeof window !== 'undefined') {
+  try {
+    legacyDemoStorageKeys.forEach(key => window.localStorage.removeItem(key));
+  } catch {
+    // The app can still start cleanly if browser storage is unavailable.
+  }
+}
+
+export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
+  admin: [
+    'login',
+    'school_registration',
+    'system_owner',
+    'subscription',
+    'school_setup',
+    'dashboard',
+    'student_directory',
+    'student_profile',
+    'register_student',
+    'academic_performance',
+    'exam_marks_entry',
+    'attendance_tracking',
+    'finance_overview',
+    'fee_structure',
+    'invoicing_payments',
+    'invoicing',
+    'ministry_reporting',
+    'staff_management'
+  ],
+  owner: [
+    'login',
+    'system_owner',
+    'subscription',
+    'school_setup',
+    'school_registration',
+    'dashboard',
+    'student_directory',
+    'student_profile',
+    'register_student',
+    'academic_performance',
+    'exam_marks_entry',
+    'attendance_tracking',
+    'finance_overview',
+    'subscription',
+    'fee_structure',
+    'invoicing_payments',
+    'invoicing',
+    'ministry_reporting',
+    'staff_management'
+  ],
+  teacher: [
+    'login',
+    'exam_marks_entry',
+    'attendance_tracking',
+    'academic_performance',
+    'student_directory',
+    'student_profile'
+  ],
+  bursar: [
+    'login',
+    'finance_overview',
+    'fee_structure',
+    'invoicing_payments',
+    'invoicing',
+    'student_directory',
+    'student_profile'
+  ],
+  receptionist: [
+    'login',
+    'subscription',
+    'student_directory',
+    'student_profile',
+    'register_student',
+    'attendance_tracking'
+  ],
+  inspector: [
+    'login',
+    'ministry_reporting',
+    'academic_performance',
+    'attendance_tracking',
+    'student_directory',
+    'student_profile'
+  ],
+  parent: [
+    'login',
+    'student_profile',
+    'academic_performance',
+    'invoicing_payments',
+    'attendance_tracking'
+  ],
+  student: [
+    'login',
+    'student_profile',
+    'academic_performance',
+    'invoicing_payments',
+    'attendance_tracking'
+  ]
+};
+
+export const ROLE_DEFAULT_SCREENS: Record<UserRole, ScreenId> = {
+  admin: 'dashboard',
+  owner: 'system_owner',
+  teacher: 'exam_marks_entry',
+  bursar: 'finance_overview',
+  receptionist: 'student_directory',
+  inspector: 'ministry_reporting',
+  parent: 'student_profile',
+  student: 'student_profile'
+};
+
+interface AppContextType {
+  // Navigation & User
+  activeScreen: ScreenId;
+  navigateTo: (screen: ScreenId, studentId?: string) => void;
+  currentUser: User | null;
+  databaseStatus: 'connecting' | 'connected' | 'unavailable';
+  enterLocalWorkspace: () => void;
+  setCurrentUser: (user: User | null) => void;
+  loginWithEmail: (email: string, password?: string) => Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole }>;
+  logout: () => void;
+  language: Language;
+  setLanguage: (lang: Language) => void;
+  t: (enText: string, swText: string) => string;
+  isScreenAllowed: (screen: ScreenId, role?: UserRole) => boolean;
+  getAllowedScreens: (role?: UserRole) => ScreenId[];
+  getDefaultScreenForRole: (role?: UserRole) => ScreenId;
+
+  // School Data
+  school: SchoolInfo;
+  updateSchool: (data: Partial<SchoolInfo>) => void;
+
+  // Students
+  students: Student[];
+  selectedStudentId: string;
+  selectedStudent: Student | undefined;
+  setSelectedStudentId: (id: string) => void;
+  addStudent: (student: Omit<Student, 'id'>) => Student;
+  updateStudent: (id: string, data: Partial<Student>) => void;
+
+  // Staff
+  staff: TeacherStaff[];
+  addStaff: (staffMember: Omit<TeacherStaff, 'id'>) => void;
+  updateStaff: (id: string, data: Partial<TeacherStaff>) => void;
+  deleteStaff: (id: string) => void;
+
+  // Finance & Fees
+  feeStructure: FeeStructureItem[];
+  addFeeItem: (item: Omit<FeeStructureItem, 'id'>) => void;
+  deleteFeeItem: (id: string) => void;
+  updateFeeStructure: (items: FeeStructureItem[] | any) => void;
+  transactions: PaymentTransaction[];
+  invoices: Invoice[];
+  addInvoice: (invoice: Invoice) => void;
+  recordPayment: (payment: Omit<PaymentTransaction, 'id' | 'receiptNumber'>) => PaymentTransaction;
+
+  // Attendance
+  attendanceRecords: AttendanceRecord[];
+  markAttendance: (records: AttendanceRecord[]) => void;
+
+  // Marks / Exams
+  examRecords: ExamRecord[];
+  saveExamRecord: (record: ExamRecord) => void;
+
+  // Notifications
+  notifications: NotificationItem[];
+  markNotificationRead: (id: string) => void;
+  dismissNotification: (id: string) => void;
+  addNotification: (notification: Omit<NotificationItem, 'id' | 'time' | 'read'>) => void;
+
+  // Active Receipt / Report Modal trigger
+  activeReceipt: PaymentTransaction | null;
+  setActiveReceipt: (receipt: PaymentTransaction | null) => void;
+  activeReportCardStudent: Student | null;
+  setActiveReportCardStudent: (student: Student | null) => void;
+
+  auditLogs: AuditLogEntry[];
+  addAuditLog: (action: string, details: string) => void;
+}
+
+const AppContext = createContext<AppContextType | undefined>(undefined);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [activeScreen, setActiveScreen] = useState<ScreenId>('login');
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [databaseStatus, setDatabaseStatus] = useState<'connecting' | 'connected' | 'unavailable'>('connecting');
+  const [databaseLoaded, setDatabaseLoaded] = useState(false);
+  const [language, setLanguage] = useState<Language>('en');
+  const [school, setSchool] = useState<SchoolInfo>(INITIAL_SCHOOL);
+  const [students, setStudents] = useState<Student[]>(INITIAL_STUDENTS);
+  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
+  const [staff, setStaff] = useState<TeacherStaff[]>(INITIAL_STAFF);
+  const [feeStructure, setFeeStructure] = useState<FeeStructureItem[]>(INITIAL_FEE_STRUCTURE);
+  const [transactions, setTransactions] = useState<PaymentTransaction[]>(INITIAL_TRANSACTIONS);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
+  const [examRecords, setExamRecords] = useState<ExamRecord[]>([]);
+  const [activeReceipt, setActiveReceipt] = useState<PaymentTransaction | null>(null);
+  const [activeReportCardStudent, setActiveReportCardStudent] = useState<Student | null>(null);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+
+  useEffect(() => {
+    const readLocal = <T,>(key: string, fallback: T): T => {
+      try {
+        const raw = window.localStorage.getItem(key);
+        return raw ? JSON.parse(raw) as T : fallback;
+      } catch {
+        return fallback;
+      }
+    };
+    const clearOldLocalCopies = () => legacyLocalStorageKeys.forEach(key => window.localStorage.removeItem(key));
+
+    const loadDatabase = async () => {
+      try {
+        const response = await fetch('/api/data');
+        if (!response.ok) throw new Error('Local database unavailable.');
+        const data = await response.json();
+        let snapshot = data.snapshot;
+
+        if (!snapshot) {
+          const localSnapshot = {
+            school: readLocal('sims-local-school-v1', INITIAL_SCHOOL),
+            students: readLocal<Student[]>('sims-local-students-v1', []),
+            staff: readLocal<TeacherStaff[]>('sims-local-staff-v1', []),
+            feeStructure: readLocal<FeeStructureItem[]>('sims-local-fees-v1', []),
+            invoices: readLocal<Invoice[]>('sims-local-invoices-v1', []),
+            transactions: readLocal<PaymentTransaction[]>('sims-local-transactions-v1', []),
+            attendanceRecords: readLocal<AttendanceRecord[]>('sims-local-attendance-v1', []),
+            examRecords: readLocal<ExamRecord[]>('sims-local-exams-v1', []),
+            users: [],
+            notifications: [],
+            auditLogs: []
+          };
+          const hasLocalRecords = Boolean(localSnapshot.school.name) || Object.entries(localSnapshot)
+            .filter(([key]) => key !== 'school')
+            .some(([, records]) => Array.isArray(records) && records.length > 0);
+
+          if (hasLocalRecords) {
+            const migrationResponse = await fetch('/api/data', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(localSnapshot)
+            });
+            if (!migrationResponse.ok) throw new Error('Could not migrate existing local records to SQLite.');
+            snapshot = localSnapshot;
+          }
+        }
+
+        if (snapshot) {
+          setSchool(snapshot.school || INITIAL_SCHOOL);
+          setStudents(snapshot.students || []);
+          setStaff(snapshot.staff || []);
+          setFeeStructure(snapshot.feeStructure || []);
+          setTransactions(snapshot.transactions || []);
+          setInvoices(snapshot.invoices || []);
+          setAttendanceRecords(snapshot.attendanceRecords || []);
+          setExamRecords(snapshot.examRecords || []);
+          setNotifications(snapshot.notifications || []);
+          setAuditLogs(snapshot.auditLogs || []);
+        }
+        clearOldLocalCopies();
+        setDatabaseStatus('connected');
+        setDatabaseLoaded(true);
+      } catch {
+        setDatabaseStatus('unavailable');
+      }
+    };
+
+    loadDatabase();
+  }, []);
+
+  useEffect(() => {
+    if (!databaseLoaded) return;
+    fetch('/api/data', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        school,
+        students,
+        staff,
+        feeStructure,
+        invoices,
+        transactions,
+        attendanceRecords,
+        examRecords,
+        users: [],
+        notifications,
+        auditLogs
+      })
+    })
+      .then(response => {
+        if (!response.ok) throw new Error('Local database write failed.');
+        setDatabaseStatus('connected');
+      })
+      .catch(() => setDatabaseStatus('unavailable'));
+  }, [databaseLoaded, school, students, staff, feeStructure, invoices, transactions, attendanceRecords, examRecords, notifications, auditLogs]);
+
+  const selectedStudent = students.find(s => s.id === selectedStudentId) || students[0];
+
+  const getAllowedScreens = (role?: UserRole): ScreenId[] => {
+    if (!role) {
+      return ['login', 'school_registration'];
+    }
+    return ROLE_PERMISSIONS[role] || ['login'];
+  };
+
+  const isScreenAllowed = (screen: ScreenId, role?: UserRole): boolean => {
+    if (screen === 'login') return true;
+    if (!role) return false;
+    const allowed = ROLE_PERMISSIONS[role] || [];
+    return allowed.includes(screen);
+  };
+
+  const getDefaultScreenForRole = (role?: UserRole): ScreenId => {
+    if (!role) return 'login';
+    return ROLE_DEFAULT_SCREENS[role] || 'login';
+  };
+
+  const navigateTo = (screen: ScreenId, studentId?: string) => {
+    if (studentId) {
+      setSelectedStudentId(studentId);
+    }
+
+    // Role-based access validation
+    if (currentUser && screen !== 'login') {
+      if (!isScreenAllowed(screen, currentUser.role)) {
+        const defaultScreen = getDefaultScreenForRole(currentUser.role);
+        addNotification({
+          title: t('Access Restricted', 'Huna Ruhusa ya Sehemu Hii'),
+          message: t(
+            `Your assigned role (${currentUser.roleTitle || currentUser.role}) cannot access this section.`,
+            `Wadhifa wako (${currentUser.roleTitle || currentUser.role}) hauna mamlaka ya kuona ukurasa huu.`
+          ),
+          type: 'warning'
+        });
+        setActiveScreen(defaultScreen);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+    }
+
+    setActiveScreen(screen);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const loginWithEmail = async (email: string, password?: string): Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole }> => {
+    if (!supabase || !password) return { success: false, targetScreen: 'login', role: 'teacher' };
+    const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (error || !data.user) return { success: false, targetScreen: 'login', role: 'teacher' };
+    const candidateRole = data.user.user_metadata?.role;
+    const role: UserRole = ['owner', 'admin', 'teacher', 'bursar', 'receptionist'].includes(candidateRole) ? candidateRole : 'teacher';
+    const targetScreen = getDefaultScreenForRole(role);
+    setCurrentUser({ id: data.user.id, name: data.user.user_metadata?.full_name || data.user.email?.split('@')[0] || 'School user', email: data.user.email || email.trim(), role, roleTitle: role, avatar: data.user.user_metadata?.avatar_url || '' });
+    setActiveScreen(targetScreen);
+    return { success: true, targetScreen, role };
+  };
+
+  const enterLocalWorkspace = () => {
+    const localUser: User = {
+      id: 'local-administrator',
+      name: 'Local Administrator',
+      email: 'local@localhost',
+      role: 'admin',
+      roleTitle: 'Local Development Session',
+      avatar: '',
+      schoolId: school.id,
+      schoolName: school.name || 'Unconfigured School'
+    };
+    setCurrentUser(localUser);
+    setActiveScreen('dashboard');
+  };
+
+  const logout = () => {
+    void supabase?.auth.signOut();
+    setCurrentUser(null);
+    setActiveScreen('login');
+  };
+
+  const t = (enText: string, swText: string) => {
+    return language === 'sw' ? swText : enText;
+  };
+
+  const updateSchool = (data: Partial<SchoolInfo>) => {
+    setSchool(prev => ({ ...prev, ...data }));
+  };
+
+  const addStudent = (studentData: Omit<Student, 'id'>): Student => {
+    const newId = `std_${Date.now()}`;
+    const newStudent: Student = {
+      ...studentData,
+      id: newId
+    };
+    setStudents(prev => [newStudent, ...prev]);
+    setSelectedStudentId(newId);
+    return newStudent;
+  };
+
+  const updateStudent = (id: string, data: Partial<Student>) => {
+    setStudents(prev => prev.map(s => (s.id === id ? { ...s, ...data } : s)));
+  };
+
+  const addStaff = (staffData: Omit<TeacherStaff, 'id'>) => {
+    const newId = `stf_${Date.now()}`;
+    setStaff(prev => [...prev, { ...staffData, id: newId }]);
+  };
+
+  const updateStaff = (id: string, data: Partial<TeacherStaff>) => {
+    setStaff(prev => prev.map(s => (s.id === id ? { ...s, ...data } : s)));
+  };
+
+  const deleteStaff = (id: string) => {
+    setStaff(prev => prev.filter(s => s.id !== id));
+  };
+
+  const addFeeItem = (itemData: Omit<FeeStructureItem, 'id'>) => {
+    const newId = `fee_${Date.now()}`;
+    setFeeStructure(prev => [...(prev || []), { ...itemData, id: newId }]);
+  };
+
+  const deleteFeeItem = (id: string) => {
+    setFeeStructure(prev => (prev || []).filter(item => item.id !== id));
+  };
+
+  const updateFeeStructure = (newItems: FeeStructureItem[] | any) => {
+    if (Array.isArray(newItems)) {
+      setFeeStructure(newItems);
+    } else if (newItems && (newItems.boarderItems || newItems.dayScholarItems)) {
+      setFeeStructure([
+        ...(newItems.boarderItems || []),
+        ...(newItems.dayScholarItems || [])
+      ]);
+    }
+  };
+
+  const recordPayment = (paymentData: Omit<PaymentTransaction, 'id' | 'receiptNumber'>): PaymentTransaction => {
+    const receiptNo = `REC-2025-${Math.floor(10000 + Math.random() * 90000)}`;
+    const newTransaction: PaymentTransaction = {
+      ...paymentData,
+      id: `txn_${Date.now()}`,
+      receiptNumber: receiptNo
+    };
+
+    setTransactions(prev => [newTransaction, ...prev]);
+
+    setInvoices(prev => prev.map(invoice => {
+      if (invoice.id !== paymentData.invoiceId) return invoice;
+      const appliedAmount = Math.min(paymentData.amountTzs, invoice.balanceTzs);
+      const paidAmountTzs = invoice.paidAmountTzs + appliedAmount;
+      const balanceTzs = Math.max(0, invoice.amountTzs - paidAmountTzs);
+      return {
+        ...invoice,
+        paidAmountTzs,
+        balanceTzs,
+        status: balanceTzs === 0 ? 'Paid' : paidAmountTzs > 0 ? 'Partial' : invoice.status
+      };
+    }));
+
+    // Update student fee balance
+    setStudents(prev => prev.map(student => {
+      if (student.id === paymentData.studentId) {
+        const newPaid = student.totalFeesPaid + paymentData.amountTzs;
+        const newBal = Math.max(0, student.totalFeesInvoiced - newPaid);
+        return {
+          ...student,
+          totalFeesPaid: newPaid,
+          balanceDue: newBal,
+          feeStatus: newBal === 0 ? 'Cleared' : newPaid > 0 ? 'Partial' : 'Arrears'
+        };
+      }
+      return student;
+    }));
+
+    return newTransaction;
+  };
+
+  const addInvoice = (invoice: Invoice) => {
+    setInvoices(prev => [invoice, ...prev.filter(existing => existing.id !== invoice.id)]);
+  };
+
+  const markAttendance = (newRecords: AttendanceRecord[]) => {
+    setAttendanceRecords(prev => {
+      const recordsById = new Map(prev.map(record => [record.id, record]));
+      newRecords.forEach(record => recordsById.set(record.id, record));
+      return Array.from(recordsById.values());
+    });
+  };
+
+  const saveExamRecord = (record: ExamRecord) => {
+    setExamRecords(prev => {
+      const idx = prev.findIndex(r => r.id === record.id);
+      if (idx >= 0) {
+        const updated = [...prev];
+        updated[idx] = record;
+        return updated;
+      }
+      return [record, ...prev];
+    });
+
+    if (record.status === 'Published') {
+      setStudents(prev => prev.map(student => {
+        if (student.id !== record.studentId) return student;
+        const subjectName = record.subjectName.toLowerCase();
+        const existingIndex = student.subjects.findIndex(subject =>
+          subject.subjectCode === record.subjectCode || subject.subjectName.toLowerCase() === subjectName
+        );
+        const publishedSubject = {
+          subjectCode: record.subjectCode,
+          subjectName: record.subjectName,
+          subjectNameSw: existingIndex >= 0 ? student.subjects[existingIndex].subjectNameSw : record.subjectName,
+          score: record.totalScore,
+          grade: record.grade,
+          points: record.points,
+          remarks: record.teacherRemarks,
+          teacherName: record.enteredBy
+        };
+        const subjects = [...student.subjects];
+        if (existingIndex >= 0) subjects[existingIndex] = publishedSubject;
+        else subjects.push(publishedSubject);
+
+        const passedPoints = subjects
+          .filter(subject => subject.score >= 30)
+          .map(subject => subject.points)
+          .sort((first, second) => first - second);
+        const hasSevenPassed = passedPoints.length >= 7;
+        const projectedPoints = hasSevenPassed ? passedPoints.slice(0, 7).reduce((sum, points) => sum + points, 0) : 35;
+        const projectedDivision = !hasSevenPassed || projectedPoints > 33 ? 'Division 0'
+          : projectedPoints <= 17 ? 'Division I'
+            : projectedPoints <= 21 ? 'Division II'
+              : projectedPoints <= 25 ? 'Division III'
+                : 'Division IV';
+
+        return { ...student, subjects, projectedPoints, projectedDivision };
+      }));
+    }
+  };
+
+  const markNotificationRead = (id: string) => {
+    setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
+  };
+
+  const dismissNotification = (id: string) => {
+    setNotifications(prev => prev.filter(n => n.id !== id));
+  };
+
+  const addNotification = (notif: Omit<NotificationItem, 'id' | 'time' | 'read'>) => {
+    const newNotif: NotificationItem = {
+      ...notif,
+      id: `notif_${Date.now()}`,
+      time: 'Just now',
+      read: false
+    };
+    setNotifications(prev => [newNotif, ...prev]);
+  };
+
+  const addAuditLog = (action: string, details: string) => {
+    setAuditLogs(prev => [{
+      id: `audit_${Date.now()}`,
+      action,
+      details,
+      actor: currentUser?.email || 'system',
+      time: new Date().toLocaleString()
+    }, ...prev].slice(0, 100));
+  };
+
+  return (
+    <AppContext.Provider value={{
+      activeScreen,
+      navigateTo,
+      currentUser,
+      databaseStatus,
+      enterLocalWorkspace,
+      setCurrentUser,
+      loginWithEmail,
+      logout,
+      language,
+      setLanguage,
+      t,
+      isScreenAllowed,
+      getAllowedScreens,
+      getDefaultScreenForRole,
+      school,
+      updateSchool,
+      students,
+      selectedStudentId,
+      selectedStudent,
+      setSelectedStudentId,
+      addStudent,
+      updateStudent,
+      staff,
+      addStaff,
+      updateStaff,
+      deleteStaff,
+      feeStructure,
+      addFeeItem,
+      deleteFeeItem,
+      updateFeeStructure,
+      transactions,
+      invoices,
+      addInvoice,
+      recordPayment,
+      attendanceRecords,
+      markAttendance,
+      examRecords,
+      saveExamRecord,
+      notifications,
+      markNotificationRead,
+      dismissNotification,
+      addNotification,
+      activeReceipt,
+      setActiveReceipt,
+      activeReportCardStudent,
+      setActiveReportCardStudent,
+      auditLogs,
+      addAuditLog
+    }}>
+      {children}
+    </AppContext.Provider>
+  );
+};
+
+export const useApp = () => {
+  const context = useContext(AppContext);
+  if (!context) {
+    throw new Error('useApp must be used within an AppProvider');
+  }
+  return context;
+};

@@ -1,0 +1,537 @@
+import React, { useState } from 'react';
+import { 
+  UserCheck, 
+  Award, 
+  CalendarCheck, 
+  DollarSign, 
+  FileText, 
+  MessageSquare, 
+  ArrowLeft, 
+  Phone, 
+  Mail, 
+  MapPin, 
+  ShieldCheck, 
+  CheckCircle2, 
+  AlertCircle, 
+  HeartPulse, 
+  Sparkles,
+  BookOpen,
+  Printer,
+  ChevronRight
+} from 'lucide-react';
+import { 
+  ResponsiveContainer, 
+  RadarChart, 
+  PolarGrid, 
+  PolarAngleAxis, 
+  PolarRadiusAxis, 
+  Radar, 
+  BarChart, 
+  Bar, 
+  XAxis, 
+  YAxis, 
+  Tooltip 
+} from 'recharts';
+import { useApp } from '../../context/AppContext';
+import { SendSmsModal } from '../modals/SendSmsModal';
+
+export const StudentProfileScreen: React.FC = () => {
+  const { 
+    selectedStudent, 
+    students,
+    navigateTo, 
+    school, 
+    setActiveReportCardStudent, 
+    setActiveReceipt,
+    transactions,
+    examRecords,
+    t 
+  } = useApp();
+
+  const [activeTab, setActiveTab] = useState<'academics' | 'bio' | 'attendance' | 'finance'>('academics');
+  const [showSmsModal, setShowSmsModal] = useState(false);
+
+  // Fallback to first student if not selected
+  const student = selectedStudent || students[0];
+
+  if (!student) {
+    return (
+      <div className="p-8 text-center text-slate-500">
+        <p>No student found.</p>
+        <button 
+          onClick={() => navigateTo('student_directory')}
+          className="mt-4 px-4 py-2 bg-emerald-700 text-white rounded-xl text-xs font-bold"
+        >
+          Return to Directory
+        </button>
+      </div>
+    );
+  }
+
+  const studentTransactions = (transactions || []).filter(t => t.studentId === student.id || t.gepgControlNumber === student.gepgControlNumber);
+
+  // Subject marks for radar & charts
+  const radarData = (student.subjects || []).map(s => ({
+    subject: s?.subjectName ? s.subjectName.split(' ')[0] : 'Subject',
+    score: s?.score || 0,
+    fullMark: 100
+  }));
+
+  const termTotals = new Map<string, { term: string; total: number; count: number }>();
+  examRecords.filter(record => record.studentId === student.id && record.status === 'Published').forEach(record => {
+    const key = `${record.term} ${record.year}`;
+    const entry = termTotals.get(key) || { term: key, total: 0, count: 0 };
+    entry.total += record.totalScore;
+    entry.count += 1;
+    termTotals.set(key, entry);
+  });
+  const termProgressData = Array.from(termTotals.values(), entry => ({
+    term: entry.term,
+    average: entry.total / entry.count
+  }));
+  const studentAge = student.dob
+    ? Math.max(0, Math.floor((Date.now() - new Date(student.dob).getTime()) / 31557600000))
+    : undefined;
+  const latestVerifiedTransaction = studentTransactions.find(transaction => transaction.status === 'Verified');
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+      {/* Back Navigation Bar */}
+      <div className="flex items-center justify-between">
+        <button
+          onClick={() => navigateTo('student_directory')}
+          className="inline-flex items-center space-x-1.5 text-xs font-bold text-slate-600 hover:text-emerald-700 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{t("Back to Student Directory", "Rudi kwenye Orodha ya Wanafunzi")}</span>
+        </button>
+
+        <div className="flex items-center space-x-2">
+          <button
+            onClick={() => setShowSmsModal(true)}
+            className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold shadow-xs flex items-center space-x-1.5 transition-colors"
+          >
+            <MessageSquare className="w-4 h-4 text-blue-600" />
+            <span>{t("SMS Parent", "Tuma SMS")}</span>
+          </button>
+          <button
+            id="btn-print-report-card"
+            onClick={() => setActiveReportCardStudent(student)}
+            className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-sm flex items-center space-x-1.5 transition-colors"
+          >
+            <FileText className="w-4 h-4 text-emerald-400" />
+            <span>{t("NECTA Report Card", "Ripoti ya NECTA")}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Hero Dossier Header */}
+      <div className="bg-gradient-to-r from-slate-900 via-slate-850 to-emerald-950 border border-slate-800 rounded-2xl p-6 sm:p-8 text-white shadow-xl">
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+          <div className="flex items-center space-x-5">
+            <div className="relative">
+              <img
+                src={student.avatar}
+                alt={student.firstName}
+                className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover ring-4 ring-emerald-500/40 shadow-2xl"
+              />
+              <span className="absolute -bottom-2 -right-2 bg-emerald-500 text-slate-950 font-black text-xs px-2 py-0.5 rounded-full shadow">
+                #{student.rankInClass} Rank
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl sm:text-2xl font-black tracking-tight">
+                  {student.firstName} {student.middleName} {student.lastName}
+                </h1>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-mono font-bold">
+                  {student.projectedDivision}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 text-xs font-medium">
+                  {student.classLevel} - {student.stream}
+                </span>
+              </div>
+
+              <p className="text-xs text-slate-300">
+                NECTA Candidate Index: <span className="font-mono font-bold text-emerald-400">{student.nectaCandidateIndex}</span> • LIN: <span className="font-mono">{student.linNumber}</span>
+              </p>
+              <p className="text-xs text-slate-400">
+                {student.category} • {student.boardingHouse || 'Day Scholar'} • Enrolled: {student.dateEnrolled}
+              </p>
+            </div>
+          </div>
+
+          {/* Quick stats pillbox */}
+          <div className="grid grid-cols-3 gap-3 w-full md:w-auto text-center text-xs">
+            <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
+              <span className="text-[10px] text-slate-400 uppercase font-semibold">{t("GPA Score", "GPA")}</span>
+              <p className="text-lg font-black text-emerald-400 font-mono">{(student.currentGpa ?? 0).toFixed(2)}</p>
+            </div>
+            <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
+              <span className="text-[10px] text-slate-400 uppercase font-semibold">{t("Attendance", "Mahudhurio")}</span>
+              <p className="text-lg font-black text-blue-400 font-mono">{student.attendanceRate ?? 100}%</p>
+            </div>
+            <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
+              <span className="text-[10px] text-slate-400 uppercase font-semibold">{t("Fee Status", "Ada")}</span>
+              <p className="text-sm font-black text-emerald-400 uppercase mt-1">{student.feeStatus || 'Cleared'}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Profile Dossier Tabs */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="flex border-b border-slate-200 bg-slate-50 px-6 gap-6 overflow-x-auto text-xs font-bold">
+          {[
+            { id: 'academics', label: t("1. NECTA Academic Performance", "1. Matokeo ya NECTA"), icon: Award },
+            { id: 'bio', label: t("2. Guardian & Medical Bio", "2. Taarifa Binafsi & Mzazi"), icon: UserCheck },
+            { id: 'attendance', label: t("3. Attendance & Conduct", "3. Mahudhurio na Tabia"), icon: CalendarCheck },
+            { id: 'finance', label: t("4. Fees & GePG Statement", "4. Ankara za Ada na GePG"), icon: DollarSign }
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id as any)}
+                className={`py-4 flex items-center space-x-2 border-b-2 transition-all whitespace-nowrap ${
+                  isActive
+                    ? 'border-emerald-600 text-emerald-700 font-extrabold'
+                    : 'border-transparent text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="p-6 sm:p-8">
+          {/* TAB 1: ACADEMICS & NECTA */}
+          {activeTab === 'academics' && (
+            <div className="space-y-6 animate-in fade-in duration-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
+                    {t("Form 4 Science Core Subject Breakdown & Continuous Assessment", "Matokeo ya Masomo ya Sayansi Kidato cha 4")}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {t("NECTA Scale: A (75-100, 1 pt), B (65-74, 2 pts), C (45-64, 3 pts), D (30-44, 4 pts), F (0-29, 5 pts)", "Viwango vya NECTA")}
+                  </p>
+                </div>
+                <div className="px-3 py-1 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-bold text-emerald-800">
+                  {student.projectedDivision === 'Pending' ? t('No published results yet', 'Hakuna matokeo yaliyochapishwa') : `${t('Projected Points:', 'Pointi:')} ${student.projectedPoints} (${student.projectedDivision})`}
+                </div>
+              </div>
+
+              {/* Subject Table */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                      <th className="p-3">Code</th>
+                      <th className="p-3">{t("Subject", "Somo")}</th>
+                      <th className="p-3 text-center">{t("Score %", "Alama %")}</th>
+                      <th className="p-3 text-center">{t("Grade", "Daraja")}</th>
+                      <th className="p-3 text-center">{t("NECTA Points", "Pointi")}</th>
+                      <th className="p-3">{t("Teacher Remarks", "Maoni ya Mwalimu")}</th>
+                      <th className="p-3">{t("Teacher", "Mwalimu")}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(student.subjects || []).map((sub, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50/50">
+                        <td className="p-3 font-mono font-semibold text-slate-500">{sub.subjectCode}</td>
+                        <td className="p-3 font-bold text-slate-900">
+                          {sub.subjectName} <span className="text-[11px] text-slate-500 font-normal">({sub.subjectNameSw})</span>
+                        </td>
+                        <td className="p-3 text-center font-bold text-slate-900">{sub.score}%</td>
+                        <td className="p-3 text-center">
+                          <span className={`inline-block w-6 py-0.5 rounded font-black text-xs text-center ${
+                            sub.grade === 'A' ? 'bg-emerald-100 text-emerald-800' :
+                            sub.grade === 'B' ? 'bg-blue-100 text-blue-800' :
+                            sub.grade === 'C' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
+                          }`}>
+                            {sub.grade}
+                          </span>
+                        </td>
+                        <td className="p-3 text-center font-mono font-bold text-slate-800">{sub.points}</td>
+                        <td className="p-3 text-slate-700 italic text-[11px]">{sub.remarks}</td>
+                        <td className="p-3 text-slate-500 text-[11px]">{sub.teacherName}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Visual Performance Charts */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4">
+                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
+                  <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+                    {t("Subject Competence Radar (Out of 100%)", "Uwezo wa Masomo (Kati ya 100%)")}
+                  </h4>
+                  <div className="h-56">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <RadarChart data={radarData}>
+                        <PolarGrid />
+                        <PolarAngleAxis dataKey="subject" tick={{ fontSize: 10 }} />
+                        <PolarRadiusAxis domain={[0, 100]} />
+                        <Radar name={`${student.firstName} ${student.lastName}`} dataKey="score" stroke="#059669" fill="#059669" fillOpacity={0.4} />
+                      </RadarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
+                  <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+                    {t("Published Assessment Average by Term", "Wastani wa Mitihani Iliyochapishwa kwa Muhula")}
+                  </h4>
+                  <div className="h-56">
+                    {termProgressData.length ? (
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={termProgressData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                          <XAxis dataKey="term" tick={{ fontSize: 10 }} />
+                          <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
+                          <Tooltip />
+                          <Bar dataKey="average" fill="#0284c7" radius={[6, 6, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    ) : <p className="h-full flex items-center justify-center text-xs text-slate-500">No published assessments yet.</p>}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: BIO & GUARDIAN */}
+          {activeTab === 'bio' && (
+            <div className="space-y-6 animate-in fade-in duration-200 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Guardian Particulars */}
+                <div className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-4">
+                  <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm border-b border-slate-200 pb-2">
+                    <UserCheck className="w-4 h-4 text-emerald-700" />
+                    <span>{t("Primary Parent / Guardian Particulars", "Taarifa za Mzazi / Mlezi")}</span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div>
+                      <span className="text-slate-500">{t("Guardian Full Name", "Jina Kamili la Mzazi")}:</span>
+                      <p className="font-bold text-slate-900 text-sm">{student.guardianName} ({student.guardianRelation})</p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">{t("Occupation / Institution", "Kazi / Taasisi")}:</span>
+                      <p className="font-semibold text-slate-800">{student.guardianOccupation}</p>
+                    </div>
+                    <div className="flex items-center space-x-4">
+                      <div>
+                        <span className="text-slate-500">{t("Phone (+255)", "Namba ya Simu")}:</span>
+                        <p className="font-mono font-bold text-emerald-800">{student.guardianPhone}</p>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">{t("Emergency Contact", "Simu ya Dharura")}:</span>
+                        <p className="font-mono font-medium text-slate-700">{student.emergencyContact}</p>
+                      </div>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">{t("Residential Address", "Mahali Anapoishi")}:</span>
+                      <p className="font-medium text-slate-800">{student.residentialAddress}, {student.region}</p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Medical & Student Particulars */}
+                <div className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-4">
+                  <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm border-b border-slate-200 pb-2">
+                    <HeartPulse className="w-4 h-4 text-rose-600" />
+                    <span>{t("Medical & Boarding Information", "Afya na Makazi ya Hosteli")}</span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div>
+                      <span className="text-slate-500">{t("Boarding Accommodation", "Hosteli")}:</span>
+                      <p className="font-bold text-slate-900">{student.boardingHouse || 'Day Scholar'}</p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">{t("Medical Conditions / Allergies", "Hali ya Kiafya / Mzio")}:</span>
+                      <p className="font-semibold text-slate-800 bg-rose-50 border border-rose-200 p-2 rounded-lg text-rose-900 mt-1">
+                        {student.medicalConditions || 'No chronic health issues reported.'}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">{t("Special Needs Accommodation", "Mahitaji Maalum")}:</span>
+                      <p className="text-slate-800">{student.specialNeeds || 'None'}</p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">{t("Date of Birth & Age", "Tarehe ya Kuzaliwa")}:</span>
+                      <p className="text-slate-800 font-medium">{student.dob || 'Date of birth not recorded'}{studentAge !== undefined ? ` (${studentAge} years)` : ''}</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: ATTENDANCE & CONDUCT */}
+          {activeTab === 'attendance' && (
+            <div className="space-y-6 animate-in fade-in duration-200 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 text-center">
+                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
+                  <span className="text-slate-500 font-semibold">{t("Overall Attendance", "Mahudhurio")}</span>
+                  <p className="text-2xl font-black text-emerald-800 font-mono mt-1">{student.attendanceRate}%</p>
+                </div>
+                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                  <span className="text-slate-500 font-semibold">{t("Days Present", "Siku Alizohudhuria")}</span>
+                  <p className="text-2xl font-black text-slate-900 font-mono mt-1">{student.daysPresent}</p>
+                </div>
+                <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl">
+                  <span className="text-slate-500 font-semibold">{t("Excused Absences", "Uduru wa Ruhusa")}</span>
+                  <p className="text-2xl font-black text-amber-800 font-mono mt-1">{student.daysExcused}</p>
+                </div>
+                <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl">
+                  <span className="text-slate-500 font-semibold">{t("Unexcused Absences", "Kutohudhuria")}</span>
+                  <p className="text-2xl font-black text-rose-800 font-mono mt-1">{student.daysAbsent}</p>
+                </div>
+              </div>
+
+              {/* Conduct & Extracurricular */}
+              <div className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
+                <h4 className="font-bold text-slate-900 text-sm">
+                  {t("Discipline, Leadership & Extracurricular Activities", "Nidhamu, Uongozi na Michezo")}
+                </h4>
+                <div className="flex items-center space-x-2">
+                  <span className="text-slate-600">{t("Conduct Grade:", "Daraja la Tabia:")}</span>
+                  <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 font-bold rounded">
+                    {student.conductGrade === 'Pending' ? 'Not assessed' : `Grade ${student.conductGrade}`}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-600 font-medium">{t("Roles & Clubs:", "Nafasi za Uongozi:")}</span>
+                  <div className="flex flex-wrap gap-2 mt-1.5">
+                    {(student.extracurricular || []).map((ex, i) => (
+                      <span key={i} className="px-3 py-1 bg-white border border-slate-300 rounded-full font-semibold text-slate-800">
+                        ⭐ {ex}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-slate-200">
+                  <span className="text-slate-600 font-medium">{t("Academic Master Remarks:", "Maoni ya Mwalimu Mkuu wa Taaluma:")}</span>
+                  <p className="italic text-slate-700 mt-1 bg-white p-3 rounded-lg border border-slate-200">
+                    "{student.headmasterRemarks}"
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: FEES & GEPG */}
+          {activeTab === 'finance' && (
+            <div className="space-y-6 animate-in fade-in duration-200 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
+                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                  <span className="text-slate-500 font-semibold">{t("Total Annual Invoiced", "Jumla ya Ada")}</span>
+                  <p className="text-xl font-black text-slate-900 font-mono mt-1">
+                    TZS {(student.totalFeesInvoiced ?? 0).toLocaleString()}
+                  </p>
+                </div>
+                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
+                  <span className="text-slate-500 font-semibold">{t("Total Amount Paid", "Kiasi Kilicholipwa")}</span>
+                  <p className="text-xl font-black text-emerald-800 font-mono mt-1">
+                    TZS {(student.totalFeesPaid ?? 0).toLocaleString()}
+                  </p>
+                </div>
+                <div className="p-4 bg-blue-50 border border-blue-200 rounded-xl">
+                  <span className="text-slate-500 font-semibold">{t("Balance Due", "Baki")}</span>
+                  <p className="text-xl font-black text-blue-900 font-mono mt-1">
+                    TZS {(student.balanceDue ?? 0).toLocaleString()} ({student.feeStatus || 'Cleared'})
+                  </p>
+                </div>
+              </div>
+
+              {/* GePG Control No Card */}
+              <div className="p-5 bg-gradient-to-r from-emerald-950 to-slate-900 rounded-2xl text-white flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div>
+                  <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider">
+                    GePG connection status
+                  </span>
+                  <h4 className="text-xl font-black font-mono tracking-widest text-emerald-300 mt-1">
+                    {student.gepgControlNumber || 'Not connected'}
+                  </h4>
+                  <p className="text-[11px] text-slate-400">
+                    A live control number and payment channels require an authorized GePG integration.
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => latestVerifiedTransaction && setActiveReceipt(latestVerifiedTransaction)}
+                  disabled={!latestVerifiedTransaction}
+                  className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl shadow-md transition-colors flex items-center space-x-1.5 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>{latestVerifiedTransaction ? t("View Recorded Receipt", "Tazama Stakabadhi") : t("No Verified Receipt", "Hakuna Stakabadhi")}</span>
+                </button>
+              </div>
+
+              {/* Transactions History */}
+              <div>
+                <h4 className="font-bold text-slate-800 text-sm mb-3">
+                  {t("Payment History & Reconciled Receipts", "Historia ya Malipo")}
+                </h4>
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                        <th className="p-3">Receipt No</th>
+                        <th className="p-3">Date</th>
+                        <th className="p-3">Channel</th>
+                        <th className="p-3">Reference</th>
+                        <th className="p-3 text-right">Amount (TZS)</th>
+                        <th className="p-3 text-center">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {studentTransactions.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="p-4 text-center text-slate-400">
+                            {t("No transaction history recorded yet.", "Hakuna kumbukumbu za malipo bado.")}
+                          </td>
+                        </tr>
+                      ) : (
+                        studentTransactions.map((txn) => (
+                          <tr key={txn.id} className="hover:bg-slate-50/50">
+                            <td className="p-3 font-mono font-bold text-slate-900">{txn.receiptNumber}</td>
+                            <td className="p-3 text-slate-600">{txn.date}</td>
+                            <td className="p-3 font-semibold text-slate-800">{txn.paymentMethod}</td>
+                            <td className="p-3 font-mono text-slate-500">{txn.transactionReference}</td>
+                            <td className="p-3 text-right font-mono font-bold text-emerald-700">
+                              TZS {(txn.amountTzs ?? 0).toLocaleString()}
+                            </td>
+                            <td className="p-3 text-center">
+                              <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold text-[10px]">
+                                {txn.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* SMS Modal */}
+      <SendSmsModal
+        student={student}
+        isOpen={showSmsModal}
+        onClose={() => setShowSmsModal(false)}
+      />
+    </div>
+  );
+};

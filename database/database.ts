@@ -1,0 +1,299 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export type SubscriptionPayment = {
+  id: string;
+  schoolId: string;
+  packageName: string;
+  billingCycle: 'monthly' | 'yearly';
+  amount: number;
+  currency: 'TZS';
+  status: 'pending' | 'paid' | 'failed';
+  createdAt: string;
+  paidAt?: string;
+  providerReference?: string;
+};
+
+const collections = [
+  'students',
+  'staff',
+  'feeStructure',
+  'invoices',
+  'transactions',
+  'attendanceRecords',
+  'examRecords',
+  'users',
+  'notifications',
+  'auditLogs'
+] as const;
+
+export type DataSnapshot = {
+  school: Record<string, unknown>;
+} & Record<typeof collections[number], Record<string, unknown>[]>;
+
+export type DatabaseBackup = {
+  formatVersion: 1;
+  createdAt: string;
+  snapshots: DataSnapshot[];
+  subscriptionPayments: SubscriptionPayment[];
+};
+
+const databasePath = path.resolve(process.env.SIMS_DATABASE_PATH || './data/sims-local.sqlite');
+fs.mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });
+
+export const database = new DatabaseSync(databasePath);
+database.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+database.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+const migrationsDirectory = fileURLToPath(new URL('./migrations/', import.meta.url));
+const appliedMigrations = new Set((database.prepare('SELECT version FROM schema_migrations').all() as { version: string }[]).map(row => row.version));
+for (const migration of fs.readdirSync(migrationsDirectory).filter(file => /^\d+_.+\.sql$/.test(file)).sort()) {
+  const version = migration.slice(0, -4);
+  if (appliedMigrations.has(version)) continue;
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    database.exec(fs.readFileSync(path.join(migrationsDirectory, migration), 'utf8'));
+    database.prepare('INSERT INTO schema_migrations (version) VALUES (?)').run(version);
+    database.exec('COMMIT');
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw error;
+  }
+}
+fs.chmodSync(databasePath, 0o600);
+
+const recordCollections = collections as readonly string[];
+
+const loadSnapshotForSchool = (schoolId: string, profileJson: string): DataSnapshot => {
+  const snapshot = { school: JSON.parse(profileJson) } as DataSnapshot;
+  recordCollections.forEach(collection => {
+    snapshot[collection as typeof collections[number]] = [];
+  });
+
+  const rows = database.prepare('SELECT collection, payload_json FROM school_records WHERE school_id = ? ORDER BY created_at').all(schoolId) as { collection: string; payload_json: string }[];
+  rows.forEach(row => snapshot[row.collection as typeof collections[number]].push(JSON.parse(row.payload_json)));
+  return snapshot;
+};
+
+export const loadDataSnapshot = (): DataSnapshot | null => {
+  const schoolRow = database.prepare('SELECT id, profile_json FROM schools ORDER BY updated_at DESC LIMIT 1').get() as { id: string; profile_json: string } | undefined;
+  return schoolRow ? loadSnapshotForSchool(schoolRow.id, schoolRow.profile_json) : null;
+};
+
+export const createDatabaseBackup = (): DatabaseBackup => {
+  const schools = database.prepare('SELECT id, profile_json FROM schools ORDER BY id').all() as { id: string; profile_json: string }[];
+  return {
+    formatVersion: 1,
+    createdAt: new Date().toISOString(),
+    snapshots: schools.map(school => loadSnapshotForSchool(school.id, school.profile_json)),
+    subscriptionPayments: listSubscriptionPayments()
+  };
+};
+
+const validateDataSnapshot = (snapshot: DataSnapshot): void => {
+  if (!snapshot || typeof snapshot !== 'object' || !snapshot.school || typeof snapshot.school !== 'object') {
+    throw new Error('A school profile is required.');
+  }
+  if (typeof snapshot.school.id !== 'string' || !snapshot.school.id.trim() || snapshot.school.id.length > 120) {
+    throw new Error('School id must be a non-empty string of at most 120 characters.');
+  }
+  if (!Array.isArray(snapshot.school.classLevels)) throw new Error('School classLevels must be an array.');
+
+  const isIsoDate = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+  const isNonNegativeAmount = (value: unknown) => Number.isFinite(value) && Number(value) >= 0;
+  const studentIds = new Set<string>();
+  const admissionNumbers = new Set<string>();
+
+  collections.forEach(collection => {
+    const records = snapshot[collection];
+    if (!Array.isArray(records)) throw new Error(`Collection ${collection} must be an array.`);
+    const ids = new Set<string>();
+    records.forEach((record, index) => {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) {
+        throw new Error(`${collection}[${index}] must be an object.`);
+      }
+      if (typeof record.id !== 'string' || !record.id.trim() || record.id.length > 200) {
+        throw new Error(`${collection}[${index}] requires a non-empty id of at most 200 characters.`);
+      }
+      if (ids.has(record.id)) throw new Error(`${collection} contains duplicate id ${record.id}.`);
+      ids.add(record.id);
+
+      if (collection === 'students') {
+        if (typeof record.firstName !== 'string' || !record.firstName.trim() || typeof record.lastName !== 'string' || !record.lastName.trim()) {
+          throw new Error(`Student ${record.id} requires first and last names.`);
+        }
+        if (!['Female', 'Male'].includes(String(record.gender)) || !['Boarder', 'Day Scholar'].includes(String(record.category))) {
+          throw new Error(`Student ${record.id} has an invalid gender or category.`);
+        }
+        if (typeof record.admissionNumber !== 'string' || !record.admissionNumber.trim()) throw new Error(`Student ${record.id} requires an admission number.`);
+        const admissionNumber = record.admissionNumber.trim().toLocaleUpperCase();
+        if (admissionNumbers.has(admissionNumber)) throw new Error(`Student admission number ${record.admissionNumber} is duplicated.`);
+        if (!isIsoDate(record.dob) || !isIsoDate(record.dateEnrolled) || Date.parse(`${record.dob}T00:00:00Z`) > Date.now()) {
+          throw new Error(`Student ${record.id} requires valid dates of birth and enrolment.`);
+        }
+        if (![record.totalFeesInvoiced, record.totalFeesPaid, record.balanceDue].every(isNonNegativeAmount)) {
+          throw new Error(`Student ${record.id} has invalid fee totals.`);
+        }
+        studentIds.add(record.id);
+        admissionNumbers.add(admissionNumber);
+      }
+      if (collection === 'staff') {
+        if (typeof record.fullName !== 'string' || !record.fullName.trim() || typeof record.email !== 'string' || !record.email.includes('@')) {
+          throw new Error(`Staff record ${record.id} requires a name and valid email.`);
+        }
+      }
+      if (collection === 'feeStructure') {
+        if (typeof record.name !== 'string' || !record.name.trim() || !Number.isFinite(record.amountTzs) || Number(record.amountTzs) < 0) {
+          throw new Error(`Fee item ${record.id} requires a name and non-negative amount.`);
+        }
+      }
+      if (collection === 'invoices') {
+        if (!Number.isFinite(record.amountTzs) || Number(record.amountTzs) <= 0 || !isNonNegativeAmount(record.paidAmountTzs) || !isNonNegativeAmount(record.balanceTzs) || !isIsoDate(record.dueDate)) {
+          throw new Error(`Invoice ${record.id} has an invalid amount or balance.`);
+        }
+        if (Number(record.paidAmountTzs) + Number(record.balanceTzs) !== Number(record.amountTzs)) throw new Error(`Invoice ${record.id} totals do not reconcile.`);
+      }
+      if (collection === 'transactions' && (!Number.isFinite(record.amountTzs) || Number(record.amountTzs) <= 0)) {
+        throw new Error(`Transaction ${record.id} must have a positive amount.`);
+      }
+      if (collection === 'attendanceRecords' && !['Present', 'Absent', 'Excused', 'Dispensary'].includes(String(record.status))) {
+        throw new Error(`Attendance record ${record.id} has an invalid status.`);
+      }
+      if (collection === 'attendanceRecords' && !isIsoDate(record.date)) throw new Error(`Attendance record ${record.id} requires a valid date.`);
+      if (collection === 'examRecords') {
+        const ca = Number(record.continuousAssessment);
+        const exam = Number(record.finalExamScore);
+        const total = Number(record.totalScore);
+        if (![ca, exam, total].every(Number.isFinite) || ca < 0 || ca > 30 || exam < 0 || exam > 70 || total !== ca + exam) {
+          throw new Error(`Exam record ${record.id} must satisfy CA /30 + final exam /70 = total /100.`);
+        }
+      }
+      JSON.stringify(record);
+    });
+  });
+
+  const referencesStudent = (collection: 'invoices' | 'transactions' | 'attendanceRecords' | 'examRecords') => {
+    snapshot[collection].forEach(record => {
+      if (typeof record.studentId !== 'string' || !studentIds.has(record.studentId)) throw new Error(`${collection} record ${record.id} references an unknown student.`);
+    });
+  };
+  referencesStudent('invoices');
+  referencesStudent('transactions');
+  referencesStudent('attendanceRecords');
+  referencesStudent('examRecords');
+};
+
+const writeSnapshot = (snapshot: DataSnapshot, now: string): void => {
+  const schoolId = String(snapshot.school.id);
+  database.prepare(`
+    INSERT INTO schools (id, profile_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET profile_json = excluded.profile_json, updated_at = excluded.updated_at
+  `).run(schoolId, JSON.stringify(snapshot.school), now, now);
+
+  database.prepare('DELETE FROM school_records WHERE school_id = ?').run(schoolId);
+  const insertRecord = database.prepare(`
+    INSERT INTO school_records (school_id, collection, record_id, payload_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+
+  collections.forEach(collection => {
+    snapshot[collection].forEach(record => {
+      insertRecord.run(schoolId, collection, String(record.id), JSON.stringify(record), now, now);
+    });
+  });
+};
+
+export const saveDataSnapshot = (snapshot: DataSnapshot): void => {
+  validateDataSnapshot(snapshot);
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    writeSnapshot(snapshot, new Date().toISOString());
+    database.exec('COMMIT');
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw error;
+  }
+};
+
+export const getPaymentConfig = (schoolId: string) => database.prepare(
+  'SELECT merchant_id AS merchantId, encrypted_api_key AS apiKey FROM payment_configs WHERE school_id = ?'
+).get(schoolId) as { merchantId: string; apiKey: string } | undefined;
+
+export const setPaymentConfig = (schoolId: string, merchantId: string, encryptedApiKey: string): void => {
+  database.prepare(`
+    INSERT INTO payment_configs (school_id, merchant_id, encrypted_api_key, updated_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(school_id) DO UPDATE SET merchant_id = excluded.merchant_id,
+      encrypted_api_key = excluded.encrypted_api_key, updated_at = excluded.updated_at
+  `).run(schoolId, merchantId, encryptedApiKey, new Date().toISOString());
+};
+
+export const listSubscriptionPayments = (schoolId?: string): SubscriptionPayment[] => {
+  const rows = schoolId
+    ? database.prepare('SELECT * FROM subscription_payments WHERE school_id = ? ORDER BY created_at DESC').all(schoolId)
+    : database.prepare('SELECT * FROM subscription_payments ORDER BY created_at DESC').all();
+  return (rows as Record<string, unknown>[]).map(row => ({
+    id: String(row.id),
+    schoolId: String(row.school_id),
+    packageName: String(row.package_name),
+    billingCycle: row.billing_cycle as SubscriptionPayment['billingCycle'],
+    amount: Number(row.amount),
+    currency: 'TZS',
+    status: row.status as SubscriptionPayment['status'],
+    createdAt: String(row.created_at),
+    paidAt: row.paid_at ? String(row.paid_at) : undefined,
+    providerReference: row.provider_reference ? String(row.provider_reference) : undefined
+  }));
+};
+
+export const getSubscriptionPayment = (paymentId: string): SubscriptionPayment | undefined =>
+  listSubscriptionPayments().find(payment => payment.id === paymentId);
+
+export const createSubscriptionPayment = (payment: SubscriptionPayment): void => {
+  database.prepare(`
+    INSERT INTO subscription_payments
+      (id, school_id, package_name, billing_cycle, amount, currency, status, created_at, paid_at, provider_reference)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(payment.id, payment.schoolId, payment.packageName, payment.billingCycle, payment.amount,
+    payment.currency, payment.status, payment.createdAt, payment.paidAt || null, payment.providerReference || null);
+};
+
+export const updateSubscriptionPayment = (payment: SubscriptionPayment): void => {
+  database.prepare(`
+    UPDATE subscription_payments SET status = ?, paid_at = ?, provider_reference = ? WHERE id = ?
+  `).run(payment.status, payment.paidAt || null, payment.providerReference || null, payment.id);
+};
+
+export const listConfiguredPaymentSchoolIds = (): string[] => (database.prepare(
+  'SELECT school_id FROM payment_configs ORDER BY school_id'
+).all() as { school_id: string }[]).map(row => row.school_id);
+
+export const restoreDatabaseBackup = (backup: DatabaseBackup): void => {
+  if (!backup || backup.formatVersion !== 1 || !Array.isArray(backup.snapshots) || !Array.isArray(backup.subscriptionPayments)) {
+    throw new Error('Backup format is invalid or unsupported.');
+  }
+  backup.snapshots.forEach(validateDataSnapshot);
+  const schoolIds = new Set(backup.snapshots.map(snapshot => snapshot.school.id));
+  if (schoolIds.size !== backup.snapshots.length) throw new Error('Backup contains duplicate school ids.');
+  backup.subscriptionPayments.forEach(payment => {
+    if (!payment.id || !payment.schoolId || !payment.packageName || !Number.isInteger(payment.amount) || payment.amount <= 0 ||
+      !['monthly', 'yearly'].includes(payment.billingCycle) || !['pending', 'paid', 'failed'].includes(payment.status)) {
+      throw new Error(`Subscription payment ${payment.id || '(unknown)'} is invalid.`);
+    }
+    if (!schoolIds.has(payment.schoolId)) throw new Error(`Subscription payment ${payment.id} references an unknown school.`);
+  });
+
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    database.exec('DELETE FROM payment_configs; DELETE FROM subscription_payments; DELETE FROM school_records; DELETE FROM schools;');
+    const now = new Date().toISOString();
+    backup.snapshots.forEach(snapshot => writeSnapshot(snapshot, now));
+    backup.subscriptionPayments.forEach(createSubscriptionPayment);
+    database.exec('COMMIT');
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw error;
+  }
+};

@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const testDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'edugov-storage-'));
+process.env.SIMS_DATABASE_PATH = path.join(testDirectory, 'sims.sqlite');
+const storage = await import('../database/database.ts');
+
+const snapshot = (schoolId: string, admissionNumber: string) => ({
+  school: { id: schoolId, classLevels: ['Form 1'], name: schoolId },
+  students: [{ id: `${schoolId}-student`, admissionNumber, firstName: 'Asha', middleName: '', lastName: 'Moshi', gender: 'Female', dob: '2012-01-02', classLevel: 'Form 1', stream: 'A', category: 'Day Scholar', dateEnrolled: '2026-01-10', totalFeesInvoiced: 0, totalFeesPaid: 0, balanceDue: 0 }],
+  staff: [], feeStructure: [], invoices: [], transactions: [], attendanceRecords: [], examRecords: [], users: [], notifications: [], auditLogs: []
+});
+
+test('backup restore round-trip preserves separate schools', () => {
+  storage.saveDataSnapshot(snapshot('school-one', 'ADM-001'));
+  storage.saveDataSnapshot(snapshot('school-two', 'ADM-002'));
+  storage.createSubscriptionPayment({
+    id: 'payment-one', schoolId: 'school-one', packageName: 'Starter', billingCycle: 'monthly',
+    amount: 15000, currency: 'TZS', status: 'paid', createdAt: '2026-02-01T00:00:00.000Z', paidAt: '2026-02-01T00:01:00.000Z'
+  });
+  const backup = storage.createDatabaseBackup();
+  assert.equal(backup.snapshots.length, 2);
+
+  storage.saveDataSnapshot(snapshot('school-one', 'ADM-003'));
+  storage.restoreDatabaseBackup(backup);
+  const restored = storage.createDatabaseBackup();
+  assert.deepEqual(restored.snapshots.map(item => item.school.id), ['school-one', 'school-two']);
+  assert.equal(restored.snapshots.find(item => item.school.id === 'school-one')?.students[0].admissionNumber, 'ADM-001');
+  assert.equal(restored.subscriptionPayments[0].schoolId, 'school-one');
+});
+
+test('duplicate admission numbers and cross-school record references are rejected', () => {
+  const invalid = snapshot('school-three', 'ADM-010');
+  invalid.students.push({ ...invalid.students[0], id: 'second-student', admissionNumber: 'adm-010' });
+  assert.throws(() => storage.saveDataSnapshot(invalid), /admission number/i);
+
+  const isolated = snapshot('school-four', 'ADM-011');
+  isolated.attendanceRecords.push({ id: 'attendance-1', date: '2026-02-03', studentId: 'school-one-student', status: 'Present' });
+  assert.throws(() => storage.saveDataSnapshot(isolated), /unknown student/i);
+});
+
+test.after(() => fs.rmSync(testDirectory, { recursive: true, force: true }));

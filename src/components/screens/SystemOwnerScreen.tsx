@@ -1,0 +1,848 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Building2, DollarSign, Users, ShieldCheck, Plus, CheckCircle2, TrendingUp, ArrowRight, Landmark, CalendarCheck2, Pencil, Save, X, Download, ClipboardList, LogOut } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+
+type OwnerSchool = {
+  id: string;
+  name: string;
+  region: string;
+  packageName: 'Starter' | 'Growth' | 'Enterprise';
+  monthlyFee: number;
+  billingCycle: 'monthly' | 'yearly';
+  billedAmount: number;
+  trialDays?: number;
+  trialEndsOn?: string;
+  status: 'Active' | 'Pending Approval' | 'Trial' | 'Expired' | 'Suspended';
+  registeredOn: string;
+  contactName: string;
+  contactEmail: string;
+  assistantName?: string;
+  assistantEmail?: string;
+};
+
+type OwnerPayment = {
+  id: string;
+  schoolId: string;
+  packageName: string;
+  billingCycle: 'monthly' | 'yearly';
+  amount: number;
+  status: 'pending' | 'paid' | 'failed';
+  createdAt: string;
+};
+
+const defaultPackagePlans = [
+  {
+    name: 'Starter',
+    monthlyFee: 50000,
+    description: 'For small schools starting digital management',
+    features: ['Student directory', 'Fee tracking', 'Basic reporting', '1 admin account']
+  },
+  {
+    name: 'Growth',
+    monthlyFee: 95000,
+    description: 'For growing schools with multiple departments',
+    features: ['Everything in Starter', 'Attendance + marks', 'SMS alerts', '3 admin seats', 'Online payments']
+  },
+  {
+    name: 'Enterprise',
+    monthlyFee: 180000,
+    description: 'Full school operations and governance suite',
+    features: ['Everything in Growth', 'Custom onboarding', 'Dedicated support', 'Unlimited modules', 'Online payments']
+  }
+];
+
+export const SystemOwnerScreen: React.FC = () => {
+  const { addNotification, auditLogs, addAuditLog, logout } = useApp();
+  const [schools, setSchools] = useState<OwnerSchool[]>([]);
+  const [packagePlans, setPackagePlans] = useState(defaultPackagePlans);
+  const [editingPlan, setEditingPlan] = useState<string | null>(null);
+  const [editingFee, setEditingFee] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [showPricingReview, setShowPricingReview] = useState(false);
+  const [paymentModel, setPaymentModel] = useState({
+    setupFee: '150000',
+    contractMonths: '12',
+    billingCycle: 'Monthly',
+    supportTier: 'Priority'
+  });
+  const [ownerPayments, setOwnerPayments] = useState<OwnerPayment[]>([]);
+  const [editingSchoolId, setEditingSchoolId] = useState<string | null>(null);
+    const [schoolQuery, setSchoolQuery] = useState('');
+    const [schoolStatusFilter, setSchoolStatusFilter] = useState<'All' | OwnerSchool['status']>('All');
+  const [schoolEdit, setSchoolEdit] = useState({
+    packageName: 'Growth' as OwnerSchool['packageName'],
+    billingCycle: 'monthly' as 'monthly' | 'yearly',
+    status: 'Active' as OwnerSchool['status'],
+    contactName: '',
+    contactEmail: '',
+    assistantName: '',
+    assistantEmail: '',
+    newPassword: ''
+  });
+  const [form, setForm] = useState({
+    name: '',
+    region: 'Dar es Salaam',
+    packageName: 'Growth' as OwnerSchool['packageName'],
+    contactName: '',
+    contactEmail: '',
+    monthlyFee: '95000',
+    billingCycle: 'monthly' as 'monthly' | 'yearly',
+    status: 'Trial' as OwnerSchool['status']
+  });
+
+  useEffect(() => {
+    fetch('/api/payments/overview')
+      .then(response => response.ok ? response.json() : Promise.reject(new Error('Overview unavailable')))
+      .then(data => setOwnerPayments(data.payments || []))
+      .catch(() => setOwnerPayments([]));
+  }, []);
+
+  const paymentTotals = useMemo(() => ({
+    pending: ownerPayments.filter(payment => payment.status === 'pending').length,
+    paid: ownerPayments.filter(payment => payment.status === 'paid').length,
+    failed: ownerPayments.filter(payment => payment.status === 'failed').length,
+    paidAmount: ownerPayments.filter(payment => payment.status === 'paid').reduce((sum, payment) => sum + payment.amount, 0)
+  }), [ownerPayments]);
+
+  const exportPaymentReport = () => {
+    const rows = [['Payment ID', 'School ID', 'Package', 'Cycle', 'Amount TZS', 'Status', 'Date'], ...ownerPayments.map(payment => [payment.id, payment.schoolId, payment.packageName, payment.billingCycle, String(payment.amount), payment.status, payment.createdAt])];
+    const csv = rows.map(row => row.map(value => `"${value.replaceAll('"', '""')}"`).join(',')).join('\n');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    link.download = `sims-payment-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+    addAuditLog('Payment report exported', `${ownerPayments.length} payment records exported.`);
+  };
+
+  const confirmPayment = async (paymentId: string) => {
+    const response = await fetch('/api/payments/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paymentId })
+    });
+    if (!response.ok) {
+      addNotification({ title: 'Payment confirmation failed', message: 'The payment could not be confirmed.', type: 'error' });
+      return;
+    }
+    setOwnerPayments(prev => prev.map(payment => payment.id === paymentId ? { ...payment, status: 'paid' } : payment));
+    addAuditLog('Payment confirmed', `Payment ${paymentId} was confirmed by the system owner.`);
+    addNotification({ title: 'Payment confirmed', message: 'The school payment is now marked as paid.', type: 'success' });
+  };
+
+  const startEditingSchool = (school: OwnerSchool) => {
+    setEditingSchoolId(school.id);
+    setSchoolEdit({
+      packageName: school.packageName,
+      billingCycle: school.billingCycle,
+      status: school.status,
+      contactName: school.contactName,
+      contactEmail: school.contactEmail,
+      assistantName: school.assistantName || '',
+      assistantEmail: school.assistantEmail || '',
+      newPassword: ''
+    });
+  };
+
+  const saveSchoolEdit = () => {
+    if (!editingSchoolId) return;
+    const plan = packagePlans.find(item => item.name === schoolEdit.packageName);
+    const monthlyFee = plan?.monthlyFee || 0;
+    setSchools(prev => prev.map(school => school.id === editingSchoolId ? {
+      ...school,
+      packageName: schoolEdit.packageName,
+      monthlyFee,
+      billingCycle: schoolEdit.billingCycle,
+      billedAmount: schoolEdit.billingCycle === 'yearly' ? annualPrice(monthlyFee) : monthlyFee,
+      status: schoolEdit.status,
+      contactName: schoolEdit.contactName.trim(),
+      contactEmail: schoolEdit.contactEmail.trim(),
+      assistantName: schoolEdit.assistantName.trim(),
+      assistantEmail: schoolEdit.assistantEmail.trim()
+    } : school));
+    addAuditLog('School account updated', `Updated package, billing, contacts, and status for ${editingSchoolId}.`);
+    if (schoolEdit.newPassword.trim()) {
+      addAuditLog('School admin password reset', `Password reset requested for ${editingSchoolId}.`);
+    }
+    addNotification({ title: 'School updated', message: 'Package, assistant, contacts, and account settings were saved.', type: 'success' });
+    setEditingSchoolId(null);
+  };
+
+  const totalMonthlyRevenue = useMemo(
+    () => schools.reduce((sum, school) => sum + school.monthlyFee, 0),
+    [schools]
+  );
+
+  const activeSchools = schools.filter(s => s.status === 'Active').length;
+  const pendingSchools = schools.filter(s => s.status === 'Pending Approval').length;
+
+  const getSchoolStatus = (school: OwnerSchool) => {
+    if (school.status === 'Trial' && school.trialEndsOn && new Date(school.trialEndsOn) < new Date()) {
+      return 'Expired';
+    }
+    return school.status;
+  };
+
+  const visibleSchools = schools.filter(school => {
+    const query = schoolQuery.trim().toLowerCase();
+    const matchesQuery = !query || [school.name, school.region, school.contactName, school.contactEmail].some(value => value.toLowerCase().includes(query));
+    const matchesStatus = schoolStatusFilter === 'All' || getSchoolStatus(school) === schoolStatusFilter;
+    return matchesQuery && matchesStatus;
+  });
+  const toggleSchoolSuspension = (school: OwnerSchool) => {
+    const nextStatus = school.status === 'Suspended' ? 'Active' : 'Suspended';
+    setSchools(prev => prev.map(item => item.id === school.id ? { ...item, status: nextStatus } : item));
+    addAuditLog(nextStatus === 'Suspended' ? 'School suspended' : 'School restored', `${school.name} was ${nextStatus === 'Suspended' ? 'suspended' : 'restored'}.`);
+    addNotification({ title: nextStatus === 'Suspended' ? 'School suspended' : 'School restored', message: `${school.name} access is now ${nextStatus === 'Suspended' ? 'paused' : 'active'}.`, type: nextStatus === 'Suspended' ? 'warning' : 'success' });
+  };
+  const downloadBackup = () => {
+    const link = document.createElement('a');
+    link.href = '/api/owner/backup';
+    link.download = `sims-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    addAuditLog('Platform backup exported', 'Owner downloaded a platform backup.');
+  };
+  const annualPrice = (monthlyFee: number) => Math.round(monthlyFee * 12 * 0.9);
+
+  const trialEndDate = (days: number) => {
+    const expiry = new Date();
+    expiry.setDate(expiry.getDate() + days);
+    return expiry.toISOString().slice(0, 10);
+  };
+
+  const savePaymentModel = () => {
+    const setupFee = Number(paymentModel.setupFee);
+    const contractMonths = Number(paymentModel.contractMonths);
+    if (!Number.isFinite(setupFee) || setupFee < 0 || !Number.isFinite(contractMonths) || contractMonths <= 0) {
+      addNotification({
+        title: 'Invalid payment model',
+        message: 'Enter a valid setup fee and contract length.',
+        type: 'warning'
+      });
+      return;
+    }
+
+    setShowPricingReview(false);
+    addNotification({
+      title: 'Payment model updated',
+      message: 'The platform payment structure has been saved.',
+      type: 'success'
+    });
+  };
+
+  const handlePackageChange = (packageName: OwnerSchool['packageName']) => {
+    const selectedPlan = packagePlans.find(plan => plan.name === packageName);
+    setForm(prev => ({
+      ...prev,
+      packageName,
+      monthlyFee: String(selectedPlan?.monthlyFee || 0)
+    }));
+  };
+
+  const startEditingPlan = (planName: string, monthlyFee: number) => {
+    setEditingPlan(planName);
+    setEditingFee(String(monthlyFee));
+  };
+
+  const cancelEditingPlan = () => {
+    setEditingPlan(null);
+    setEditingFee('');
+  };
+
+  const savePlanPrice = (planName: string) => {
+    const monthlyFee = Number(editingFee);
+    if (!Number.isFinite(monthlyFee) || monthlyFee <= 0) {
+      addNotification({
+        title: 'Invalid pricing amount',
+        message: 'Enter a monthly price greater than zero.',
+        type: 'warning'
+      });
+      return;
+    }
+
+    setPackagePlans(prev => prev.map(plan => (
+      plan.name === planName ? { ...plan, monthlyFee } : plan
+    )));
+    setForm(prev => prev.packageName === planName ? { ...prev, monthlyFee: String(monthlyFee) } : prev);
+    cancelEditingPlan();
+    addNotification({
+      title: 'Pricing updated',
+      message: `${planName} is now TZS ${monthlyFee.toLocaleString()} per month.`,
+      type: 'success'
+    });
+  };
+
+  const handleAddSchool = () => {
+    if (!form.name.trim() || !form.contactName.trim() || !form.contactEmail.trim()) {
+      addNotification({
+        title: 'Incomplete school registration',
+        message: 'Please complete all required school registration details.',
+        type: 'warning'
+      });
+      return;
+    }
+
+    const newSchool: OwnerSchool = {
+      id: `school_${Date.now()}`,
+      name: form.name.trim(),
+      region: form.region,
+      packageName: form.packageName,
+      monthlyFee: Number(form.monthlyFee) || 0,
+      billingCycle: form.billingCycle,
+      billedAmount: form.billingCycle === 'yearly'
+        ? annualPrice(Number(form.monthlyFee) || 0)
+        : Number(form.monthlyFee) || 0,
+      status: form.status,
+      trialDays: form.status === 'Trial' ? 30 : 0,
+      trialEndsOn: form.status === 'Trial' ? trialEndDate(30) : undefined,
+      registeredOn: new Date().toISOString().slice(0, 10),
+      contactName: form.contactName.trim(),
+      contactEmail: form.contactEmail.trim()
+    };
+
+    setSchools(prev => [newSchool, ...prev]);
+    setShowForm(false);
+    setForm({
+      name: '',
+      region: 'Dar es Salaam',
+      packageName: 'Growth',
+      contactName: '',
+      contactEmail: '',
+      monthlyFee: '95000',
+      billingCycle: 'monthly',
+      status: 'Trial'
+    });
+
+    addNotification({
+      title: 'School registered to platform',
+      message: `${newSchool.name} has been added to the SaaS portfolio and assigned the ${newSchool.packageName} package.`,
+      type: 'success'
+    });
+  };
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+      <div className="bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 border border-slate-700 rounded-2xl p-6 text-white shadow-xl">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div>
+            <div className="flex items-center space-x-2 text-emerald-400 text-[10px] font-bold uppercase tracking-[0.2em]">
+              <ShieldCheck className="w-4 h-4" />
+              <span>Platform Owner / Developer Console</span>
+            </div>
+            <h1 className="mt-2 text-2xl sm:text-3xl font-black tracking-tight">SIMS Tanzania Control Center</h1>
+            <p className="mt-2 text-sm text-slate-300 max-w-2xl">
+              Manage all registered schools, onboarding requests, pricing plans, and the payment structure used by schools on the platform.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowForm(!showForm)}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{showForm ? 'Close Form' : 'Register School'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs uppercase tracking-wide text-slate-500">Total Schools</span>
+            <Building2 className="w-4 h-4 text-emerald-600" />
+          </div>
+          <p className="mt-3 text-3xl font-black text-slate-900">{schools.length}</p>
+          <p className="mt-1 text-[11px] text-slate-500">Across all registered zones</p>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs uppercase tracking-wide text-slate-500">Active</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          </div>
+          <p className="mt-3 text-3xl font-black text-slate-900">{activeSchools}</p>
+          <p className="mt-1 text-[11px] text-slate-500">Schools currently live</p>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs uppercase tracking-wide text-slate-500">Pending</span>
+            <CalendarCheck2 className="w-4 h-4 text-amber-600" />
+          </div>
+          <p className="mt-3 text-3xl font-black text-slate-900">{pendingSchools}</p>
+          <p className="mt-1 text-[11px] text-slate-500">Awaiting approval</p>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs uppercase tracking-wide text-slate-500">Monthly Revenue</span>
+            <TrendingUp className="w-4 h-4 text-blue-600" />
+          </div>
+          <p className="mt-3 text-3xl font-black text-slate-900">TZS {totalMonthlyRevenue.toLocaleString()}</p>
+          <p className="mt-1 text-[11px] text-slate-500">Recurring SaaS income</p>
+        </div>
+      </div>
+
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Subscription payments</h2>
+            <p className="text-[11px] text-slate-500">Live payment records from school checkout requests</p>
+          </div>
+          <button type="button" onClick={exportPaymentReport} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-[10px] font-bold text-slate-700 hover:bg-slate-50"><Download className="w-3.5 h-3.5" /> Export report</button>
+        </div>
+        <div className="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-xl bg-amber-50 border border-amber-200 p-3"><p className="text-[10px] text-amber-700">Pending</p><p className="mt-1 text-xl font-black text-slate-900">{paymentTotals.pending}</p></div>
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3"><p className="text-[10px] text-emerald-700">Paid</p><p className="mt-1 text-xl font-black text-slate-900">{paymentTotals.paid}</p></div>
+          <div className="rounded-xl bg-rose-50 border border-rose-200 p-3"><p className="text-[10px] text-rose-700">Failed</p><p className="mt-1 text-xl font-black text-slate-900">{paymentTotals.failed}</p></div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3"><p className="text-[10px] text-slate-600">Paid amount</p><p className="mt-1 text-sm font-black text-slate-900">TZS {paymentTotals.paidAmount.toLocaleString()}</p></div>
+        </div>
+        {ownerPayments.length > 0 && (
+          <div className="mt-4 overflow-x-auto">
+            <table className="min-w-full text-left text-xs">
+              <thead className="bg-slate-50"><tr><th className="px-3 py-2 font-semibold text-slate-600">School ID</th><th className="px-3 py-2 font-semibold text-slate-600">Package</th><th className="px-3 py-2 font-semibold text-slate-600">Amount</th><th className="px-3 py-2 font-semibold text-slate-600">Status</th><th className="px-3 py-2 font-semibold text-slate-600">Date</th><th className="px-3 py-2 font-semibold text-slate-600">Action</th></tr></thead>
+              <tbody>
+                {ownerPayments.map(payment => (
+                  <tr key={payment.id} className="border-t border-slate-200">
+                    <td className="px-3 py-2 text-slate-700">{payment.schoolId}</td>
+                    <td className="px-3 py-2 font-semibold text-slate-900">{payment.packageName} / {payment.billingCycle}</td>
+                    <td className="px-3 py-2 font-mono text-slate-800">TZS {payment.amount.toLocaleString()}</td>
+                    <td className="px-3 py-2 capitalize text-slate-700">{payment.status}</td>
+                    <td className="px-3 py-2 text-slate-600">{new Date(payment.createdAt).toLocaleDateString()}</td>
+                    <td className="px-3 py-2">{payment.status === 'pending' && <button type="button" onClick={() => confirmPayment(payment.id)} className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold">Confirm</button>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+        <div className="flex items-center gap-2 mb-4"><ClipboardList className="w-5 h-5 text-indigo-600" /><div><h2 className="text-lg font-bold text-slate-900">Audit history</h2><p className="text-[11px] text-slate-500">Recent setup and payment administration actions</p></div></div>
+        {auditLogs.length === 0 ? <p className="text-xs text-slate-500">No audit events yet.</p> : <div className="space-y-2">{auditLogs.slice(0, 8).map(log => <div key={log.id} className="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs"><div><p className="font-bold text-slate-900">{log.action}</p><p className="text-slate-600">{log.details}</p></div><span className="text-[10px] text-slate-500 whitespace-nowrap">{log.time}</span></div>)}</div>}
+      </section>
+
+      {showForm && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-bold text-slate-900">Register new school on platform</h2>
+            <span className="text-[10px] text-slate-500 uppercase tracking-wider">Owner onboarding</span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">School name</label>
+              <input
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                className="w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:border-emerald-500 focus:outline-none"
+                placeholder="e.g. Green Valley Academy"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Region</label>
+              <select
+                value={form.region}
+                onChange={(e) => setForm({ ...form, region: e.target.value })}
+                className="w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:border-emerald-500 focus:outline-none"
+              >
+                <option>Dar es Salaam</option>
+                <option>Arusha</option>
+                <option>Dodoma</option>
+                <option>Morogoro</option>
+                <option>Mwanza</option>
+                <option>Mbeya</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Primary contact</label>
+              <input
+                value={form.contactName}
+                onChange={(e) => setForm({ ...form, contactName: e.target.value })}
+                className="w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:border-emerald-500 focus:outline-none"
+                placeholder="Head teacher or founder"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Contact email</label>
+              <input
+                type="email"
+                value={form.contactEmail}
+                onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+                className="w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:border-emerald-500 focus:outline-none"
+                placeholder="admin@school.ac.tz"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Platform package</label>
+              <select
+                value={form.packageName}
+                onChange={(e) => handlePackageChange(e.target.value as OwnerSchool['packageName'])}
+                className="w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:border-emerald-500 focus:outline-none"
+              >
+                <option value="Starter">Starter</option>
+                <option value="Growth">Growth</option>
+                <option value="Enterprise">Enterprise</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Monthly subscription (TZS)</label>
+              <input
+                type="number"
+                value={form.monthlyFee}
+                onChange={(e) => setForm({ ...form, monthlyFee: e.target.value })}
+                className="w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Billing cycle</label>
+              <select
+                value={form.billingCycle}
+                onChange={(e) => setForm({ ...form, billingCycle: e.target.value as 'monthly' | 'yearly' })}
+                className="w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:border-emerald-500 focus:outline-none"
+              >
+                <option value="monthly">Monthly</option>
+                <option value="yearly">Yearly (10% discount)</option>
+              </select>
+              <p className="mt-1 text-[10px] text-emerald-700">
+                {form.billingCycle === 'yearly'
+                  ? `Annual total: TZS ${annualPrice(Number(form.monthlyFee) || 0).toLocaleString()}`
+                  : 'Pay monthly with no annual discount'}
+              </p>
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block font-semibold text-slate-700 mb-1">Status</label>
+              <select
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value as OwnerSchool['status'] })}
+                className="w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:border-emerald-500 focus:outline-none"
+              >
+                <option value="Pending Approval">Pending Approval</option>
+                <option value="Trial">Trial</option>
+                <option value="Active">Active</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="mt-5 flex justify-end">
+            <button
+              type="button"
+              onClick={handleAddSchool}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              Save school registration
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 xl:grid-cols-[1.4fr_0.9fr] gap-6">
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Registered schools</h2>
+              <p className="text-[11px] text-slate-500">All schools currently using the SIMS platform</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input value={schoolQuery} onChange={event => setSchoolQuery(event.target.value)} placeholder="Search schools..." className="px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+              <select value={schoolStatusFilter} onChange={event => setSchoolStatusFilter(event.target.value as typeof schoolStatusFilter)} className="px-3 py-2 border border-slate-300 rounded-lg text-xs"><option>All</option><option>Active</option><option>Trial</option><option>Pending Approval</option><option>Expired</option><option>Suspended</option></select>
+              <button type="button" onClick={downloadBackup} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-[10px] font-bold text-slate-700"><Download className="w-3.5 h-3.5" /> Backup</button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-left text-xs">
+              <thead className="bg-slate-50">
+                <tr>
+                  <th className="px-4 py-3 font-semibold text-slate-600">School</th>
+                  <th className="px-4 py-3 font-semibold text-slate-600">Region</th>
+                  <th className="px-4 py-3 font-semibold text-slate-600">Plan</th>
+                  <th className="px-4 py-3 font-semibold text-slate-600">Status</th>
+                  <th className="px-4 py-3 font-semibold text-slate-600">Billed amount</th>
+                  <th className="px-4 py-3 font-semibold text-slate-600">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleSchools.map((school) => (
+                  <tr key={school.id} className="border-t border-slate-200 hover:bg-slate-50/80">
+                    <td className="px-4 py-3">
+                      <div>
+                        <p className="font-bold text-slate-900">{school.name}</p>
+                        <p className="text-[10px] text-slate-500">{school.contactName} • {school.contactEmail}</p>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-slate-700">{school.region}</td>
+                    <td className="px-4 py-3">
+                      <span className="inline-flex px-2 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold">
+                        {school.packageName}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      {(() => {
+                        const status = getSchoolStatus(school);
+                        return (
+                      <span className={`inline-flex px-2 py-1 rounded-full text-[10px] font-bold border ${
+                        status === 'Active'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : status === 'Pending Approval'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : status === 'Expired'
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-sky-50 text-sky-700 border-sky-200'
+                      }`}>
+                        {status === 'Trial' ? '30-day Trial' : status}
+                      </span>
+                        );
+                      })()}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-slate-800">
+                      TZS {school.billedAmount.toLocaleString()}
+                      <span className="block text-[10px] text-slate-500 font-sans">{school.billingCycle}</span>
+                      {school.status === 'Trial' && <span className="block text-[10px] text-sky-700 font-sans">30 days included</span>}
+                      {school.trialEndsOn && <span className="block text-[10px] text-slate-500 font-sans">Trial ends {school.trialEndsOn}</span>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex gap-1.5"><button type="button" onClick={() => startEditingSchool(school)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-[10px] font-bold text-slate-700 hover:bg-white"><Pencil className="w-3 h-3" /> Edit</button><button type="button" onClick={() => toggleSchoolSuspension(school)} className="px-2 py-1.5 rounded-lg border border-slate-300 text-[10px] font-bold text-slate-700">{school.status === 'Suspended' ? 'Restore' : 'Suspend'}</button></div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {editingSchoolId && (
+            <div className="border-t border-slate-200 bg-slate-50 p-5">
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <div><h3 className="text-base font-bold text-slate-900">Edit school account</h3><p className="text-[11px] text-slate-500">Update access, contacts, package, and assistant details.</p></div>
+                <button type="button" onClick={() => setEditingSchoolId(null)} className="p-1.5 rounded-lg text-slate-500 hover:bg-white"><X className="w-4 h-4" /></button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <label className="font-semibold text-slate-700">Package<select value={schoolEdit.packageName} onChange={event => setSchoolEdit({ ...schoolEdit, packageName: event.target.value as OwnerSchool['packageName'] })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal"><option>Starter</option><option>Growth</option><option>Enterprise</option></select></label>
+                <label className="font-semibold text-slate-700">Billing cycle<select value={schoolEdit.billingCycle} onChange={event => setSchoolEdit({ ...schoolEdit, billingCycle: event.target.value as 'monthly' | 'yearly' })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal"><option value="monthly">Monthly</option><option value="yearly">Yearly (10% discount)</option></select></label>
+                <label className="font-semibold text-slate-700">Status<select value={schoolEdit.status} onChange={event => setSchoolEdit({ ...schoolEdit, status: event.target.value as OwnerSchool['status'] })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal"><option>Active</option><option>Trial</option><option>Pending Approval</option><option>Expired</option></select></label>
+                <label className="font-semibold text-slate-700">Primary contact<input value={schoolEdit.contactName} onChange={event => setSchoolEdit({ ...schoolEdit, contactName: event.target.value })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
+                <label className="font-semibold text-slate-700">Primary email<input type="email" value={schoolEdit.contactEmail} onChange={event => setSchoolEdit({ ...schoolEdit, contactEmail: event.target.value })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
+                <label className="font-semibold text-slate-700">Assistant name<input value={schoolEdit.assistantName} onChange={event => setSchoolEdit({ ...schoolEdit, assistantName: event.target.value })} placeholder="Optional assistant" className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
+                <label className="font-semibold text-slate-700">Assistant email<input type="email" value={schoolEdit.assistantEmail} onChange={event => setSchoolEdit({ ...schoolEdit, assistantEmail: event.target.value })} placeholder="assistant@school.ac.tz" className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
+                <label className="font-semibold text-slate-700">Reset admin password<input type="password" value={schoolEdit.newPassword} onChange={event => setSchoolEdit({ ...schoolEdit, newPassword: event.target.value })} placeholder="Leave blank to keep current password" className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /><span className="block mt-1 text-[10px] font-normal text-slate-500">The password is never displayed or logged.</span></label>
+              </div>
+              <div className="mt-4 flex justify-end"><button type="button" onClick={saveSchoolEdit} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"><Save className="w-4 h-4" /> Save school changes</button></div>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-6">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-bold text-slate-900">School SaaS pricing</h2>
+              <DollarSign className="w-5 h-5 text-amber-600" />
+            </div>
+
+            <div className="space-y-3">
+              {packagePlans.map((plan) => (
+                <div
+                  key={plan.name}
+                  className={`p-3 rounded-xl border ${plan.name === 'Growth' ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-bold text-slate-900">{plan.name}</p>
+                      <p className="text-[10px] text-slate-500">{plan.description}</p>
+                    </div>
+                    <div className="text-right">
+                      {editingPlan === plan.name ? (
+                        <div className="flex items-center gap-1">
+                          <span className="text-xs font-bold text-slate-600">TZS</span>
+                          <input
+                            aria-label={`${plan.name} monthly price`}
+                            type="number"
+                            min="1"
+                            value={editingFee}
+                            onChange={(e) => setEditingFee(e.target.value)}
+                            className="w-28 px-2 py-1 text-right text-xs font-bold border border-emerald-400 rounded-lg bg-white focus:outline-none"
+                          />
+                        </div>
+                      ) : (
+                        <p className="font-black text-slate-900">TZS {plan.monthlyFee.toLocaleString()}</p>
+                      )}
+                      <p className="text-[10px] text-slate-500">per month</p>
+                        {editingPlan !== plan.name && (
+                          <p className="text-[10px] font-semibold text-emerald-700">
+                            TZS {annualPrice(plan.monthlyFee).toLocaleString()} yearly
+                          </p>
+                        )}
+                    </div>
+                  </div>
+                  <ul className="mt-3 space-y-1 text-[10px] text-slate-600">
+                    {plan.features.map((feature) => (
+                      <li key={feature} className="flex items-center gap-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        <span>{feature}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-3 flex justify-end gap-2">
+                    {editingPlan === plan.name ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={cancelEditingPlan}
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-[10px] font-bold hover:bg-white"
+                        >
+                          <X className="w-3 h-3" /> Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => savePlanPrice(plan.name)}
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-600 text-white text-[10px] font-bold hover:bg-emerald-500"
+                        >
+                          <Save className="w-3 h-3" /> Save
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => startEditingPlan(plan.name, plan.monthlyFee)}
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-[10px] font-bold hover:bg-white"
+                      >
+                        <Pencil className="w-3 h-3" /> Edit price
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+            <div className="flex items-center gap-2 mb-4">
+              <Landmark className="w-5 h-5 text-emerald-600" />
+              <h2 className="text-lg font-bold text-slate-900">Payment model</h2>
+            </div>
+
+            <div className="space-y-3 text-xs text-slate-700">
+              <div className="flex justify-between gap-3">
+                <span>Setup fee</span>
+                <span className="font-bold">TZS {Number(paymentModel.setupFee).toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span>Annual contract</span>
+                <span className="font-bold">{paymentModel.contractMonths} months</span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span>Billing cycle</span>
+                <span className="font-bold">{paymentModel.billingCycle}</span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span>Support tier</span>
+                <span className="font-bold">{paymentModel.supportTier}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowPricingReview(prev => !prev)}
+              className="mt-5 inline-flex items-center gap-2 w-full justify-center px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors"
+            >
+              {showPricingReview ? 'Close pricing review' : 'Review platform pricing'}
+              {showPricingReview ? <X className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
+            </button>
+
+            {showPricingReview && (
+              <div className="mt-4 pt-4 border-t border-slate-200 space-y-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Setup fee (TZS)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={paymentModel.setupFee}
+                    onChange={(e) => setPaymentModel({ ...paymentModel, setupFee: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Contract length (months)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={paymentModel.contractMonths}
+                    onChange={(e) => setPaymentModel({ ...paymentModel, contractMonths: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Billing cycle</label>
+                  <select
+                    value={paymentModel.billingCycle}
+                    onChange={(e) => setPaymentModel({ ...paymentModel, billingCycle: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:border-emerald-500 focus:outline-none"
+                  >
+                    <option>Monthly</option>
+                    <option>Yearly (10% discount)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Support tier</label>
+                  <select
+                    value={paymentModel.supportTier}
+                    onChange={(e) => setPaymentModel({ ...paymentModel, supportTier: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:border-emerald-500 focus:outline-none"
+                  >
+                    <option>Standard</option>
+                    <option>Priority</option>
+                    <option>Dedicated</option>
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={savePaymentModel}
+                  className="inline-flex items-center gap-2 w-full justify-center px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-500"
+                >
+                  <Save className="w-4 h-4" /> Save payment model
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-sm text-white">
+            <div className="flex items-center gap-2 mb-4">
+              <CalendarCheck2 className="w-5 h-5 text-emerald-400" />
+              <h2 className="text-lg font-bold">How schools pay</h2>
+            </div>
+            <ol className="space-y-3 text-xs text-slate-300">
+              <li className="flex gap-3"><span className="text-emerald-400 font-bold">1.</span><span>School uses SIMS free for 30 days.</span></li>
+              <li className="flex gap-3"><span className="text-emerald-400 font-bold">2.</span><span>Before the trial ends, choose monthly or yearly billing.</span></li>
+              <li className="flex gap-3"><span className="text-emerald-400 font-bold">3.</span><span>Pay the setup fee and selected package amount using mobile money or bank transfer.</span></li>
+              <li className="flex gap-3"><span className="text-emerald-400 font-bold">4.</span><span>SIMS owner confirms payment and keeps the school active.</span></li>
+            </ol>
+            <div className="mt-4 pt-4 border-t border-slate-700 text-[11px] text-slate-300 space-y-1">
+              <p><span className="font-semibold text-white">Accepted channels:</span> M-Pesa, Tigo Pesa, Airtel Money, bank transfer</p>
+              <p><span className="font-semibold text-white">Annual saving:</span> 10% discount on the package subscription</p>
+              <p><span className="font-semibold text-white">Access after expiry:</span> paused until payment is confirmed</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

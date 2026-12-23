@@ -1,0 +1,724 @@
+import React, { useState } from 'react';
+import { 
+  X, 
+  UserPlus, 
+  ShieldCheck, 
+  CheckCircle2, 
+  Camera, 
+  Upload, 
+  KeyRound, 
+  User, 
+  Lock, 
+  Shield, 
+  BookOpen, 
+  DollarSign, 
+  ClipboardList, 
+  Users,
+  Send,
+  Eye,
+  EyeOff,
+  Sparkles
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { uploadProfileImage } from '../../lib/cloudflareImages';
+import { TeacherStaff } from '../../types';
+
+interface AddStaffModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+const AVATAR_PRESETS = [
+  'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=200&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1580894732444-8ecded7900cd?w=200&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?w=200&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=200&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1594744803329-e58b31de8bf5?w=200&auto=format&fit=crop&q=80'
+];
+
+export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose }) => {
+  const { t, school, addStaff, addNotification } = useApp();
+
+  const [formData, setFormData] = useState({
+    fullName: '',
+    tscNumber: '',
+    gender: '' as '' | 'Female' | 'Male',
+    role: '',
+    systemRole: '',
+    qualification: '',
+    specialization: '',
+    teachingSubjects: '',
+    assignedClasses: '',
+    phone: '',
+    email: '',
+    avatar: '',
+    employmentDate: '',
+    status: 'Active',
+    username: '',
+    accountStatus: 'Pending' as 'Active' | 'Disabled' | 'Pending',
+    sendWelcomeSms: false
+  });
+
+  const [activeTab, setActiveTab] = useState<'details' | 'photo' | 'account'>('details');
+
+  if (!isOpen) return null;
+
+  const handleNameChange = (name: string) => {
+    setFormData(prev => ({ ...prev, fullName: name }));
+  };
+
+  // Adjust default subjects & roles when role changes
+  const handleRoleChange = (selectedRole: string) => {
+    setFormData(prev => ({
+      ...prev,
+      role: selectedRole,
+      systemRole: selectedRole,
+      teachingSubjects: '',
+      assignedClasses: '',
+      qualification: '',
+      specialization: ''
+    }));
+  };
+
+  // Handle local image file upload
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (import.meta.env.VITE_CLOUDFLARE_IMAGES_HASH) {
+        try {
+          const avatar = await uploadProfileImage(file);
+          setFormData(prev => ({ ...prev, avatar }));
+          addNotification({ title: 'Photo uploaded', message: 'The profile photo is stored in Cloudflare Images.', type: 'success' });
+        } catch (error) {
+          addNotification({ title: 'Photo upload failed', message: error instanceof Error ? error.message : 'Could not upload this photo.', type: 'error' });
+        }
+        return;
+      }
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === 'string') {
+          setFormData(prev => ({ ...prev, avatar: reader.result as string }));
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.fullName.trim() || !formData.tscNumber.trim() || !formData.gender || !formData.role || !formData.phone.trim() || !formData.email.trim()) {
+      addNotification({ title: 'Required staff details missing', message: 'Enter the staff name, TSC/staff ID, role, gender, phone, and email.', type: 'warning' });
+      return;
+    }
+
+    const subjectsArray = formData.teachingSubjects.split(',').map(s => s.trim()).filter(Boolean);
+    const classesArray = formData.assignedClasses.split(',').map(c => c.trim()).filter(Boolean);
+    const newStaff: Omit<TeacherStaff, 'id'> = {
+      fullName: formData.fullName.trim(),
+      tscNumber: formData.tscNumber.trim(),
+      gender: formData.gender,
+      role: formData.role,
+      systemRole: formData.role,
+      qualification: formData.qualification,
+      specialization: formData.specialization.trim(),
+      teachingSubjects: subjectsArray,
+      assignedClasses: classesArray,
+      phone: formData.phone.trim(),
+      email: formData.email.trim(),
+      avatar: formData.avatar,
+      employmentDate: formData.employmentDate,
+      status: formData.status,
+      username: '',
+      accountStatus: 'Pending',
+      accessPermissions: formData.role === 'Accountant'
+        ? ['dashboard', 'finance', 'invoicing', 'fees', 'reports']
+        : formData.role === 'Receptionist'
+        ? ['dashboard', 'students', 'student_register', 'attendance', 'sms']
+        : formData.role === 'Head of School'
+        ? ['dashboard', 'students', 'academics', 'finance', 'staff', 'reports', 'settings']
+        : ['dashboard', 'academics', 'marks_entry', 'attendance']
+    };
+
+    addStaff(newStaff);
+
+    addNotification({
+      title: t("Staff Profile Added", "Taarifa za Mtumishi Zimeongezwa"),
+      message: `${formData.fullName} has been added as ${formData.role}. Account access is pending authentication setup.`,
+      type: 'success'
+    });
+
+    if (formData.sendWelcomeSms && formData.phone) {
+      fetch('/api/sms/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contacts: formData.phone,
+          message: `${school.name}: Your staff profile was created. Contact your school administrator to arrange secure portal access.`
+        })
+      }).then(async response => {
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'SMS could not be sent.');
+        addNotification({ title: 'Welcome SMS queued', message: `Message queued for ${formData.phone}.`, type: 'success' });
+      }).catch(error => {
+        addNotification({ title: 'Welcome SMS not sent', message: error instanceof Error ? error.message : 'SMS service unavailable.', type: 'warning' });
+      });
+    }
+
+    onClose();
+  };
+
+  const isAcademicTeacher = !['Accountant', 'Receptionist', 'Driver / Logistics', 'Security / Ward'].includes(formData.role);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-xs overflow-y-auto">
+      <div className="bg-white border border-slate-200 rounded-3xl max-w-2xl w-full text-slate-900 shadow-2xl overflow-hidden my-auto max-h-[94vh] flex flex-col animate-in fade-in zoom-in-95 duration-150">
+        
+        {/* Header */}
+        <div className="bg-slate-900 text-white p-5 border-b border-slate-800 shrink-0 flex items-center justify-between">
+          <div className="flex items-center space-x-2.5">
+            <div className="p-2 bg-emerald-600/30 rounded-xl text-emerald-400 border border-emerald-500/40">
+              <UserPlus className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-bold text-base text-white">
+                {t("Register Staff Profile", "Sajili Taarifa za Mtumishi")}
+              </h3>
+              <p className="text-xs text-slate-400">
+                {t("Record staff details and role. Account access requires server setup.", "Weka taarifa na wadhifa. Ufikiaji wa akaunti unahitaji usanidi wa seva.")}
+              </p>
+            </div>
+          </div>
+          <button 
+            onClick={onClose}
+            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Tab Selector */}
+        <div className="flex items-center space-x-2 px-5 pt-3 border-b border-slate-200 bg-slate-50 text-xs shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('details')}
+            className={`pb-2.5 px-3 font-bold border-b-2 transition-all ${
+              activeTab === 'details'
+                ? 'border-emerald-600 text-emerald-700'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            {t("1. General & Roles", "1. Taarifa & Wadhifa")}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('photo')}
+            className={`pb-2.5 px-3 font-bold border-b-2 transition-all flex items-center space-x-1.5 ${
+              activeTab === 'photo'
+                ? 'border-emerald-600 text-emerald-700'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <Camera className="w-3.5 h-3.5" />
+            <span>{t("2. Profile Photo", "2. Picha ya Wasifu")}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('account')}
+            className={`pb-2.5 px-3 font-bold border-b-2 transition-all flex items-center space-x-1.5 ${
+              activeTab === 'account'
+                ? 'border-emerald-600 text-emerald-700'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>{t("3. Account & Login Access", "3. Akaunti & Kuingia")}</span>
+          </button>
+        </div>
+
+        {/* Form */}
+        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1">
+          
+          {/* TAB 1: General Details & Role Selection */}
+          {activeTab === 'details' && (
+            <div className="space-y-4">
+              {/* Photo & Name Snapshot */}
+              <div className="flex items-center space-x-4 p-3 bg-emerald-50/60 rounded-2xl border border-emerald-200/80">
+                <div className="relative group cursor-pointer" onClick={() => setActiveTab('photo')}>
+                  <img
+                    src={formData.avatar}
+                    alt="Avatar Preview"
+                    className="w-14 h-14 rounded-2xl object-cover ring-2 ring-emerald-500/80 shadow-xs"
+                  />
+                  <div className="absolute inset-0 bg-black/40 rounded-2xl flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity text-white">
+                    <Camera className="w-4 h-4" />
+                  </div>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <span className="text-[10px] text-emerald-700 uppercase font-bold tracking-wider">{t("Selected Designation", "Wadhifa Uliochaguliwa")}</span>
+                  <p className="font-bold text-slate-900 text-sm truncate">{formData.role}</p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('photo')}
+                    className="text-[11px] text-emerald-800 hover:underline font-semibold flex items-center space-x-1 mt-0.5"
+                  >
+                    <Camera className="w-3 h-3" />
+                    <span>{t("Change Profile Photo", "Badilisha Picha")}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">
+                    {t("Full Name & Title", "Jina Kamili na Cheo")} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Mwl. Sophia K. Mtui"
+                    value={formData.fullName}
+                    onChange={(e) => handleNameChange(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                {/* ROLE SELECTION - Explicitly supporting Teacher, Accountant, Receptionist, etc. */}
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">
+                    {t("Assigned Role / Position", "Wadhifa / Jukumu Shuleni")} *
+                  </label>
+                  <select
+                    id="select-staff-role"
+                    value={formData.role}
+                    onChange={(e) => handleRoleChange(e.target.value)}
+                    className="w-full p-2.5 bg-emerald-50 border-2 border-emerald-500 rounded-xl font-bold text-emerald-950 focus:outline-none focus:border-emerald-700"
+                  >
+                    <option value="">Select a role</option>
+                    <option value="Teacher">Teacher (Mwalimu wa Somo)</option>
+                    <option value="Accountant">Accountant / Bursar (Mhasibu / Fedha)</option>
+                    <option value="Receptionist">Receptionist / Front Desk (Mapokezi / Mawasiliano)</option>
+                    <option value="Head of School">Head of School / Principal (Mkuu wa Shule)</option>
+                    <option value="Academic Master">Academic Master (Mkuu wa Taaluma)</option>
+                    <option value="Discipline Master">Discipline Master (Mkuu wa Nidhamu)</option>
+                    <option value="Head of Department">Head of Department (Mkuu wa Idara)</option>
+                    <option value="Senior Teacher">Senior Teacher</option>
+                    <option value="ICT Administrator">ICT Administrator (Msimamizi wa Mifumo)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">
+                    {t("TSC Number (Teachers' Service Commission) / Staff ID", "Namba ya TSC / Kitambulisho")} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="TSC/TZ/2025/09812"
+                    value={formData.tscNumber}
+                    onChange={(e) => setFormData({ ...formData, tscNumber: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">
+                    {t("Gender", "Jinsia")}
+                  </label>
+                  <select
+                    value={formData.gender}
+                    onChange={(e) => setFormData({ ...formData, gender: e.target.value as any })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
+                  >
+                    <option value="">Select gender</option>
+                    <option value="Female">Female (Mwanamke)</option>
+                    <option value="Male">Male (Mwanaume)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">
+                    {t("Highest Qualification", "Kiwango cha Elimu")}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Bachelor with Education (B.Ed)"
+                    value={formData.qualification}
+                    onChange={(e) => setFormData({ ...formData, qualification: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">
+                    {t("Academic Specialization / Field", "Taaluma")}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Biology & Chemistry"
+                    value={formData.specialization}
+                    onChange={(e) => setFormData({ ...formData, specialization: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                {isAcademicTeacher && (
+                  <>
+                    <div>
+                      <label className="block text-slate-700 font-bold mb-1">
+                        {t("Teaching Subjects (comma separated)", "Masomo ya Kufundisha")}
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Biology, Chemistry"
+                        value={formData.teachingSubjects}
+                        onChange={(e) => setFormData({ ...formData, teachingSubjects: e.target.value })}
+                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-slate-700 font-bold mb-1">
+                        {t("Assigned Classes (comma separated)", "Madarasa")}
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Form 2, Form 3 Science"
+                        value={formData.assignedClasses}
+                        onChange={(e) => setFormData({ ...formData, assignedClasses: e.target.value })}
+                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                  </>
+                )}
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">
+                    {t("Phone Number (Tanzania)", "Simu ya Mkononi")} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="+255 754 000 111"
+                    value={formData.phone}
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">
+                    {t("Institutional Email", "Barua Pepe")}
+                  </label>
+                  <input
+                    type="email"
+                    placeholder="staff@shotsacademy.ac.tz"
+                    value={formData.email}
+                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('photo')}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl transition-colors"
+                >
+                  {t("Next: Choose Photo →", "Endelea: Chagua Picha →")}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: Profile Photo Upload & Presets */}
+          {activeTab === 'photo' && (
+            <div className="space-y-5">
+              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-center gap-4">
+                <div className="relative shrink-0">
+                  <img
+                    src={formData.avatar}
+                    alt="Active Avatar"
+                    className="w-24 h-24 rounded-2xl object-cover ring-4 ring-emerald-500/40 shadow-md"
+                  />
+                  <span className="absolute -bottom-2 -right-2 px-2 py-0.5 bg-emerald-600 text-white rounded-lg text-[10px] font-bold shadow-xs">
+                    Current
+                  </span>
+                </div>
+
+                <div className="space-y-2 text-center sm:text-left flex-1">
+                  <h4 className="font-bold text-slate-900 text-sm">
+                    {t("Select or Upload Staff Profile Photo", "Weka Picha ya Mtumishi")}
+                  </h4>
+                  <p className="text-slate-500 text-xs">
+                    {t("Upload a passport photo or select a high-resolution educator avatar.", "Pakia picha ya pasipoti au chagua kwenye orodha iliyopo.")}
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-2 justify-center sm:justify-start pt-1">
+                    <label className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl font-bold cursor-pointer transition-colors inline-flex items-center space-x-1.5 shadow-xs">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{t("Upload Custom Photo", "Pakia Picha")}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleFileUpload}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {/* Photo Presets Grid */}
+              <div className="space-y-2">
+                <label className="block text-slate-700 font-bold text-xs">
+                  {t("Or Select Preset Professional Photo:", "Au Chagua Picha ya Mfano:")}
+                </label>
+                <div className="grid grid-cols-4 sm:grid-cols-8 gap-2.5">
+                  {AVATAR_PRESETS.map((url, index) => (
+                    <button
+                      type="button"
+                      key={index}
+                      onClick={() => setFormData({ ...formData, avatar: url })}
+                      className={`relative rounded-xl overflow-hidden aspect-square border-2 transition-all group ${
+                        formData.avatar === url 
+                          ? 'border-emerald-600 ring-2 ring-emerald-400 scale-105 shadow-md' 
+                          : 'border-slate-200 opacity-70 hover:opacity-100 hover:border-slate-400'
+                      }`}
+                    >
+                      <img src={url} alt={`Preset ${index + 1}`} className="w-full h-full object-cover" />
+                      {formData.avatar === url && (
+                        <span className="absolute inset-0 bg-emerald-700/20 flex items-center justify-center">
+                          <CheckCircle2 className="w-5 h-5 text-white drop-shadow-md" />
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Custom Image URL input */}
+              <div className="space-y-1">
+                <label className="block text-slate-700 font-bold text-[11px]">
+                  {t("Custom Image URL:", "Kiungo cha Picha (URL):")}
+                </label>
+                <input
+                  type="url"
+                  placeholder="https://images.unsplash.com/..."
+                  value={formData.avatar}
+                  onChange={(e) => setFormData({ ...formData, avatar: e.target.value })}
+                  className="w-full p-2 bg-slate-50 border border-slate-300 rounded-xl font-mono text-[11px] text-slate-900 focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+
+              <div className="flex items-center justify-between pt-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('details')}
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl font-semibold transition-colors"
+                >
+                  ← {t("Back", "Rudi")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('account')}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl transition-colors"
+                >
+                  {t("Next: Account Setup →", "Endelea: Sanidi Akaunti →")}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: Account Credentials & System Permissions */}
+          {activeTab === 'account' && (
+            <div className="space-y-4">
+                <div className="p-3.5 bg-amber-50 rounded-2xl border border-amber-200 text-amber-900 space-y-1">
+                <div className="flex items-center space-x-2 font-bold text-xs">
+                  <KeyRound className="w-4 h-4 text-amber-700" />
+                  <span>{t("Account Access Pending", "Ufikiaji wa Akaunti Unasubiri")}</span>
+                </div>
+                <p className="text-[11px] text-amber-800 leading-relaxed">
+                  {t(
+                    `A server authentication provider must be configured before ${formData.fullName || 'this staff member'} can sign in as ${formData.role}.`,
+                    `Huduma ya uthibitishaji ya seva inahitajika kabla ya ${formData.fullName || 'mtumishi huyu'} kuingia kama ${formData.role}.`
+                  )}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">
+                    {t("Portal Username / Login ID", "Jina la Kuingilia (Username)")} *
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. s.mtui"
+                      value={formData.username}
+                      onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+                      className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                  <span className="text-[10px] text-slate-400 mt-0.5 block font-mono">
+                    Can log in using username or email ({formData.email || `${formData.username}@shotsacademy.ac.tz`})
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">{t("Account Access Status", "Hali ya Akaunti")}</label>
+                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl font-semibold text-amber-800">Pending authentication setup</div>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">
+                    {t("System Role Level", "Kiwango cha Mfumo")}
+                  </label>
+                  <div className="p-2.5 bg-emerald-50 rounded-xl border border-emerald-200 font-bold text-emerald-900 flex items-center space-x-2">
+                    <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                    <span>{formData.role} Access Profile</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Role Permissions Summary Box */}
+              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+                <h4 className="font-bold text-slate-900 text-xs flex items-center space-x-1.5">
+                  <Shield className="w-4 h-4 text-emerald-700" />
+                  <span>{t("Accessible Features for this Role:", "Mifumo Atakayoweza Kuitumia:")}</span>
+                </h4>
+                
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-700">
+                  {formData.role === 'Teacher' && (
+                    <>
+                      <div className="flex items-center space-x-2 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Continuous Assessment & Exam Marks Entry</span>
+                      </div>
+                      <div className="flex items-center space-x-2 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Class Roster & Student Academic Profiles</span>
+                      </div>
+                      <div className="flex items-center space-x-2 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Daily Class Attendance Sessions</span>
+                      </div>
+                    </>
+                  )}
+
+                  {formData.role === 'Accountant' && (
+                    <>
+                      <div className="flex items-center space-x-2 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Fee Structures, GePG Invoices & Control Numbers</span>
+                      </div>
+                      <div className="flex items-center space-x-2 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>M-Pesa, Bank & Gateway Payment Reconciliation</span>
+                      </div>
+                      <div className="flex items-center space-x-2 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Official Fee Receipts & Financial Audits</span>
+                      </div>
+                    </>
+                  )}
+
+                  {formData.role === 'Receptionist' && (
+                    <>
+                      <div className="flex items-center space-x-2 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Student Admissions & Registration</span>
+                      </div>
+                      <div className="flex items-center space-x-2 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Student & Guardian Directory Inquiries</span>
+                      </div>
+                      <div className="flex items-center space-x-2 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Quick Parent SMS & Broadcast Notifications</span>
+                      </div>
+                    </>
+                  )}
+
+                  {formData.role === 'Head of School' && (
+                    <>
+                      <div className="flex items-center space-x-2 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Full Executive Dashboard & School Analytics</span>
+                      </div>
+                      <div className="flex items-center space-x-2 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>NECTA Registration & Ministry Compliance</span>
+                      </div>
+                      <div className="flex items-center space-x-2 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Staff Management & Timetable Approvals</span>
+                      </div>
+                    </>
+                  )}
+
+                  {['Academic Master', 'Discipline Master', 'Head of Department', 'Senior Teacher', 'ICT Administrator'].includes(formData.role) && (
+                    <>
+                      <div className="flex items-center space-x-2 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Academic Department Administration</span>
+                      </div>
+                      <div className="flex items-center space-x-2 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Attendance, Conduct & Reports Oversight</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Send SMS Checkbox */}
+              <div className="flex items-center space-x-2 pt-1">
+                <input
+                  type="checkbox"
+                  id="chk-send-sms"
+                  checked={formData.sendWelcomeSms}
+                  onChange={(e) => setFormData({ ...formData, sendWelcomeSms: e.target.checked })}
+                  className="w-4 h-4 text-emerald-600 rounded-md border-slate-300 focus:ring-emerald-500"
+                />
+                <label htmlFor="chk-send-sms" className="text-slate-700 font-semibold cursor-pointer">
+                  {t(
+                    "Send a profile setup notice without credentials",
+                    "Tuma taarifa ya usanidi wa wasifu bila nenosiri"
+                  )}
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Form Actions */}
+          <div className="pt-4 border-t border-slate-200 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl font-semibold transition-colors"
+            >
+              {t("Cancel", "Ghairi")}
+            </button>
+            <button
+              type="submit"
+              id="btn-complete-staff-registration"
+              className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-xl shadow-xs transition-colors flex items-center space-x-1.5 cursor-pointer"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>{t("Save & Create Account", "Hifadhi & Fungua Akaunti")}</span>
+            </button>
+          </div>
+        </form>
+
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,338 @@
+import React, { useState } from 'react';
+import { 
+  DollarSign, 
+  Plus, 
+  CheckCircle2, 
+  ArrowLeft, 
+  Trash2, 
+  Edit3, 
+  ShieldCheck, 
+  AlertCircle,
+  HelpCircle,
+  Sparkles
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { FeeItem } from '../../types';
+
+export const FeeStructureScreen: React.FC = () => {
+  const { feeStructure, addFeeItem, deleteFeeItem, navigateTo, school, t, addNotification } = useApp();
+
+  const [activeCategory, setActiveCategory] = useState<'Boarder' | 'Day Scholar'>('Boarder');
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [newItemName, setNewItemName] = useState('');
+  const [newItemNameSw, setNewItemNameSw] = useState('');
+  const [newItemAmount, setNewItemAmount] = useState('');
+  const [newItemFrequency, setNewItemFrequency] = useState<'Annual' | 'Per Term' | 'Once-off'>('Annual');
+  const [isMandatory, setIsMandatory] = useState(true);
+
+  // Normalize feeStructure
+  const rawItems: any[] = Array.isArray(feeStructure)
+    ? feeStructure
+    : (feeStructure && typeof feeStructure === 'object')
+      ? [
+          ...((feeStructure as any).boarderItems || []),
+          ...((feeStructure as any).dayScholarItems || [])
+        ]
+      : [];
+
+  const currentItems = rawItems.filter(item => {
+    if (!item) return false;
+    if (activeCategory === 'Boarder') {
+      return item.appliesTo === 'All' || item.appliesTo === 'Boarders Only' || item.appliesTo === 'Form 4 & 6 Candidates' || item.category === 'Boarding' || item.category === 'Tuition' || !item.appliesTo;
+    } else {
+      return item.appliesTo === 'All' || item.appliesTo === 'Day Scholars Only' || item.appliesTo === 'Form 4 & 6 Candidates' || (item.category !== 'Boarding');
+    }
+  });
+
+  const currentTotal = currentItems.reduce((acc, curr) => acc + (curr.amountTzs || 0), 0);
+
+  const handleAddItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = parseInt(newItemAmount) || 0;
+    if (!newItemName || amt <= 0) return;
+
+    addFeeItem({
+      name: newItemName,
+      nameSw: newItemNameSw || newItemName,
+      category: activeCategory === 'Boarder' ? 'Boarding' : 'Tuition',
+      classLevels: ['Form 1', 'Form 2', 'Form 3', 'Form 4'],
+      appliesTo: activeCategory === 'Boarder' ? 'Boarders Only' : 'Day Scholars Only',
+      amountTzs: amt,
+      frequency: newItemFrequency,
+      isMandatory: isMandatory,
+      termSplit: { term1: 50, term2: 30, term3: 20 },
+      description: newItemName
+    });
+
+    setNewItemName('');
+    setNewItemNameSw('');
+    setNewItemAmount('');
+    setShowAddModal(false);
+    addNotification({
+      title: t('Fee Item Added', 'Kipengele Kimeongezwa'),
+      message: `${newItemName} added to ${activeCategory} fee structure.`,
+      type: 'success'
+    });
+  };
+
+  const handleDeleteItem = (id: string) => {
+    deleteFeeItem(id);
+    addNotification({
+      title: t('Fee Item Removed', 'Kipengele Kimefutwa'),
+      message: t('Fee item removed successfully.', 'Kipengele kimefutwa kikamilifu.'),
+      type: 'info'
+    });
+  };
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-6xl mx-auto">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
+            <DollarSign className="w-4 h-4" />
+            <span>The Shots Academy • Statutory Fee Configuration</span>
+          </div>
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+            {t("Fee Structure Configuration & GePG Schedules", "Mpangilio wa Ada na Michango ya Shule")}
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {t("Configure approved Boarding vs Day Scholar tuition items, laboratory levies, and NECTA exam fees.", "Weka muundo wa ada kwa wanafunzi wa bweni na kutwa.")}
+          </p>
+        </div>
+
+        <div className="flex items-center space-x-2">
+          <button
+            onClick={() => navigateTo('finance_overview')}
+            className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs flex items-center space-x-1.5 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>{t("Back to Finance", "Rudi Fedha")}</span>
+          </button>
+          <button
+            onClick={() => setShowAddModal(true)}
+            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t("Add Fee Item", "Ongeza Kipengele")}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Category Toggle Ribbon */}
+      <div className="flex items-center justify-between bg-white p-2 rounded-2xl border border-slate-200 shadow-xs">
+        <div className="flex space-x-2">
+          <button
+            onClick={() => setActiveCategory('Boarder')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              activeCategory === 'Boarder'
+                ? 'bg-emerald-700 text-white shadow-sm'
+                : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            {t("Boarding Students (Bweni)", "Wanafunzi wa Bweni")}
+          </button>
+          <button
+            onClick={() => setActiveCategory('Day Scholar')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              activeCategory === 'Day Scholar'
+                ? 'bg-emerald-700 text-white shadow-sm'
+                : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            {t("Day Scholars (Kutwa)", "Wanafunzi wa Kutwa")}
+          </button>
+        </div>
+
+        <div className="text-right pr-3">
+          <span className="text-[10px] text-slate-400 uppercase font-semibold">Total Approved Fee</span>
+          <p className="text-base sm:text-lg font-black text-emerald-800 font-mono">
+            TZS {(currentTotal ?? 0).toLocaleString()}
+          </p>
+        </div>
+      </div>
+
+      {/* Fee Items Table */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 text-[11px] uppercase tracking-wider">
+                <th className="p-3.5">{t("Fee Item / Purpose", "Kipengele / Sababu")}</th>
+                <th className="p-3.5">{t("Swahili Descriptor", "Maelezo ya Kiswahili")}</th>
+                <th className="p-3.5 text-center">{t("Billing Frequency", "Mzunguko")}</th>
+                <th className="p-3.5 text-center">{t("Requirement", "Uhitaji")}</th>
+                <th className="p-3.5 text-right">{t("Amount (TZS)", "Kiasi (TZS)")}</th>
+                <th className="p-3.5 text-right">{t("Action", "Kitendo")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(currentItems || []).map((item) => (
+                <tr key={item.id} className="hover:bg-slate-50/60">
+                  <td className="p-3.5 font-bold text-slate-900">{item.name}</td>
+                  <td className="p-3.5 text-slate-600 italic">{item.nameSw}</td>
+                  <td className="p-3.5 text-center">
+                    <span className="px-2.5 py-0.5 bg-slate-100 text-slate-700 font-semibold rounded-full text-[10px]">
+                      {item.frequency}
+                    </span>
+                  </td>
+                  <td className="p-3.5 text-center">
+                    <span className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] ${
+                      item.isMandatory ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'
+                    }`}>
+                      {item.isMandatory ? 'Mandatory' : 'Optional'}
+                    </span>
+                  </td>
+                  <td className="p-3.5 text-right font-mono font-black text-slate-900 text-sm">
+                    TZS {(item.amountTzs ?? 0).toLocaleString()}
+                  </td>
+                  <td className="p-3.5 text-right">
+                    <button
+                      onClick={() => handleDeleteItem(item.id)}
+                      className="p-1 text-slate-400 hover:text-rose-600 rounded-md transition-colors"
+                      title="Delete Fee Item"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="bg-slate-50 font-bold border-t-2 border-slate-200">
+                <td colSpan={4} className="p-3.5 text-slate-700 uppercase">
+                  {t("Total Annual Fee (Jumla ya Ada kwa Mwaka)", "Jumla ya Ada kwa Mwaka")}
+                </td>
+                <td className="p-3.5 text-right font-mono font-black text-emerald-800 text-base">
+                  TZS {(currentTotal ?? 0).toLocaleString()}
+                </td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+
+      {/* Instalment Schedule Card */}
+      <div className="bg-slate-900 text-white p-6 rounded-2xl border border-slate-800 shadow-xl space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <ShieldCheck className="w-5 h-5 text-emerald-400" />
+            <h3 className="font-bold text-sm text-white uppercase tracking-wide">
+              {t("Ministry-Approved GePG Instalment Terms", "Ratiba ya Malipo ya Ada kwa Awamu")}
+            </h3>
+          </div>
+          <span className="text-[11px] font-mono text-emerald-300">GePG Gateway Enforced</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700 space-y-1">
+            <span className="text-emerald-400 font-bold uppercase text-[10px]">Term 1 (January Opening)</span>
+            <p className="text-xl font-black font-mono">50% (TZS {(((currentTotal || 0) * 0.5)).toLocaleString()})</p>
+            <p className="text-[11px] text-slate-400">Due before resumption: 10 Jan</p>
+          </div>
+          <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700 space-y-1">
+            <span className="text-blue-400 font-bold uppercase text-[10px]">Term 2 (May Opening)</span>
+            <p className="text-xl font-black font-mono">30% (TZS {(((currentTotal || 0) * 0.3)).toLocaleString()})</p>
+            <p className="text-[11px] text-slate-400">Due before resumption: 05 May</p>
+          </div>
+          <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700 space-y-1">
+            <span className="text-amber-400 font-bold uppercase text-[10px]">Term 3 (September Opening)</span>
+            <p className="text-xl font-black font-mono">20% (TZS {(((currentTotal || 0) * 0.2)).toLocaleString()})</p>
+            <p className="text-[11px] text-slate-400">Due before resumption: 01 Sep</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Add Fee Item Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 text-xs text-slate-800">
+            <h3 className="font-bold text-sm text-slate-900 border-b border-slate-200 pb-2">
+              {t("Add New Fee Item to", "Ongeza Kipengele cha Ada")} {activeCategory}
+            </h3>
+
+            <form onSubmit={handleAddItem} className="space-y-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Item Title (English)</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. ICT & Coding Laboratory"
+                  value={newItemName}
+                  onChange={(e) => setNewItemName(e.target.value)}
+                  className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Item Title (Swahili)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Maabara ya TEHAMA"
+                  value={newItemNameSw}
+                  onChange={(e) => setNewItemNameSw(e.target.value)}
+                  className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Amount (TZS)</label>
+                <input
+                  type="number"
+                  required
+                  placeholder="e.g. 150000"
+                  value={newItemAmount}
+                  onChange={(e) => setNewItemAmount(e.target.value)}
+                  className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-mono font-bold focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Frequency</label>
+                <select
+                  value={newItemFrequency}
+                  onChange={(e) => setNewItemFrequency(e.target.value as any)}
+                  className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="Annual">Annual (Kila Mwaka)</option>
+                  <option value="Per Term">Per Term (Kila Muhula)</option>
+                  <option value="Once-off">Once-off (Mara Moja)</option>
+                </select>
+              </div>
+
+              <div className="flex items-center space-x-2 pt-2">
+                <input
+                  type="checkbox"
+                  id="mandatoryCheck"
+                  checked={isMandatory}
+                  onChange={(e) => setIsMandatory(e.target.checked)}
+                  className="w-4 h-4 text-emerald-600 rounded"
+                />
+                <label htmlFor="mandatoryCheck" className="font-semibold text-slate-700">
+                  Mandatory for all students
+                </label>
+              </div>
+
+              <div className="flex justify-end space-x-2 pt-4 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-lg shadow-sm"
+                >
+                  Save Item
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

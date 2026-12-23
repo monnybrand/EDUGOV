@@ -1,0 +1,465 @@
+import 'dotenv/config';
+import express, { Request, Response } from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createClient } from '@supabase/supabase-js';
+import {
+  createSubscriptionPayment,
+  createDatabaseBackup,
+  getPaymentConfig,
+  getSubscriptionPayment,
+  listSubscriptionPayments,
+  loadDataSnapshot,
+  restoreDatabaseBackup,
+  saveDataSnapshot,
+  setPaymentConfig,
+  SubscriptionPayment,
+  updateSubscriptionPayment
+} from './database/database';
+
+const app = express();
+const port = Number(process.env.PORT || process.env.API_PORT || 8787);
+const frontendOrigin = process.env.FRONTEND_ORIGIN;
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabasePublishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+const cloudflareAccountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+const cloudflareImagesToken = process.env.CLOUDFLARE_IMAGES_TOKEN;
+const mesejiBaseUrl = 'https://meseji.co.tz/api/v1';
+const mesejiApiKey = process.env.MESEJI_API_KEY;
+const senderId = process.env.MESEJI_SENDER_ID || 'THESHOTS';
+const requestLog = new Map<string, number[]>();
+const encryptionKey = process.env.SIMS_ENCRYPTION_KEY || '';
+
+const encryptSecret = (value: string) => {
+  if (!encryptionKey) return value;
+  const iv = crypto.randomBytes(16);
+  const key = crypto.createHash('sha256').update(encryptionKey).digest();
+  const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
+  return `${iv.toString('hex')}:${Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]).toString('hex')}`;
+};
+
+const decryptSecret = (value: string) => {
+  if (!encryptionKey || !value.includes(':')) return value;
+  const [ivHex, encryptedHex] = value.split(':');
+  const key = crypto.createHash('sha256').update(encryptionKey).digest();
+  const decipher = crypto.createDecipheriv('aes-256-cbc', key, Buffer.from(ivHex, 'hex'));
+  return Buffer.concat([decipher.update(Buffer.from(encryptedHex, 'hex')), decipher.final()]).toString('utf8');
+};
+
+app.use('/api/payments/webhook', express.raw({ type: 'application/json', limit: '16kb' }));
+app.use(express.json({ limit: '25mb' }));
+
+app.use((request, response, next) => {
+  if (frontendOrigin) {
+    const origin = request.header('origin');
+    if (origin && origin !== frontendOrigin) {
+      response.status(403).json({ error: 'Origin is not allowed.' });
+      return;
+    }
+    response.setHeader('Access-Control-Allow-Origin', frontendOrigin);
+    response.setHeader('Vary', 'Origin');
+    response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
+  }
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('X-Frame-Options', 'DENY');
+  response.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
+
+app.options('*', (_request, response) => response.status(204).send());
+
+const authenticatedUser = async (request: Request) => {
+  const token = request.header('authorization')?.replace(/^Bearer\s+/i, '');
+  if (!supabaseUrl || !supabasePublishableKey || !token) return null;
+  const client = createClient(supabaseUrl, supabasePublishableKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  const { data, error } = await client.auth.getUser(token);
+  return error ? null : data.user;
+};
+
+const isRateLimited = (ip: string) => {
+  const now = Date.now();
+  const recentRequests = (requestLog.get(ip) || []).filter(timestamp => now - timestamp < 60_000);
+  recentRequests.push(now);
+  requestLog.set(ip, recentRequests);
+  return recentRequests.length > 20;
+};
+
+const normalizeContacts = (value: unknown): string[] => {
+  if (typeof value !== 'string') return [];
+
+  return value
+    .split(',')
+    .map(contact => contact.trim().replace(/\s+/g, ''))
+    .filter(Boolean)
+    .map(contact => contact.startsWith('+') ? contact.slice(1) : contact)
+    .filter(contact => /^255\d{9}$/.test(contact));
+};
+
+app.get('/health', (_request, response) => {
+  response.json({ ok: true, storage: supabaseUrl ? 'supabase-pending-cutover' : 'sqlite', providerConfigured: Boolean(mesejiApiKey) });
+});
+
+app.post('/api/images/direct-upload', async (request, response) => {
+  if (!cloudflareAccountId || !cloudflareImagesToken) {
+    response.status(503).json({ error: 'Cloudflare Images is not configured.' });
+    return;
+  }
+  if (!(await authenticatedUser(request))) {
+    response.status(401).json({ error: 'Sign in before uploading a photo.' });
+    return;
+  }
+  try {
+    const upload = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cloudflareAccountId}/images/v2/direct_upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cloudflareImagesToken}` },
+      body: new FormData()
+    });
+    const result = await upload.json() as { success?: boolean; result?: { uploadURL?: string; id?: string }; errors?: { message?: string }[] };
+    if (!upload.ok || !result.success || !result.result?.uploadURL || !result.result.id) {
+      response.status(502).json({ error: result.errors?.[0]?.message || 'Could not create an image upload URL.' });
+      return;
+    }
+    response.json({ uploadURL: result.result.uploadURL, id: result.result.id });
+  } catch {
+    response.status(502).json({ error: 'Cloudflare Images could not be reached.' });
+  }
+});
+
+app.get('/api/data', (_request: Request, response: Response) => {
+  response.json({ snapshot: loadDataSnapshot() });
+});
+
+app.put('/api/data', (request: Request, response: Response) => {
+  try {
+    saveDataSnapshot(request.body);
+    response.status(204).send();
+  } catch (error) {
+    response.status(400).json({ error: error instanceof Error ? error.message : 'The data snapshot is invalid.' });
+  }
+});
+
+app.post('/api/payments/configure', (request: Request, response: Response) => {
+  const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
+  const merchantId = typeof request.body?.merchantId === 'string' ? request.body.merchantId.trim() : '';
+  const apiKey = typeof request.body?.apiKey === 'string' ? request.body.apiKey.trim() : '';
+
+  if (!schoolId || !merchantId || !apiKey) {
+    response.status(400).json({ error: 'schoolId, merchantId, and apiKey are required.' });
+    return;
+  }
+
+  if (!encryptionKey) {
+    response.status(503).json({ error: 'Set SIMS_ENCRYPTION_KEY before storing payment credentials.' });
+    return;
+  }
+
+  if (schoolId.length > 120 || merchantId.length > 120 || apiKey.length > 500) {
+    response.status(400).json({ error: 'Payment configuration values are too long.' });
+    return;
+  }
+
+  setPaymentConfig(schoolId, merchantId, encryptSecret(apiKey));
+  response.status(204).send();
+});
+
+app.get('/api/payments/configured/:schoolId', (request: Request, response: Response) => {
+  const schoolId = request.params.schoolId.trim();
+  response.json({ configured: Boolean(getPaymentConfig(schoolId)) });
+});
+
+app.get('/api/payments/history/:schoolId', (request: Request, response: Response) => {
+  const schoolId = request.params.schoolId.trim();
+  const history = listSubscriptionPayments(schoolId);
+  response.json({ payments: history });
+});
+
+app.get('/api/payments/overview', (_request: Request, response: Response) => {
+  const payments = listSubscriptionPayments();
+  response.json({
+    payments,
+    totals: {
+      pending: payments.filter(payment => payment.status === 'pending').length,
+      paid: payments.filter(payment => payment.status === 'paid').length,
+      failed: payments.filter(payment => payment.status === 'failed').length,
+      paidAmount: payments.filter(payment => payment.status === 'paid').reduce((sum, payment) => sum + payment.amount, 0)
+    }
+  });
+});
+
+app.post('/api/payments/confirm', (request: Request, response: Response) => {
+  const paymentId = typeof request.body?.paymentId === 'string' ? request.body.paymentId.trim() : '';
+  const payment = getSubscriptionPayment(paymentId);
+  if (!payment) {
+    response.status(404).json({ error: 'Payment record not found.' });
+    return;
+  }
+  payment.status = 'paid';
+  payment.paidAt = new Date().toISOString();
+  payment.providerReference = 'manual-owner-confirmation';
+  updateSubscriptionPayment(payment);
+  response.json({ payment });
+});
+
+const resetTokens = new Map<string, { tokenHash: string; expiresAt: number }>();
+
+app.post('/api/auth/password-reset/request', (request: Request, response: Response) => {
+  const email = typeof request.body?.email === 'string' ? request.body.email.trim().toLowerCase() : '';
+  if (!email || !email.includes('@')) {
+    response.status(400).json({ error: 'A valid email is required.' });
+    return;
+  }
+  const rawToken = crypto.randomBytes(24).toString('hex');
+  resetTokens.set(email, { tokenHash: crypto.createHash('sha256').update(rawToken).digest('hex'), expiresAt: Date.now() + 15 * 60_000 });
+  response.status(202).json({ message: 'Reset request accepted.', token: process.env.NODE_ENV === 'development' ? rawToken : undefined });
+});
+
+app.post('/api/auth/password-reset/complete', (request: Request, response: Response) => {
+  const email = typeof request.body?.email === 'string' ? request.body.email.trim().toLowerCase() : '';
+  const token = typeof request.body?.token === 'string' ? request.body.token.trim() : '';
+  const newPassword = typeof request.body?.newPassword === 'string' ? request.body.newPassword : '';
+  const reset = resetTokens.get(email);
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  if (!reset || reset.expiresAt < Date.now() || reset.tokenHash.length !== tokenHash.length || !crypto.timingSafeEqual(Buffer.from(reset.tokenHash), Buffer.from(tokenHash))) {
+    response.status(400).json({ error: 'The reset token is invalid or expired.' });
+    return;
+  }
+  if (newPassword.length < 10) {
+    response.status(400).json({ error: 'Password must be at least 10 characters.' });
+    return;
+  }
+  resetTokens.delete(email);
+  response.status(204).send();
+});
+
+app.get('/api/subscriptions/reminders', (_request, response) => {
+  response.json({ reminders: listSubscriptionPayments().filter(payment => payment.status === 'pending').map(payment => ({ ...payment, reminder: 'Payment is pending confirmation.' })) });
+});
+
+app.get('/api/payments/receipt/:paymentId', (request: Request, response: Response) => {
+  const payment = getSubscriptionPayment(request.params.paymentId);
+  if (!payment || payment.status !== 'paid') {
+    response.status(404).json({ error: 'A paid payment receipt was not found.' });
+    return;
+  }
+  response.json({ receipt: { receiptNumber: `SIMS-${payment.id.slice(-8).toUpperCase()}`, ...payment } });
+});
+
+app.get('/api/owner/backup', (_request, response) => {
+  response.setHeader('Content-Disposition', `attachment; filename=sims-backup-${new Date().toISOString().slice(0, 10)}.json`);
+  response.json(createDatabaseBackup());
+});
+
+app.post('/api/owner/restore', (request, response) => {
+  if (request.body?.confirm !== 'RESTORE') {
+    response.status(400).json({ error: 'Set confirm to RESTORE to replace local data.' });
+    return;
+  }
+  try {
+    restoreDatabaseBackup(request.body.backup);
+    response.status(204).send();
+  } catch (error) {
+    response.status(400).json({ error: error instanceof Error ? error.message : 'The backup could not be restored.' });
+  }
+});
+
+app.post('/api/payments/checkout', async (request: Request, response: Response) => {
+  const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
+  const packageName = typeof request.body?.packageName === 'string' ? request.body.packageName.trim() : '';
+  const billingCycle = request.body?.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+  const amount = Number(request.body?.amount);
+  const storedConfig = getPaymentConfig(schoolId);
+
+  if (!schoolId || !packageName || !Number.isFinite(amount) || amount <= 0) {
+    response.status(400).json({ error: 'schoolId, packageName, billingCycle, and a valid amount are required.' });
+    return;
+  }
+
+  if (!storedConfig) {
+    response.status(409).json({ error: 'Configure ClickPesa for this school before starting checkout.' });
+    return;
+  }
+
+  const payment: SubscriptionPayment = {
+    id: `pay_${crypto.randomUUID()}`,
+    schoolId,
+    packageName,
+    billingCycle,
+    amount: Math.round(amount),
+    currency: 'TZS',
+    status: 'pending',
+    createdAt: new Date().toISOString()
+  };
+  createSubscriptionPayment(payment);
+
+  const checkoutUrl = process.env.CLICKPESA_CHECKOUT_URL;
+  if (!checkoutUrl) {
+    response.status(202).json({
+      payment,
+      status: 'pending',
+      message: 'Payment record created. Configure CLICKPESA_CHECKOUT_URL to redirect to live checkout.'
+    });
+    return;
+  }
+
+  try {
+    const providerResponse = await fetch(checkoutUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${decryptSecret(storedConfig.apiKey)}`,
+        'X-Client-Id': process.env.CLICKPESA_CLIENT_ID || ''
+      },
+      body: JSON.stringify({
+        merchant_id: storedConfig.merchantId,
+        amount: payment.amount,
+        currency: payment.currency,
+        reference: payment.id,
+        description: `${payment.packageName} ${payment.billingCycle} subscription`,
+        callback_url: process.env.CLICKPESA_WEBHOOK_URL || ''
+      })
+    });
+    const providerBody = await providerResponse.json().catch(() => ({}));
+    if (!providerResponse.ok) {
+      payment.status = 'failed';
+      updateSubscriptionPayment(payment);
+      response.status(502).json({ error: 'ClickPesa checkout request failed.' });
+      return;
+    }
+    response.status(201).json({ payment, checkoutUrl: providerBody?.checkout_url || providerBody?.payment_url });
+  } catch {
+    payment.status = 'failed';
+    updateSubscriptionPayment(payment);
+    response.status(502).json({ error: 'ClickPesa could not be reached.' });
+  }
+});
+
+app.post('/api/payments/webhook', (request: Request, response: Response) => {
+  const signature = request.header('x-clickpesa-signature') || '';
+  const webhookSecret = process.env.CLICKPESA_WEBHOOK_SECRET || process.env.CLICKPESA_CHECKSUM_SECRET;
+  const rawBody = Buffer.isBuffer(request.body) ? request.body : Buffer.from(JSON.stringify(request.body || {}));
+
+  if (webhookSecret) {
+    const expectedSignature = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
+    const hasValidLength = signature.length === expectedSignature.length;
+    if (!hasValidLength || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature))) {
+      response.status(401).json({ error: 'Invalid webhook signature.' });
+      return;
+    }
+  }
+
+  const payload = JSON.parse(rawBody.toString('utf8')) as { reference?: string; status?: string; provider_reference?: string };
+  const payment = payload.reference ? getSubscriptionPayment(payload.reference) : undefined;
+  if (!payment) {
+    response.status(404).json({ error: 'Payment reference not found.' });
+    return;
+  }
+
+  if (payload.status === 'paid' || payload.status === 'successful' || payload.status === 'success') {
+    payment.status = 'paid';
+    payment.paidAt = new Date().toISOString();
+    payment.providerReference = payload.provider_reference;
+  } else if (payload.status === 'failed' || payload.status === 'cancelled') {
+    payment.status = 'failed';
+  }
+  updateSubscriptionPayment(payment);
+  response.status(204).send();
+});
+
+app.post('/api/sms/send', async (request: Request, response: Response) => {
+  if (isRateLimited(request.ip)) {
+    response.status(429).json({ error: 'Too many SMS requests. Try again shortly.' });
+    return;
+  }
+
+  if (!mesejiApiKey) {
+    response.status(503).json({ error: 'SMS provider is not configured on the server.' });
+    return;
+  }
+
+  const message = typeof request.body?.message === 'string' ? request.body.message.trim() : '';
+  const contacts = normalizeContacts(request.body?.contacts);
+
+  if (!message || message.length > 640) {
+    response.status(400).json({ error: 'Message is required and must be 640 characters or fewer.' });
+    return;
+  }
+
+  if (contacts.length === 0 || contacts.length > 100) {
+    response.status(400).json({ error: 'Provide between 1 and 100 valid Tanzania contacts.' });
+    return;
+  }
+
+  try {
+    const providerResponse = await fetch(`${mesejiBaseUrl}/sms/send`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': mesejiApiKey
+      },
+      body: JSON.stringify({
+        sender_id: senderId,
+        message,
+        contacts: contacts.join(',')
+      })
+    });
+
+    const providerBody = await providerResponse.json().catch(() => ({}));
+    if (!providerResponse.ok) {
+      response.status(providerResponse.status >= 400 && providerResponse.status < 500 ? providerResponse.status : 502).json({
+        error: 'Meseji rejected the SMS request.',
+        details: providerBody?.message || providerBody?.error || undefined
+      });
+      return;
+    }
+
+    response.status(202).json({
+      batchId: providerBody?.batch_id,
+      status: providerBody?.status || 'queued',
+      totalRecipients: providerBody?.total_recipients ?? contacts.length
+    });
+  } catch {
+    response.status(502).json({ error: 'Meseji could not be reached.' });
+  }
+});
+
+app.get('/api/sms/stats/:batchId', async (request: Request, response: Response) => {
+  if (!mesejiApiKey) {
+    response.status(503).json({ error: 'SMS provider is not configured on the server.' });
+    return;
+  }
+
+  if (!/^[-_a-zA-Z0-9]+$/.test(request.params.batchId)) {
+    response.status(400).json({ error: 'Invalid batch ID.' });
+    return;
+  }
+
+  try {
+    const providerResponse = await fetch(`${mesejiBaseUrl}/sms/stats/${encodeURIComponent(request.params.batchId)}`, {
+      headers: { 'x-api-key': mesejiApiKey }
+    });
+    const providerBody = await providerResponse.json().catch(() => ({}));
+    response.status(providerResponse.ok ? 200 : 502).json(providerBody);
+  } catch {
+    response.status(502).json({ error: 'Meseji could not be reached.' });
+  }
+});
+
+// Render runs the API and the built SPA in one Web Service. API routes above
+// remain explicit; all other production paths load the client application.
+const clientBuildPath = path.resolve(process.cwd(), 'dist');
+if (process.env.NODE_ENV === 'production' && fs.existsSync(clientBuildPath)) {
+  app.use(express.static(clientBuildPath, { index: false, maxAge: '1h' }));
+  app.get('*', (request, response) => {
+    if (request.path.startsWith('/api/')) {
+      response.status(404).json({ error: 'API route not found.' });
+      return;
+    }
+    response.sendFile(path.join(clientBuildPath, 'index.html'));
+  });
+}
+
+app.listen(port, '0.0.0.0', () => {
+  console.log(`SIMS API listening on port ${port}`);
+});

@@ -1,0 +1,616 @@
+import React, { useEffect, useState } from 'react';
+import { 
+  FileSpreadsheet, 
+  Save, 
+  Send, 
+  CheckCircle2, 
+  Sparkles,
+  Search,
+  Users,
+  BarChart3,
+  Upload,
+  Download
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+
+interface MarkRow {
+  studentId: string;
+  studentName: string;
+  admissionNo: string;
+    continuousAssessment: number; // /30
+    finalExamScore: number; // /70
+  total: number; // /100
+  grade: 'A' | 'B' | 'C' | 'D' | 'F';
+  points: number;
+  remarks: string;
+  subjectScores: Record<string, number>;
+}
+
+export const ExamMarksEntryScreen: React.FC = () => {
+  const { students, staff, school, currentUser, examRecords, t, addNotification, saveExamRecord } = useApp();
+
+  const [selectedSubject, setSelectedSubject] = useState('');
+  const [selectedClass, setSelectedClass] = useState('');
+  const [selectedExamType, setSelectedExamType] = useState('');
+  const [isSaved, setIsSaved] = useState(false);
+  const [isPublished, setIsPublished] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const teacherAssignment = currentUser?.role === 'teacher'
+    ? staff.find(member => member.email.toLowerCase() === currentUser.email.toLowerCase())
+    : undefined;
+
+  useEffect(() => {
+    const preferredClass = teacherAssignment?.classTeacherClasses?.[0] || teacherAssignment?.assignedClasses?.[0];
+    if (preferredClass && !teacherAssignment?.assignedClasses.includes(selectedClass)) {
+      setSelectedClass(preferredClass);
+    }
+  }, [teacherAssignment, selectedClass]);
+  const allClasses: string[] = Array.from(new Set<string>(students.map(student => `${student.classLevel} ${student.stream}`.trim())));
+  const allSubjects: string[] = Array.from(new Set<string>(students.flatMap(student => student.subjects.map(subject => `${subject.subjectName} (${subject.subjectCode})`))));
+  const assignedClasses = teacherAssignment?.assignedClasses?.length ? teacherAssignment.assignedClasses : allClasses;
+  const teacherSubjects = teacherAssignment?.teachingSubjects?.length ? teacherAssignment.teachingSubjects : allSubjects;
+  const classTeacherSelected = Boolean(teacherAssignment?.classTeacherClasses?.includes(selectedClass));
+  const subjectOptions = currentUser?.role === 'teacher' && !classTeacherSelected
+    ? allSubjects.filter(subject => teacherSubjects.some(assigned => subject.toLowerCase().startsWith(assigned.toLowerCase())))
+    : allSubjects;
+  const canEditSubject = Boolean(selectedSubject) && (currentUser?.role !== 'teacher' || teacherSubjects.some(assigned => selectedSubject.toLowerCase().startsWith(assigned.toLowerCase())));
+
+  const calculateGrade = (total: number): { grade: 'A' | 'B' | 'C' | 'D' | 'F'; points: number } => {
+    if (total >= 75) return { grade: 'A', points: 1 };
+    if (total >= 65) return { grade: 'B', points: 2 };
+    if (total >= 45) return { grade: 'C', points: 3 };
+    if (total >= 30) return { grade: 'D', points: 4 };
+    return { grade: 'F', points: 5 };
+  };
+
+  const defaultRemarks = (grade: string) => {
+    if (grade === 'A') return 'Excellent mastery of concepts and practical analysis.';
+    if (grade === 'B') return 'Very good performance, keep up the diligence.';
+    if (grade === 'C') return 'Satisfactory; extra effort needed in kinematics proofs.';
+    if (grade === 'D') return 'Borderline pass; mandatory weekend remedial recommended.';
+    return 'Unsatisfactory; guardian conference required.';
+  };
+
+  const buildMarksData = (): MarkRow[] => {
+    if (!selectedClass || !selectedSubject) return [];
+    const subjectName = selectedSubject.split(' (')[0].toLowerCase();
+    const classMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
+    const classLevel = classMatch?.[1];
+    const stream = classMatch?.[2];
+
+    return students
+      .filter(student => !classLevel || student.classLevel === classLevel)
+      .filter(student => !stream || !student.stream || student.stream === stream)
+      .map(student => {
+        const subjects = student.subjects || [];
+        const subjectScores = Object.fromEntries(allSubjects.map(subject => {
+          const name = subject.split(' (')[0].toLowerCase();
+          const subjectRecord = subjects.find(item => item.subjectName.toLowerCase().includes(name));
+          return [subject, subjectRecord?.score ?? 0];
+        }));
+        const foundSubject = subjects.find(item => item.subjectName.toLowerCase().includes(subjectName));
+        const savedRecord = examRecords.find(record => record.id === `${selectedExamType}-${selectedSubject}-${student.id}`);
+        const total = savedRecord?.totalScore ?? foundSubject?.score ?? 0;
+        const continuousAssessment = savedRecord?.continuousAssessment ?? Math.round(total * 0.3);
+        const finalExamScore = savedRecord?.finalExamScore ?? total - continuousAssessment;
+        const { grade, points } = savedRecord || calculateGrade(total);
+
+        return {
+          studentId: student.id,
+          studentName: `${student.firstName} ${student.lastName}`.trim(),
+          admissionNo: student.admissionNumber,
+          continuousAssessment,
+          finalExamScore,
+          total,
+          grade,
+          points,
+          remarks: foundSubject?.remarks || defaultRemarks(grade),
+          subjectScores
+        };
+      });
+  };
+
+  const [marksData, setMarksData] = useState<MarkRow[]>(buildMarksData);
+
+  useEffect(() => {
+    setMarksData(buildMarksData());
+    setIsSaved(false);
+    setIsPublished(false);
+  }, [selectedSubject, selectedClass, selectedExamType, students]);
+
+  const handleScoreChange = (studentId: string, field: 'continuousAssessment' | 'finalExamScore', valStr: string) => {
+    if (!canEditSubject) return;
+    setIsSaved(false);
+    setIsPublished(false);
+    const maximum = field === 'continuousAssessment' ? 30 : 70;
+    const num = Math.min(maximum, Math.max(0, parseInt(valStr) || 0));
+
+    setMarksData(prev => {
+      const updated = [...prev];
+      const index = updated.findIndex(item => item.studentId === studentId);
+      if (index < 0) return prev;
+      const row = { ...updated[index] };
+      row[field] = num;
+      row.total = row.continuousAssessment + row.finalExamScore;
+      row.subjectScores[selectedSubject] = row.total;
+      const { grade, points } = calculateGrade(row.total);
+      row.grade = grade;
+      row.points = points;
+      row.remarks = defaultRemarks(grade);
+
+      updated[index] = row;
+      return updated;
+    });
+  };
+
+  const handleRemarkChange = (studentId: string, text: string) => {
+    if (!canEditSubject) return;
+    setIsSaved(false);
+    setMarksData(prev => {
+      const updated = [...prev];
+      const index = updated.findIndex(item => item.studentId === studentId);
+      if (index < 0) return prev;
+      updated[index] = { ...updated[index], remarks: text };
+      return updated;
+    });
+  };
+
+  const handleAutoGenerateRemarks = () => {
+    setMarksData(prev => prev.map(row => ({
+      ...row,
+      remarks: defaultRemarks(row.grade)
+    })));
+  };
+
+  const persistMarks = (status: 'Draft' | 'Published') => {
+    if (!canEditSubject) return;
+    const now = new Date().toISOString();
+    const classMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
+    marksData.forEach(row => saveExamRecord({
+      id: `${selectedExamType}-${selectedSubject}-${row.studentId}`,
+      studentId: row.studentId,
+      studentName: row.studentName,
+      admissionNumber: row.admissionNo,
+      classLevel: classMatch?.[1] || selectedClass,
+      stream: classMatch?.[2] || '',
+      subjectCode: selectedSubject.match(/\((?:.*- )?([0-9]+)\)/)?.[1] || '',
+      subjectName: selectedSubject.split(' (')[0],
+      examType: selectedExamType.includes('Midterm') ? 'Midterm 1' : selectedExamType.includes('Mock') ? 'Annual / Mock' : 'Terminal 1',
+      term: selectedExamType.includes('Term 2') ? 'Term 2' : 'Term 1',
+      year: Number(selectedExamType.match(/20\d{2}/)?.[0] || new Date().getFullYear()),
+      continuousAssessment: row.continuousAssessment,
+      finalExamScore: row.finalExamScore,
+      totalScore: row.total,
+      grade: row.grade,
+      points: row.points,
+      teacherRemarks: row.remarks,
+      enteredBy: currentUser?.name || 'School Administrator',
+      updatedAt: now,
+      status
+    }));
+  };
+
+  const handleSpreadsheetUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !canEditSubject) return;
+
+    try {
+      const { default: ExcelJS } = await import('exceljs');
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(await file.arrayBuffer());
+      const sheet = workbook.worksheets[0];
+      if (!sheet) throw new Error('The spreadsheet has no worksheet.');
+      const headers = (sheet.getRow(1).values as unknown[]).slice(1).map(value => String(value || ''));
+      const rows = (sheet.getRows(2, Math.max(0, sheet.rowCount - 1)) || []).map(row => {
+        const values = (row.values as unknown[]).slice(1);
+        return Object.fromEntries(headers.map((header, index) => [header, values[index] ?? '']));
+      });
+      const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const keys = Object.keys(rows[0] || {});
+      const admissionKey = keys.find(key => ['admissionno', 'admissionnumber', 'admission'].includes(normalize(key)));
+      const caKey = keys.find(key => ['ca', 'continuousassessment', 'casscore'].includes(normalize(key)));
+      const examKey = keys.find(key => ['exam', 'finalexam', 'finalexamscore'].includes(normalize(key)));
+
+      if (!admissionKey || (!caKey && !examKey)) {
+        addNotification({ title: 'Upload failed', message: 'Include Admission No and CA (/30) and/or Final Exam (/70) columns.', type: 'error' });
+        return;
+      }
+
+      const imported = new Map(rows.map(row => [String(row[admissionKey]).trim().toLowerCase(), row]));
+      let updatedCount = 0;
+      setMarksData(previous => previous.map(row => {
+        const values = imported.get(row.admissionNo.trim().toLowerCase());
+        if (!values) return row;
+        const caValue = caKey ? Number(values[caKey]) : row.continuousAssessment;
+        const examValue = examKey ? Number(values[examKey]) : row.finalExamScore;
+        if (!Number.isFinite(caValue) || !Number.isFinite(examValue)) return row;
+        const continuousAssessment = Math.min(30, Math.max(0, Math.round(caValue)));
+        const finalExamScore = Math.min(70, Math.max(0, Math.round(examValue)));
+        const total = continuousAssessment + finalExamScore;
+        const { grade, points } = calculateGrade(total);
+        updatedCount += 1;
+        return { ...row, continuousAssessment, finalExamScore, total, grade, points, remarks: defaultRemarks(grade) };
+      }));
+      setIsSaved(false);
+      setIsPublished(false);
+      addNotification({ title: 'Marks imported', message: `${updatedCount} ${selectedSubject.split(' (')[0]} marks imported from ${file.name}.`, type: 'success' });
+    } catch {
+      addNotification({ title: 'Upload failed', message: 'The spreadsheet could not be read. Use .xlsx format.', type: 'error' });
+    }
+  };
+
+  const downloadTemplate = async () => {
+    try {
+      const { default: ExcelJS } = await import('exceljs');
+      const workbook = new ExcelJS.Workbook();
+      const worksheet = workbook.addWorksheet('Exam Marks');
+      worksheet.columns = [
+        { header: 'Admission No', key: 'admissionNo', width: 20 },
+        { header: 'Student Name', key: 'studentName', width: 28 },
+        { header: 'CA (/30)', key: 'continuousAssessment', width: 12 },
+        { header: 'Final Exam (/70)', key: 'finalExamScore', width: 18 }
+      ];
+      marksData.forEach(row => worksheet.addRow({
+        admissionNo: row.admissionNo,
+        studentName: row.studentName,
+        continuousAssessment: row.continuousAssessment,
+        finalExamScore: row.finalExamScore
+      }));
+      worksheet.getRow(1).font = { bold: true };
+      const buffer = await workbook.xlsx.writeBuffer();
+      const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${selectedClass}-${selectedSubject.split(' (')[0]}-marks-template.xlsx`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      addNotification({ title: 'Download failed', message: 'The exam template could not be generated. Please try again.', type: 'error' });
+    }
+  };
+
+  const handleSaveDraft = () => {
+    persistMarks('Draft');
+    setIsSaved(true);
+    addNotification({
+      title: 'Marks Draft Saved',
+      message: `${selectedSubject} marks saved successfully for ${selectedClass}`,
+      type: 'info'
+    });
+  };
+
+  const handlePublish = () => {
+    persistMarks('Published');
+    setIsSaved(true);
+    setIsPublished(true);
+    addNotification({
+      title: 'Exam Marks Published',
+      message: `${selectedSubject} scores are now reflected in student records. Send guardian messages separately from the student directory.`,
+      type: 'success'
+    });
+  };
+
+  const visibleRows = marksData.filter(row =>
+    `${row.studentName} ${row.admissionNo}`.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+  const averageScore = marksData.length
+    ? Math.round(marksData.reduce((sum, row) => sum + row.total, 0) / marksData.length)
+    : 0;
+  const passCount = marksData.filter(row => row.total >= 30).length;
+  const rankedStudents = [...marksData]
+    .map(row => {
+      const scores = (Object.values(row.subjectScores) as number[]).filter(score => score > 0);
+      const totalMarks = scores.reduce((sum, score) => sum + score, 0);
+      return { row, average: scores.length ? Math.round(totalMarks / scores.length) : 0, subjectsCount: scores.length };
+    })
+    .sort((a, b) => b.average - a.average)
+    .map((entry, index) => ({ ...entry, position: index + 1 }));
+  const subjectLeaders = allSubjects.map(subject => {
+    const leader = [...marksData]
+      .filter(row => row.subjectScores[subject] > 0)
+      .sort((a, b) => (b.subjectScores[subject] || 0) - (a.subjectScores[subject] || 0))[0];
+    return { subject, leader, score: leader?.subjectScores[subject] || 0 };
+  });
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>{school.name} • Academic Marks Register</span>
+          </div>
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+            {t("Exam Marks Entry", "Kuingiza Alama za Mtihani")}
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {t("Enter one exam mark out of 100. Totals and grades update automatically.", "Ingiza alama moja ya mtihani kati ya 100. Jumla na daraja huhesabiwa moja kwa moja.")}
+          </p>
+        </div>
+
+        <div className="flex items-center space-x-2">
+          <button
+            onClick={handleSaveDraft}
+            disabled={!canEditSubject}
+            className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold shadow-xs transition-colors flex items-center space-x-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Save className="w-4 h-4 text-slate-500" />
+            <span>{isSaved ? t("Draft Saved", "Imehifadhiwa") : t("Save Draft", "Hifadhi")}</span>
+          </button>
+          <button
+            id="btn-publish-marks"
+            onClick={handlePublish}
+            disabled={!canEditSubject}
+            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Send className="w-4 h-4" />
+            <span>{isPublished ? t("Published Live", "Imetangazwa") : t("Publish & Send SMS", "Tangaza & Tuma SMS")}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Selector Ribbon */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3 text-xs">
+        <div>
+          <label className="block font-semibold text-slate-600 mb-1">{t("Assessment / Exam Type", "Aina ya Mtihani")}</label>
+          <select
+            value={selectedExamType}
+            onChange={(e) => setSelectedExamType(e.target.value)}
+            className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-bold focus:outline-none focus:border-emerald-500"
+          >
+            <option value="">Select assessment</option>
+            <option value={`Term 1 Terminal ${new Date().getFullYear()}`}>Term 1 Terminal {new Date().getFullYear()}</option>
+            <option value={`Midterm 1 ${new Date().getFullYear()}`}>Midterm 1 {new Date().getFullYear()}</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="block font-semibold text-slate-600 mb-1">{t("Subject", "Somo")}</label>
+          <select
+            value={selectedSubject}
+            onChange={(e) => setSelectedSubject(e.target.value)}
+            className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-bold focus:outline-none focus:border-emerald-500"
+          >
+            <option value="">{subjectOptions.length ? 'Select subject' : 'No subjects configured'}</option>
+            {subjectOptions.map(subject => <option key={subject} value={subject}>{subject}</option>)}
+          </select>
+        </div>
+
+        <div>
+          <label className="block font-semibold text-slate-600 mb-1">{t("Class & Stream", "Darasa & Mkondo")}</label>
+          <select
+            value={selectedClass}
+            onChange={(e) => setSelectedClass(e.target.value)}
+            className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-bold focus:outline-none focus:border-emerald-500"
+          >
+            <option value="">{assignedClasses.length ? 'Select class' : 'No classes configured'}</option>
+            {assignedClasses.map(className => <option key={className} value={className}>{className}</option>)}
+          </select>
+        </div>
+
+        <div className="flex items-end">
+          <button
+            type="button"
+            onClick={handleAutoGenerateRemarks}
+            className="w-full p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg transition-colors flex items-center justify-center space-x-1.5"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+            <span>{t("Auto Generate Remarks", "Tunga Maoni")}</span>
+          </button>
+        </div>
+      </div>
+
+      {classTeacherSelected && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="p-4 bg-emerald-50 border-b border-emerald-100">
+            <p className="text-sm font-bold text-emerald-900">Results Overview</p>
+            <p className="text-xs text-emerald-700 mt-0.5">All subjects are visible. Only your assigned subject, {teacherSubjects.join(', ')}, can be edited.</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-100 text-slate-700 uppercase text-[10px] tracking-wider">
+                <tr>
+                  <th className="p-3">Student</th>
+                  {allSubjects.map(subject => <th key={subject} className="p-3 text-center whitespace-nowrap">{subject.split(' (')[0]}</th>)}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {visibleRows.map(row => (
+                  <tr key={`overview-${row.studentId}`}>
+                    <td className="p-3 font-semibold text-slate-900 whitespace-nowrap">{row.studentName}</td>
+                    {allSubjects.map(subject => {
+                      const isEditable = canEditSubject && subject === selectedSubject;
+                      return (
+                        <td key={`${row.studentId}-${subject}`} className="p-2 text-center">
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={row.subjectScores[subject] ?? 0}
+                              onChange={event => {
+                                const targetTotal = Math.min(100, Math.max(0, parseInt(event.target.value) || 0));
+                                const caScore = marksData.find(item => item.studentId === row.studentId)?.continuousAssessment || 0;
+                                handleScoreChange(row.studentId, 'finalExamScore', String(Math.max(0, targetTotal - caScore)));
+                              }}
+                              className="w-16 p-1.5 text-center font-mono font-bold bg-white border border-emerald-400 rounded-lg text-slate-900"
+                            />
+                          ) : (
+                            <span className="font-mono text-slate-700">{row.subjectScores[subject] ?? 0}</span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 p-4 border-t border-slate-200 bg-slate-50">
+            <div>
+              <p className="text-xs font-bold text-slate-800 mb-2">Best in each subject</p>
+              <div className="grid grid-cols-2 gap-2">
+                {subjectLeaders.map(({ subject, leader, score }) => (
+                  <div key={`leader-${subject}`} className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-[11px]">
+                    <p className="text-slate-500 truncate">{subject.split(' (')[0]}</p>
+                    <p className="font-bold text-slate-900 truncate">{leader?.studentName || 'No mark recorded'}</p>
+                    <p className="font-mono text-emerald-700">{leader ? `${score}/100` : '-'}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="text-xs font-bold text-slate-800 mb-2">Overall student position</p>
+              <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                {rankedStudents.slice(0, 5).map(entry => (
+                  <div key={`rank-${entry.row.studentId}`} className="flex items-center justify-between px-3 py-2 border-b last:border-b-0 border-slate-100 text-[11px]">
+                    <span className="font-black text-emerald-700 w-8">#{entry.position}</span>
+                    <span className="font-semibold text-slate-900 flex-1 truncate">{entry.row.studentName}</span>
+                    <span className="font-mono text-slate-600">{entry.average}% avg</span>
+                  </div>
+                ))}
+                {rankedStudents.length === 0 && <p className="p-3 text-slate-500">No marks available for ranking.</p>}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div>
+          <p className="font-bold text-slate-900">Exam marks spreadsheet</p>
+          <p className="text-slate-500">Upload a sheet with <strong>Admission No</strong> and <strong>Mark</strong> columns.</p>
+          {!canEditSubject && <p className="text-amber-700 font-semibold mt-1">View only: this subject is assigned to another teacher.</p>}
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={downloadTemplate} className="px-3 py-2 border border-slate-300 rounded-lg text-slate-700 font-semibold flex items-center gap-1.5">
+            <Download className="w-3.5 h-3.5" /> Template
+          </button>
+          <label className={`px-3 py-2 rounded-lg font-bold flex items-center gap-1.5 ${canEditSubject ? 'bg-emerald-700 text-white cursor-pointer' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}`}>
+            <Upload className="w-3.5 h-3.5" /> Upload Excel
+            <input type="file" accept=".xlsx" onChange={handleSpreadsheetUpload} disabled={!canEditSubject} className="hidden" />
+          </label>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3">
+          <Users className="w-5 h-5 text-emerald-600" />
+          <div><p className="text-[11px] text-slate-500">Candidates</p><p className="text-lg font-black text-slate-900">{marksData.length}</p></div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3">
+          <BarChart3 className="w-5 h-5 text-blue-600" />
+          <div><p className="text-[11px] text-slate-500">Class average</p><p className="text-lg font-black text-slate-900">{averageScore}%</p></div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3">
+          <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+          <div><p className="text-[11px] text-slate-500">Passing</p><p className="text-lg font-black text-slate-900">{passCount}/{marksData.length}</p></div>
+        </div>
+      </div>
+
+      {/* Marks Spreadsheet Table */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="p-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
+          <div className="flex items-center space-x-2">
+            <span className="font-bold text-slate-800">{selectedClass}</span>
+            <span className="text-slate-400">•</span>
+            <span className="font-semibold text-emerald-800">{selectedSubject}</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="Search candidate" className="w-44 pl-8 pr-2 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px] focus:outline-none focus:border-emerald-500" />
+            </div>
+            <span className="font-mono text-slate-500">{visibleRows.length}/{marksData.length}</span>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="bg-slate-100/70 text-slate-700 font-bold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+                <th className="p-3">#</th>
+                <th className="p-3">{t("Student Name", "Jina la Mwanafunzi")}</th>
+                <th className="p-3">{t("Admission No", "Namba ya Usajili")}</th>
+                <th className="p-3 text-center">{t("CA (/30)", "CA (/30)")}</th>
+                <th className="p-3 text-center">{t("Final Exam (/70)", "Mtihani wa Mwisho (/70)")}</th>
+                <th className="p-3 text-center">{t("Total (/100)", "Jumla (/100)")}</th>
+                <th className="p-3 text-center">{t("Grade", "Daraja")}</th>
+                <th className="p-3 text-center">{t("Points", "Pointi")}</th>
+                <th className="p-3">{t("Teacher Remarks", "Maoni ya Mwalimu")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(visibleRows || []).map((row, idx) => (
+                <tr key={row.studentId} className="hover:bg-slate-50/70">
+                  <td className="p-3 font-mono text-slate-400">{idx + 1}</td>
+                  <td className="p-3 font-bold text-slate-900 whitespace-nowrap">{row.studentName}</td>
+                  <td className="p-3 font-mono text-slate-500">{row.admissionNo}</td>
+
+                  <td className="p-3 text-center">
+                    <input
+                      type="number"
+                      min={0}
+                      max={30}
+                      value={row.continuousAssessment}
+                      readOnly={!canEditSubject}
+                      onChange={(e) => handleScoreChange(row.studentId, 'continuousAssessment', e.target.value)}
+                      className={`w-20 p-1.5 text-center font-mono font-bold border rounded-lg text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none ${canEditSubject ? 'bg-slate-50 border-slate-300' : 'bg-slate-100 border-slate-200 cursor-not-allowed'}`}
+                    />
+                  </td>
+
+                  <td className="p-3 text-center">
+                    <input
+                      type="number"
+                      min={0}
+                      max={70}
+                      value={row.finalExamScore}
+                      readOnly={!canEditSubject}
+                      onChange={(e) => handleScoreChange(row.studentId, 'finalExamScore', e.target.value)}
+                      className={`w-20 p-1.5 text-center font-mono font-bold border rounded-lg text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none ${canEditSubject ? 'bg-slate-50 border-slate-300' : 'bg-slate-100 border-slate-200 cursor-not-allowed'}`}
+                    />
+                  </td>
+
+                  {/* Total */}
+                  <td className="p-3 text-center font-mono font-black text-slate-900 text-sm">
+                    {row.total}%
+                  </td>
+
+                  {/* Grade */}
+                  <td className="p-3 text-center">
+                    <span className={`inline-block w-6 py-0.5 rounded font-black text-xs text-center ${
+                      row.grade === 'A' ? 'bg-emerald-100 text-emerald-800' :
+                      row.grade === 'B' ? 'bg-blue-100 text-blue-800' :
+                      row.grade === 'C' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
+                    }`}>
+                      {row.grade}
+                    </span>
+                  </td>
+
+                  {/* Points */}
+                  <td className="p-3 text-center font-mono font-bold text-slate-700">
+                    {row.points}
+                  </td>
+
+                  {/* Remarks */}
+                  <td className="p-3">
+                    <input
+                      type="text"
+                      value={row.remarks}
+                      readOnly={!canEditSubject}
+                      onChange={(e) => handleRemarkChange(row.studentId, e.target.value)}
+                      className="w-full min-w-[200px] p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 text-xs italic focus:bg-white focus:border-emerald-500 focus:outline-none"
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};

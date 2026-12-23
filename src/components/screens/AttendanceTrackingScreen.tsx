@@ -1,0 +1,349 @@
+import React, { useEffect, useState } from 'react';
+import { 
+  CalendarCheck, 
+  Check, 
+  X, 
+  Clock, 
+  Send, 
+  Users, 
+  CheckCircle2, 
+  AlertCircle, 
+  PhoneCall,
+  Sparkles,
+  HeartPulse
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+
+export const AttendanceTrackingScreen: React.FC = () => {
+  const { students, school, currentUser, attendanceRecords, t, addNotification, markAttendance } = useApp();
+
+  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10));
+  const [selectedClass, setSelectedClass] = useState('');
+  const [selectedSession, setSelectedSession] = useState<'Morning Assembly' | 'Afternoon Class'>('Morning Assembly');
+
+  const [attendanceMap, setAttendanceMap] = useState<Record<string, 'Present' | 'Absent' | 'Excused' | 'Dispensary'>>({});
+
+  const [smsDispatched, setSmsDispatched] = useState(false);
+
+  const classMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
+  const classOptions = Array.from(new Set(students.map(student => `${student.classLevel} ${student.stream}`.trim())));
+  const selectedClassStudents = selectedClass ? students.filter(student =>
+    (!classMatch?.[1] || student.classLevel === classMatch[1]) &&
+    (!classMatch?.[2] || student.stream === classMatch[2])
+  ) : [];
+
+  useEffect(() => {
+    const savedRecords = attendanceRecords.filter(record =>
+      record.date === selectedDate &&
+      record.classLevel === (classMatch?.[1] || '') &&
+      record.stream === (classMatch?.[2] || '') &&
+      record.session === selectedSession
+    );
+    const savedStatus = Object.fromEntries(savedRecords.map(record => [record.studentId, record.status]));
+    const nextStatus: typeof attendanceMap = {};
+    selectedClassStudents.forEach(student => {
+      const saved = savedStatus[student.id];
+      if (saved) nextStatus[student.id] = saved;
+    });
+    setAttendanceMap(nextStatus);
+  }, [attendanceRecords, selectedDate, selectedClass, selectedSession, students]);
+
+  const handleStatusChange = (studentId: string, status: 'Present' | 'Absent' | 'Excused' | 'Dispensary') => {
+    setAttendanceMap(prev => ({ ...prev, [studentId]: status }));
+  };
+
+  const handleMarkAll = (status: 'Present' | 'Absent') => {
+    const updated: Record<string, 'Present' | 'Absent' | 'Excused' | 'Dispensary'> = {};
+    selectedClassStudents.forEach(s => {
+      if (s?.id) updated[s.id] = status;
+    });
+    setAttendanceMap(updated);
+  };
+
+  const markedCount = selectedClassStudents.filter(student => Boolean(attendanceMap[student.id])).length;
+  const presentCount = selectedClassStudents.filter(student => attendanceMap[student.id] === 'Present').length;
+  const absentCount = selectedClassStudents.filter(student => attendanceMap[student.id] === 'Absent').length;
+  const excusedCount = selectedClassStudents.filter(student => attendanceMap[student.id] === 'Excused').length;
+  const sickCount = selectedClassStudents.filter(student => attendanceMap[student.id] === 'Dispensary').length;
+  const totalCount = selectedClassStudents.length || 1;
+  const attendanceRate = markedCount ? ((presentCount / markedCount) * 100).toFixed(1) : '0.0';
+
+  const handleSaveAttendance = () => {
+    const unmarkedCount = selectedClassStudents.length - markedCount;
+    if (unmarkedCount > 0) {
+      addNotification({ title: 'Attendance incomplete', message: `Mark all students before saving. ${unmarkedCount} remain unmarked.`, type: 'warning' });
+      return;
+    }
+    markAttendance(selectedClassStudents.map(student => ({
+      id: `${selectedDate}:${selectedClass}:${selectedSession}:${student.id}`,
+      date: selectedDate,
+      classLevel: classMatch?.[1] || student.classLevel,
+      stream: classMatch?.[2] || student.stream,
+      session: selectedSession,
+      studentId: student.id,
+      studentName: `${student.firstName} ${student.middleName} ${student.lastName}`.trim(),
+      admissionNumber: student.admissionNumber,
+      status: attendanceMap[student.id],
+      smsSentToParent: false,
+      markedBy: currentUser?.name || 'School Administrator'
+    })));
+    addNotification({ title: 'Attendance Saved', message: `Roll call logged for ${selectedClass} on ${selectedDate}.`, type: 'success' });
+  };
+
+  const handleDispatchAbsenteeSms = async () => {
+    if (selectedClassStudents.some(student => !attendanceMap[student.id])) {
+      addNotification({ title: 'Attendance incomplete', message: 'Mark every student before sending absence notices.', type: 'warning' });
+      return;
+    }
+    const absentStudents = selectedClassStudents.filter(student => attendanceMap[student.id] === 'Absent' && student.guardianPhone);
+    if (absentStudents.length === 0) return;
+
+    try {
+      const response = await fetch('/api/sms/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contacts: absentStudents.map(student => student.guardianPhone).join(','),
+          message: `${school.name}: Your child was marked absent on ${selectedDate} (${selectedClass}, ${selectedSession}). Please contact the school if this is incorrect.`
+        })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'SMS service unavailable.');
+
+      markAttendance(selectedClassStudents.map(student => ({
+        id: `${selectedDate}:${selectedClass}:${selectedSession}:${student.id}`,
+        date: selectedDate,
+        classLevel: classMatch?.[1] || student.classLevel,
+        stream: classMatch?.[2] || student.stream,
+        session: selectedSession,
+        studentId: student.id,
+        studentName: `${student.firstName} ${student.middleName} ${student.lastName}`.trim(),
+        admissionNumber: student.admissionNumber,
+        status: attendanceMap[student.id] || 'Present',
+        smsSentToParent: absentStudents.some(absent => absent.id === student.id),
+        markedBy: currentUser?.name || 'School Administrator'
+      })));
+      setSmsDispatched(true);
+      addNotification({
+        title: 'Attendance SMS queued',
+        message: `${result.totalRecipients ?? absentStudents.length} guardian messages queued via the SMS provider.`,
+        type: 'success'
+      });
+      setTimeout(() => setSmsDispatched(false), 3000);
+    } catch (error) {
+      addNotification({
+        title: 'Attendance SMS not sent',
+        message: error instanceof Error ? error.message : 'SMS service unavailable.',
+        type: 'error'
+      });
+    }
+  };
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
+            <CalendarCheck className="w-4 h-4" />
+            <span>The Shots Academy • Daily Roll Call</span>
+          </div>
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+            {t("Daily Student Attendance Register", "Daftari la Mahudhurio ya Kila Siku")}
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {t("Morning and afternoon session roll call with instantaneous guardian absentee SMS broadcasting.", "Chukua mahudhurio na kutuma SMS za taarifa kwa wazazi papo hapo.")}
+          </p>
+        </div>
+
+        <div className="flex items-center space-x-2">
+          {absentCount > 0 && (
+            <button
+              onClick={handleDispatchAbsenteeSms}
+              disabled={smsDispatched}
+              className="px-3.5 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5"
+            >
+              <Send className="w-4 h-4" />
+              <span>
+                {smsDispatched ? t("SMS Dispatched!", "SMS Zimetumwa!") : `${t("SMS Absentees", "Tuma SMS")} (${absentCount})`}
+              </span>
+            </button>
+          )}
+          <button
+            onClick={handleSaveAttendance}
+            disabled={!selectedClassStudents.length || markedCount !== selectedClassStudents.length}
+            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>{t("Save Attendance", "Hifadhi Mahudhurio")}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Control Bar & Stats Summary */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Controls (7 Cols) */}
+        <div className="lg:col-span-7 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-600 mb-1">{t("Roll Call Date", "Tarehe")}</label>
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-bold focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-600 mb-1">{t("Class & Stream", "Darasa")}</label>
+            <select
+              value={selectedClass}
+              onChange={(e) => setSelectedClass(e.target.value)}
+              disabled={classOptions.length === 0}
+              className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-bold focus:outline-none focus:border-emerald-500"
+            >
+              <option value="">{classOptions.length ? 'Select a class' : 'No classes configured'}</option>
+              {classOptions.map(className => <option key={className} value={className}>{className}</option>)}
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-600 mb-1">{t("Session", "Muda")}</label>
+            <select
+              value={selectedSession}
+              onChange={(e) => setSelectedSession(e.target.value as any)}
+              className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-semibold focus:outline-none focus:border-emerald-500"
+            >
+              <option value="Morning Assembly">Morning Assembly (07:30 AM)</option>
+              <option value="Afternoon Class">Afternoon Session (02:00 PM)</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Live Attendance Metric Pillbox (5 Cols) */}
+        <div className="lg:col-span-5 bg-slate-900 text-white p-4 rounded-2xl border border-slate-800 shadow-xl flex items-center justify-between">
+          <div className="space-y-1">
+            <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider">
+              {t("Today's Rate", "Kiwango cha Leo")}
+            </span>
+            <p className="text-2xl font-black font-mono text-emerald-300">{attendanceRate}%</p>
+              <p className="text-[11px] text-slate-400">{markedCount}/{selectedClassStudents.length} marked • {selectedClass}</p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 text-center text-xs">
+            <div className="px-2 py-1 bg-emerald-950/80 border border-emerald-700/60 rounded-lg">
+              <span className="text-[10px] text-emerald-400 font-bold">Present</span>
+              <p className="font-mono font-bold text-white text-sm">{presentCount}</p>
+            </div>
+            <div className="px-2 py-1 bg-rose-950/80 border border-rose-700/60 rounded-lg">
+              <span className="text-[10px] text-rose-400 font-bold">Absent</span>
+              <p className="font-mono font-bold text-white text-sm">{absentCount}</p>
+            </div>
+            <div className="px-2 py-1 bg-amber-950/80 border border-amber-700/60 rounded-lg">
+              <span className="text-[10px] text-amber-400 font-bold">Excused</span>
+              <p className="font-mono font-bold text-white text-sm">{excusedCount + sickCount}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Batch Action Toolbar */}
+      <div className="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
+        <div className="flex items-center space-x-2">
+          <span className="font-semibold text-slate-600">{t("Quick Batch Action:", "Chagua kwa Pamoja:")}</span>
+          <button
+            onClick={() => handleMarkAll('Present')}
+            className="px-2.5 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold rounded-lg transition-colors"
+          >
+            {t("Mark All Present", "Wote Wapo")}
+          </button>
+          <button
+            onClick={() => handleMarkAll('Absent')}
+            className="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 font-medium rounded-lg transition-colors"
+          >
+            {t("Clear All", "Futa Yote")}
+          </button>
+        </div>
+
+        <span className="text-[11px] text-slate-500 font-mono">
+          Roll Call Officer: <strong>Madam Grace Lyimo</strong>
+        </span>
+      </div>
+
+      {/* Student Attendance List */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="divide-y divide-slate-100 text-xs">
+          {selectedClassStudents.map((std, idx) => {
+            const currentStatus = attendanceMap[std.id] || 'Present';
+
+            return (
+              <div key={std.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/50 transition-colors">
+                <div className="flex items-center space-x-3">
+                  <span className="font-mono text-slate-400 w-5">{idx + 1}.</span>
+                  <img src={std.avatar} alt={std.firstName} className="w-10 h-10 rounded-full object-cover ring-1 ring-slate-200 shrink-0" />
+                  <div>
+                    <p className="font-bold text-slate-900 text-sm">{std.firstName} {std.middleName} {std.lastName}</p>
+                    <p className="text-[11px] text-slate-500 font-mono">
+                      {std.admissionNumber} • {std.category} • Parent: {std.guardianName} ({std.guardianPhone})
+                    </p>
+                  </div>
+                </div>
+
+                {/* Status Toggle Buttons */}
+                <div className="flex items-center space-x-1.5 shrink-0">
+                  <button
+                    onClick={() => handleStatusChange(std.id, 'Present')}
+                    className={`px-3 py-1.5 rounded-xl font-bold flex items-center space-x-1 transition-all ${
+                      currentStatus === 'Present'
+                        ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-300'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{t("Present", "Yupo")}</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleStatusChange(std.id, 'Absent')}
+                    className={`px-3 py-1.5 rounded-xl font-bold flex items-center space-x-1 transition-all ${
+                      currentStatus === 'Absent'
+                        ? 'bg-rose-600 text-white shadow-sm ring-2 ring-rose-300'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>{t("Absent", "Hayupo")}</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleStatusChange(std.id, 'Excused')}
+                    className={`px-2.5 py-1.5 rounded-xl font-semibold flex items-center space-x-1 transition-all ${
+                      currentStatus === 'Excused'
+                        ? 'bg-amber-500 text-white shadow-sm ring-2 ring-amber-300'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>{t("Excused", "Ruhusa")}</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleStatusChange(std.id, 'Dispensary')}
+                    className={`px-2.5 py-1.5 rounded-xl font-semibold flex items-center space-x-1 transition-all ${
+                      currentStatus === 'Dispensary'
+                        ? 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-300'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <HeartPulse className="w-3.5 h-3.5" />
+                    <span>{t("Dispensary", "Zahanati")}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};

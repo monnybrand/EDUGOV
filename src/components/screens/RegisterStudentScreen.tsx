@@ -1,0 +1,505 @@
+import React, { useState } from 'react';
+import { 
+  UserPlus, 
+  CheckCircle2, 
+  ArrowLeft, 
+  ArrowRight, 
+  Upload, 
+  ShieldCheck, 
+  GraduationCap, 
+  Phone, 
+  Mail, 
+  MapPin, 
+  DollarSign, 
+  FileCheck 
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { Student } from '../../types';
+
+export const RegisterStudentScreen: React.FC = () => {
+  const { addStudent, navigateTo, school, feeStructure, t, addNotification } = useApp();
+
+  const [step, setStep] = useState<number>(1);
+  const [avatarUrl, setAvatarUrl] = useState<string>('');
+
+  const [formData, setFormData] = useState({
+    firstName: '',
+    middleName: '',
+    lastName: '',
+    gender: '' as '' | 'Female' | 'Male',
+    dob: '',
+    linNumber: '',
+    classLevel: school.classLevels?.[0] || '',
+    stream: '',
+    category: '' as '' | 'Boarder' | 'Day Scholar',
+    boardingHouse: '',
+    guardianName: '',
+    guardianRelation: '',
+    guardianPhone: '',
+    guardianEmail: '',
+    guardianOccupation: '',
+    residentialAddress: '',
+    region: school.region || '',
+    specialNeeds: '',
+    medicalConditions: '',
+    emergencyContact: ''
+  });
+
+  const handleChange = (field: string, value: any) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!formData.firstName.trim() || !formData.lastName.trim() || !formData.dob || !formData.gender || !formData.classLevel || !formData.stream || !formData.category || !formData.guardianName.trim() || !formData.guardianPhone.trim()) {
+      addNotification({ title: 'Required information missing', message: 'Complete student, placement, and guardian fields before saving.', type: 'warning' });
+      return;
+    }
+
+    const totalFeesInvoiced = feeStructure
+      .filter(item => item.classLevels.length === 0 || item.classLevels.includes(formData.classLevel))
+      .filter(item => item.appliesTo === 'All' ||
+        (formData.category === 'Boarder' && item.appliesTo === 'Boarders Only') ||
+        (formData.category === 'Day Scholar' && item.appliesTo === 'Day Scholars Only'))
+      .reduce((total, item) => total + item.amountTzs * (item.frequency === 'Per Term' ? 3 : 1), 0);
+
+    const newStudentData: Omit<Student, 'id'> = {
+      admissionNumber: `LOCAL-${Date.now()}`,
+      nectaCandidateIndex: '',
+      linNumber: formData.linNumber,
+      firstName: formData.firstName.trim(),
+      middleName: formData.middleName.trim(),
+      lastName: formData.lastName.trim(),
+      gender: formData.gender,
+      dob: formData.dob,
+      classLevel: formData.classLevel,
+      stream: formData.stream,
+      category: formData.category,
+      boardingHouse: formData.category === 'Boarder' && formData.boardingHouse ? formData.boardingHouse : undefined,
+      avatar: avatarUrl,
+      dateEnrolled: new Date().toISOString().slice(0, 10),
+      status: 'Active',
+      guardianName: formData.guardianName.trim(),
+      guardianRelation: formData.guardianRelation,
+      guardianPhone: formData.guardianPhone.trim(),
+      guardianEmail: formData.guardianEmail.trim(),
+      guardianOccupation: formData.guardianOccupation.trim(),
+      residentialAddress: formData.residentialAddress.trim(),
+      region: formData.region,
+      specialNeeds: formData.specialNeeds.trim(),
+      medicalConditions: formData.medicalConditions.trim(),
+      emergencyContact: formData.emergencyContact.trim(),
+      currentGpa: 0,
+      rankInClass: 0,
+      totalStudentsInClass: 0,
+      projectedDivision: 'Pending',
+      projectedPoints: 0,
+      subjects: [],
+      attendanceRate: 0,
+      daysPresent: 0,
+      daysAbsent: 0,
+      daysExcused: 0,
+      totalFeesInvoiced,
+      totalFeesPaid: 0,
+      balanceDue: totalFeesInvoiced,
+      feeStatus: totalFeesInvoiced > 0 ? 'Arrears' : 'Pending',
+      gepgControlNumber: '',
+      conductGrade: 'Pending',
+      extracurricular: [],
+      headmasterRemarks: ''
+    };
+
+    const created = addStudent(newStudentData);
+    addNotification({
+      title: 'Student profile saved locally',
+      message: `${created.firstName} ${created.lastName} was saved with temporary reference ${created.admissionNumber}. Official identifiers require server integration.`,
+      type: 'success',
+      linkScreen: 'student_directory'
+    });
+
+    navigateTo('student_profile', created.id);
+  };
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
+            <UserPlus className="w-4 h-4" />
+            <span>The Shots Academy • Enrolment & Admissions</span>
+          </div>
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+            {t("Register New Student & Issue GePG Control No.", "Sajili Mwanafunzi Mpya & Toa GePG")}
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {t("Complete official student bio-data, academic stream placement, and generate statutory GePG fee control number.", "Kamilisha taarifa za mwanafunzi na upate namba ya GePG.")}
+          </p>
+        </div>
+
+        <button
+          onClick={() => navigateTo('student_directory')}
+          className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs flex items-center space-x-1.5 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{t("Cancel / Directory", "Orodha")}</span>
+        </button>
+      </div>
+
+      {/* Multi Step Form Card */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        {/* Step Tabs */}
+        <div className="bg-slate-50 border-b border-slate-200 px-6 py-4">
+          <div className="flex items-center justify-between max-w-2xl mx-auto text-xs">
+            {[
+              { s: 1, label: t("1. Personal Details", "1. Taarifa Binafsi") },
+              { s: 2, label: t("2. Placement & Stream", "2. Darasa na Mkondo") },
+              { s: 3, label: t("3. Parent & Health", "3. Mzazi na Afya") }
+            ].map((st) => (
+              <div
+                key={st.s}
+                onClick={() => setStep(st.s)}
+                className={`flex items-center space-x-2 cursor-pointer ${
+                  step === st.s ? 'text-emerald-700 font-bold' : step > st.s ? 'text-slate-700 font-semibold' : 'text-slate-400'
+                }`}
+              >
+                <div className={`w-7 h-7 rounded-full flex items-center justify-center font-bold ${
+                  step === st.s ? 'bg-emerald-700 text-white' : step > st.s ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
+                }`}>
+                  {st.s}
+                </div>
+                <span className="hidden sm:inline">{st.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-6 text-xs text-slate-800">
+          {/* STEP 1: Personal Details */}
+          {step === 1 && (
+            <div className="space-y-4 animate-in fade-in duration-200">
+              <h3 className="text-sm font-bold text-slate-900 border-b border-slate-200 pb-2">
+                {t("Step 1: Student Particulars & Bio-data", "Hatua ya 1: Taarifa Binafsi za Mwanafunzi")}
+              </h3>
+
+              {/* Photo Avatar Preset Selector */}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">
+                  {t("Student Profile Photo", "Picha ya Mwanafunzi")}
+                </label>
+                <div className="flex items-center space-x-4">
+                  <img
+                    src={avatarUrl}
+                    alt="Student Preview"
+                    className="w-16 h-16 rounded-2xl object-cover ring-2 ring-emerald-500"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      'https://images.unsplash.com/photo-1544717305-2782549b5136?w=200&auto=format&fit=crop&q=80',
+                      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
+                      'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=200&auto=format&fit=crop&q=80',
+                      'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=200&auto=format&fit=crop&q=80'
+                    ].map((url, i) => (
+                      <button
+                        type="button"
+                        key={i}
+                        onClick={() => setAvatarUrl(url)}
+                        className={`w-10 h-10 rounded-xl overflow-hidden border-2 transition-all ${
+                          avatarUrl === url ? 'border-emerald-600 ring-2 ring-emerald-300' : 'border-slate-300 opacity-60 hover:opacity-100'
+                        }`}
+                      >
+                        <img src={url} alt="Preset" className="w-full h-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("First Name (Jina la Kwanza)", "Jina la Kwanza")} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Halima"
+                    value={formData.firstName}
+                    onChange={(e) => handleChange('firstName', e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("Middle Name (Jina la Kati)", "Jina la Kati")}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Said"
+                    value={formData.middleName}
+                    onChange={(e) => handleChange('middleName', e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("Surname / Last Name (Jina la Ukoo)", "Jina la Ukoo")} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Bakari"
+                    value={formData.lastName}
+                    onChange={(e) => handleChange('lastName', e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("Gender (Jinsia)", "Jinsia")} *
+                  </label>
+                  <select
+                    value={formData.gender}
+                    onChange={(e) => handleChange('gender', e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  >
+                    <option value="">Select gender</option>
+                    <option value="Female">Female (Msichana)</option>
+                    <option value="Male">Male (Mvulana)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("Date of Birth (Tarehe ya Kuzaliwa)", "Tarehe ya Kuzaliwa")} *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={formData.dob}
+                    onChange={(e) => handleChange('dob', e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("LIN / National Learner ID", "Namba ya LIN")}
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.linNumber}
+                    onChange={(e) => handleChange('linNumber', e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-4">
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-lg transition-colors flex items-center space-x-1.5"
+                >
+                  <span>{t("Continue to Placement", "Endelea")}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2: Academic Placement */}
+          {step === 2 && (
+            <div className="space-y-4 animate-in fade-in duration-200">
+              <h3 className="text-sm font-bold text-slate-900 border-b border-slate-200 pb-2">
+                {t("Step 2: Class Placement & Residence", "Hatua ya 2: Darasa na Makazi")}
+              </h3>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("Class Level (Kidato)", "Darasa / Kidato")} *
+                  </label>
+                  <select
+                    value={formData.classLevel}
+                    onChange={(e) => handleChange('classLevel', e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  >
+                    {(school.classLevels || ['Form 1', 'Form 2', 'Form 3', 'Form 4', 'Form 5', 'Form 6']).map(classLevel => (
+                      <option key={classLevel} value={classLevel}>{classLevel}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("Stream / Combination (Mkondo)", "Mkondo")} *
+                  </label>
+                  <select
+                    value={formData.stream}
+                    onChange={(e) => handleChange('stream', e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  >
+                    <option value="Science A">Science A (Physics, Chem, Bio, Pure Maths)</option>
+                    <option value="Arts B">Arts B (History, Geog, Kiswahili, Civics)</option>
+                    <option value="Commercial">Commercial (Commerce, Bookkeeping, Maths)</option>
+                    <option value="General Green">General Stream (Green)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("Category (Makazi)", "Aina ya Mwanafunzi")} *
+                  </label>
+                  <select
+                    value={formData.category}
+                    onChange={(e) => handleChange('category', e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  >
+                    <option value="">Select student category</option>
+                    <option value="Boarder">Boarder (Hostel)</option>
+                    <option value="Day Scholar">Day Scholar (Kutwa)</option>
+                  </select>
+                </div>
+
+                {formData.category === 'Boarder' && (
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      {t("Assigned Boarding House", "Bweni Alilopangiwa")}
+                    </label>
+                    <select
+                      value={formData.boardingHouse}
+                      onChange={(e) => handleChange('boardingHouse', e.target.value)}
+                      className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    >
+                      <option value="Kilimanjaro House (Room 02A)">Kilimanjaro House (Girls)</option>
+                      <option value="Serengeti House (Room 04B)">Serengeti House (Boys)</option>
+                      <option value="Ngorongoro House (Room 01)">Ngorongoro House (Senior)</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-between pt-4">
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg transition-colors flex items-center space-x-1.5"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>{t("Back", "Rudi")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStep(3)}
+                  className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-lg transition-colors flex items-center space-x-1.5"
+                >
+                  <span>{t("Continue to Parent & Fees", "Endelea")}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 3: Guardian & Submission */}
+          {step === 3 && (
+            <div className="space-y-4 animate-in fade-in duration-200">
+              <h3 className="text-sm font-bold text-slate-900 border-b border-slate-200 pb-2">
+                {t("Step 3: Guardian Details & GePG Invoicing", "Hatua ya 3: Mzazi na Ankara ya GePG")}
+              </h3>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("Parent / Guardian Name", "Jina la Mzazi / Mlezi")} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Said Bakari"
+                    value={formData.guardianName}
+                    onChange={(e) => handleChange('guardianName', e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("Parent Phone (+255... for SMS alerts)", "Simu ya Mzazi")} *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    placeholder="+255 754 112 233"
+                    value={formData.guardianPhone}
+                    onChange={(e) => handleChange('guardianPhone', e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("Guardian Occupation", "Kazi ya Mzazi")}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Civil Servant / Business"
+                    value={formData.guardianOccupation}
+                    onChange={(e) => handleChange('guardianOccupation', e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("Physical Residential Address", "Mahali Anapoishi")}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Sinza Mori, Kinondoni"
+                    value={formData.residentialAddress}
+                    onChange={(e) => handleChange('residentialAddress', e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Automatic GePG Notice Box */}
+              <div className="p-4 bg-amber-50 border border-amber-300 rounded-xl space-y-2">
+                <div className="flex items-center space-x-2 text-emerald-900 font-bold">
+                  <ShieldCheck className="w-5 h-5 text-emerald-700" />
+                          <span>{t("External Identifiers Pending", "Namba Rasmi Zinasubiri")}</span>
+                </div>
+                        <p className="text-[11px] text-amber-900 leading-relaxed">
+                          {t("This profile is saved locally. Admission, LIN, NECTA, and GePG identifiers must be assigned by authorized systems; no fee amount or control number is generated here.", "Wasifu huu huhifadhiwa ndani ya kivinjari. Namba za usajili, LIN, NECTA na GePG hutolewa na mifumo rasmi.")}
+                </p>
+              </div>
+
+              <div className="flex justify-between pt-4">
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg transition-colors flex items-center space-x-1.5"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>{t("Back", "Rudi")}</span>
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-lg transition-colors flex items-center space-x-1.5 shadow-md"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{t("Complete Admission & Open Dossier", "Kamilisha Usajili na Fungua Wasifu")}</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </form>
+      </div>
+    </div>
+  );
+};
