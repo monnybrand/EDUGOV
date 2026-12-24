@@ -91,10 +91,10 @@ export const FeeStructureScreen: React.FC = () => {
         <div>
           <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
             <DollarSign className="w-4 h-4" />
-            <span>The Shots Academy • Statutory Fee Configuration</span>
+            <span>{school.name || 'School'} • Statutory Fee Configuration</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            {t("Fee Structure Configuration & GePG Schedules", "Mpangilio wa Ada na Michango ya Shule")}
+            {t("Fee Structure Configuration & Payment Schedule", "Mpangilio wa Ada na Ratiba ya Malipo")}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {t("Configure approved Boarding vs Day Scholar tuition items, laboratory levies, and NECTA exam fees.", "Weka muundo wa ada kwa wanafunzi wa bweni na kutwa.")}
@@ -219,10 +219,10 @@ export const FeeStructureScreen: React.FC = () => {
           <div className="flex items-center space-x-2">
             <ShieldCheck className="w-5 h-5 text-emerald-400" />
             <h3 className="font-bold text-sm text-white uppercase tracking-wide">
-              {t("Ministry-Approved GePG Instalment Terms", "Ratiba ya Malipo ya Ada kwa Awamu")}
+              {t("Approved Instalment Terms", "Ratiba ya Malipo kwa Awamu")}
             </h3>
           </div>
-          <span className="text-[11px] font-mono text-emerald-300">GePG Gateway Enforced</span>
+          <span className="text-[11px] font-mono text-emerald-300">Payment Schedule</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">

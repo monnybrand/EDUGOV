@@ -501,6 +501,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (studentRecords?.length) {
       setStudents(studentRecords.map(record => record.payload).filter(Boolean));
     }
+
+    const { data: staffRecords } = await supabase
+      .from('school_records')
+      .select('payload')
+      .eq('school_id', membership.school_id)
+      .eq('collection', 'staff');
+    if (staffRecords?.length) {
+      setStaff(staffRecords.map(record => record.payload).filter(Boolean));
+    }
+
+    const { data: feeRecords } = await supabase
+      .from('school_records')
+      .select('payload')
+      .eq('school_id', membership.school_id)
+      .eq('collection', 'feeStructure');
+    if (feeRecords?.length) {
+      setFeeStructure(feeRecords.map(record => record.payload).filter(Boolean));
+    }
     const targetScreen = getDefaultScreenForRole(role);
     setCurrentUser({
       id: data.user.id,
@@ -648,34 +666,112 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addStaff = (staffData: Omit<TeacherStaff, 'id'>) => {
     const newId = `stf_${Date.now()}`;
-    setStaff(prev => [...prev, { ...staffData, id: newId }]);
+    const created = { ...staffData, id: newId };
+    setStaff(prev => [...prev, created]);
+    if (supabase && currentUser?.schoolId) {
+      void supabase
+        .from('school_records')
+        .upsert({
+          school_id: currentUser.schoolId,
+          collection: 'staff',
+          record_id: newId,
+          payload: created,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'school_id,collection,record_id' });
+    }
   };
 
   const updateStaff = (id: string, data: Partial<TeacherStaff>) => {
-    setStaff(prev => prev.map(s => (s.id === id ? { ...s, ...data } : s)));
+    setStaff(prev => prev.map(s => {
+      if (s.id !== id) return s;
+      const updated = { ...s, ...data };
+      if (supabase && currentUser?.schoolId) {
+        void supabase
+          .from('school_records')
+          .upsert({
+            school_id: currentUser.schoolId,
+            collection: 'staff',
+            record_id: id,
+            payload: updated,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'school_id,collection,record_id' });
+      }
+      return updated;
+    }));
   };
 
   const deleteStaff = (id: string) => {
     setStaff(prev => prev.filter(s => s.id !== id));
+    if (supabase && currentUser?.schoolId) {
+      void supabase
+        .from('school_records')
+        .delete()
+        .eq('school_id', currentUser.schoolId)
+        .eq('collection', 'staff')
+        .eq('record_id', id);
+    }
   };
 
   const addFeeItem = (itemData: Omit<FeeStructureItem, 'id'>) => {
     const newId = `fee_${Date.now()}`;
-    setFeeStructure(prev => [...(prev || []), { ...itemData, id: newId }]);
+    const created = { ...itemData, id: newId };
+    setFeeStructure(prev => [...(prev || []), created]);
+    if (supabase && currentUser?.schoolId) {
+      void supabase
+        .from('school_records')
+        .upsert({
+          school_id: currentUser.schoolId,
+          collection: 'feeStructure',
+          record_id: newId,
+          payload: created,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'school_id,collection,record_id' });
+    }
   };
 
   const deleteFeeItem = (id: string) => {
     setFeeStructure(prev => (prev || []).filter(item => item.id !== id));
+    if (supabase && currentUser?.schoolId) {
+      void supabase
+        .from('school_records')
+        .delete()
+        .eq('school_id', currentUser.schoolId)
+        .eq('collection', 'feeStructure')
+        .eq('record_id', id);
+    }
   };
 
   const updateFeeStructure = (newItems: FeeStructureItem[] | any) => {
+    let normalized: FeeStructureItem[] = [];
     if (Array.isArray(newItems)) {
-      setFeeStructure(newItems);
+      normalized = newItems;
     } else if (newItems && (newItems.boarderItems || newItems.dayScholarItems)) {
-      setFeeStructure([
+      normalized = [
         ...(newItems.boarderItems || []),
         ...(newItems.dayScholarItems || [])
-      ]);
+      ];
+    }
+    setFeeStructure(normalized);
+    if (supabase && currentUser?.schoolId) {
+      void (async () => {
+        await supabase
+          .from('school_records')
+          .delete()
+          .eq('school_id', currentUser.schoolId)
+          .eq('collection', 'feeStructure');
+
+        if (normalized.length) {
+          await supabase
+            .from('school_records')
+            .upsert(normalized.map(item => ({
+              school_id: currentUser.schoolId!,
+              collection: 'feeStructure',
+              record_id: item.id,
+              payload: item,
+              updated_at: new Date().toISOString()
+            })), { onConflict: 'school_id,collection,record_id' });
+        }
+      })();
     }
   };
 
