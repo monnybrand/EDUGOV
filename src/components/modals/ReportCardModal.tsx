@@ -59,7 +59,7 @@ export const ReportCardModal: React.FC = () => {
             <div>
               <span className="text-slate-500">{t("Candidate Index / Reg", "Namba ya Mtihani / Usajili")}:</span>
               <p className="font-mono font-bold text-emerald-800">{student.nectaCandidateIndex}</p>
-              <p className="font-mono text-[10px] text-slate-500">LIN: {student.linNumber}</p>
+              <p className="font-mono text-[10px] text-slate-500">National ID: {student.nationalIdNumber || 'Not provided'}</p>
             </div>
             <div>
               <span className="text-slate-500">{t("Class & Stream", "Darasa na Mkondo")}:</span>

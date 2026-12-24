@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   UserCheck, 
   Award, 
@@ -17,7 +17,9 @@ import {
   Sparkles,
   BookOpen,
   Printer,
-  ChevronRight
+  ChevronRight,
+  Pencil,
+  Save
 } from 'lucide-react';
 import { 
   ResponsiveContainer, 
@@ -45,11 +47,14 @@ export const StudentProfileScreen: React.FC = () => {
     setActiveReceipt,
     transactions,
     examRecords,
+    updateStudent,
+    addNotification,
     t 
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'academics' | 'bio' | 'attendance' | 'finance'>('academics');
   const [showSmsModal, setShowSmsModal] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
 
   // Fallback to first student if not selected
   const student = selectedStudent || students[0];
@@ -93,6 +98,58 @@ export const StudentProfileScreen: React.FC = () => {
     ? Math.max(0, Math.floor((Date.now() - new Date(student.dob).getTime()) / 31557600000))
     : undefined;
   const latestVerifiedTransaction = studentTransactions.find(transaction => transaction.status === 'Verified');
+  const [editForm, setEditForm] = useState({
+    firstName: student.firstName,
+    middleName: student.middleName,
+    lastName: student.lastName,
+    gender: student.gender,
+    dob: student.dob,
+    nationalIdNumber: student.nationalIdNumber || '',
+    classLevel: student.classLevel,
+    stream: student.stream,
+    category: student.category,
+    boardingHouse: student.boardingHouse || '',
+    guardianName: student.guardianName,
+    guardianPhone: student.guardianPhone,
+    guardianEmail: student.guardianEmail,
+    residentialAddress: student.residentialAddress,
+    medicalConditions: student.medicalConditions || '',
+    specialNeeds: student.specialNeeds || ''
+  });
+
+  useEffect(() => {
+    setEditForm({
+      firstName: student.firstName,
+      middleName: student.middleName,
+      lastName: student.lastName,
+      gender: student.gender,
+      dob: student.dob,
+      nationalIdNumber: student.nationalIdNumber || '',
+      classLevel: student.classLevel,
+      stream: student.stream,
+      category: student.category,
+      boardingHouse: student.boardingHouse || '',
+      guardianName: student.guardianName,
+      guardianPhone: student.guardianPhone,
+      guardianEmail: student.guardianEmail,
+      residentialAddress: student.residentialAddress,
+      medicalConditions: student.medicalConditions || '',
+      specialNeeds: student.specialNeeds || ''
+    });
+  }, [student.id]);
+
+  const saveStudentChanges = () => {
+    updateStudent(student.id, {
+      ...editForm,
+      boardingHouse: editForm.category === 'Boarder' ? editForm.boardingHouse : undefined
+    });
+    setIsEditing(false);
+    addNotification({
+      title: 'Student profile updated',
+      message: 'The changes were saved to the school database.',
+      type: 'success'
+    });
+  };
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
@@ -107,6 +164,17 @@ export const StudentProfileScreen: React.FC = () => {
         </button>
 
         <div className="flex items-center space-x-2">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('bio');
+              setIsEditing(current => !current);
+            }}
+            className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-semibold shadow-xs flex items-center space-x-1.5"
+          >
+            {isEditing ? <Save className="w-4 h-4" /> : <Pencil className="w-4 h-4" />}
+            <span>{isEditing ? t('Cancel Editing', 'Ghairi Uhariri') : t('Edit Student', 'Hariri Mwanafunzi')}</span>
+          </button>
           <button
             onClick={() => setShowSmsModal(true)}
             className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold shadow-xs flex items-center space-x-1.5 transition-colors"
@@ -154,7 +222,7 @@ export const StudentProfileScreen: React.FC = () => {
               </div>
 
               <p className="text-xs text-slate-300">
-                NECTA Candidate Index: <span className="font-mono font-bold text-emerald-400">{student.nectaCandidateIndex}</span> • LIN: <span className="font-mono">{student.linNumber}</span>
+                NECTA Candidate Index: <span className="font-mono font-bold text-emerald-400">{student.nectaCandidateIndex || 'Pending'}</span> • National ID: <span className="font-mono">{student.nationalIdNumber || 'Not provided'}</span>
               </p>
               <p className="text-xs text-slate-400">
                 {student.category} • {student.boardingHouse || 'Day Scholar'} • Enrolled: {student.dateEnrolled}
@@ -308,6 +376,34 @@ export const StudentProfileScreen: React.FC = () => {
           {/* TAB 2: BIO & GUARDIAN */}
           {activeTab === 'bio' && (
             <div className="space-y-6 animate-in fade-in duration-200 text-xs">
+              {isEditing && (
+                <div className="p-5 border border-emerald-200 bg-emerald-50/40 rounded-2xl space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-bold text-slate-900 text-sm">Edit Student Information</h3>
+                    <button type="button" onClick={saveStudentChanges} className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl font-bold flex items-center gap-1.5">
+                      <Save className="w-4 h-4" /> Save Changes
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <label className="font-semibold">First name<input value={editForm.firstName} onChange={e => setEditForm({ ...editForm, firstName: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                    <label className="font-semibold">Middle name<input value={editForm.middleName} onChange={e => setEditForm({ ...editForm, middleName: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                    <label className="font-semibold">Surname<input value={editForm.lastName} onChange={e => setEditForm({ ...editForm, lastName: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                    <label className="font-semibold">Gender<select value={editForm.gender} onChange={e => setEditForm({ ...editForm, gender: e.target.value as 'Female' | 'Male' })} className="mt-1 w-full p-2 border rounded-lg font-normal"><option>Female</option><option>Male</option></select></label>
+                    <label className="font-semibold">Date of birth<input type="date" value={editForm.dob} onChange={e => setEditForm({ ...editForm, dob: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                    <label className="font-semibold">National ID<input value={editForm.nationalIdNumber} onChange={e => setEditForm({ ...editForm, nationalIdNumber: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                    <label className="font-semibold">Class<select value={editForm.classLevel} onChange={e => setEditForm({ ...editForm, classLevel: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal"><option value="">Select class</option>{(school.classes || school.classLevels?.map(name => ({ id: name, name, stream: '', capacity: 40 })) || []).map(configuration => <option key={configuration.id} value={configuration.name}>{configuration.name}</option>)}</select></label>
+                    <label className="font-semibold">Stream / combination<select value={editForm.stream} onChange={e => setEditForm({ ...editForm, stream: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal"><option value="">Select stream</option>{(school.streams || []).map(stream => <option key={stream} value={stream}>{stream}</option>)}</select></label>
+                    <label className="font-semibold">Accommodation<select value={editForm.category} onChange={e => setEditForm({ ...editForm, category: e.target.value as 'Boarder' | 'Day Scholar', boardingHouse: e.target.value === 'Boarder' ? editForm.boardingHouse : '' })} className="mt-1 w-full p-2 border rounded-lg font-normal"><option>Day Scholar</option><option>Boarder</option></select></label>
+                    {editForm.category === 'Boarder' && <label className="font-semibold">Dormitory<select value={editForm.boardingHouse} onChange={e => setEditForm({ ...editForm, boardingHouse: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal"><option value="">Select dormitory</option>{(school.boardingHouses || []).map(house => <option key={house} value={house}>{house}</option>)}</select></label>}
+                    <label className="font-semibold">Guardian name<input value={editForm.guardianName} onChange={e => setEditForm({ ...editForm, guardianName: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                    <label className="font-semibold">Guardian phone<input value={editForm.guardianPhone} onChange={e => setEditForm({ ...editForm, guardianPhone: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                    <label className="font-semibold">Guardian email<input type="email" value={editForm.guardianEmail} onChange={e => setEditForm({ ...editForm, guardianEmail: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                    <label className="font-semibold sm:col-span-2">Residential address<input value={editForm.residentialAddress} onChange={e => setEditForm({ ...editForm, residentialAddress: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                    <label className="font-semibold">Medical conditions<input value={editForm.medicalConditions} onChange={e => setEditForm({ ...editForm, medicalConditions: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                    <label className="font-semibold">Special needs<input value={editForm.specialNeeds} onChange={e => setEditForm({ ...editForm, specialNeeds: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                  </div>
+                </div>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Guardian Particulars */}
                 <div className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-4">

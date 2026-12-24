@@ -56,9 +56,7 @@ export const SchoolSetupScreen: React.FC = () => {
       region: form.region.trim(),
       district: form.district.trim(),
       boardingHouses: form.boardingHouses.split(',').map(name => name.trim()).filter(Boolean),
-      streams: form.educationLevel === 'High School (A-Level)' || form.educationLevel === 'Combined O & A Level'
-        ? [...TANZANIA_A_LEVEL_COMBINATIONS]
-        : [...TANZANIA_STREAM_OPTIONS],
+      streams: form.streams.split(',').map(name => name.trim()).filter(Boolean),
       headPhone: form.headPhone.trim(),
       headEmail: form.headEmail.trim(),
       postalAddress: form.postalAddress.trim(),
@@ -154,6 +152,12 @@ export const SchoolSetupScreen: React.FC = () => {
         </div>}
         {step === 1 && <div className="space-y-5 text-xs">
           <label className="block font-semibold text-slate-700">
+            Stream, combination, or class section names
+            <input value={form.streams} onChange={event => setForm({ ...form, streams: event.target.value })} placeholder="Stream A, Stream B, PCM, PCB" className="mt-1 w-full p-2.5 border rounded-xl font-normal" />
+            <span className="block mt-1 text-[11px] font-normal text-slate-500">Enter the exact names the school uses. Separate them with commas.</span>
+          </label>
+
+          <label className="block font-semibold text-slate-700">
             Education level
             <select
               value={form.educationLevel}
@@ -183,10 +187,12 @@ export const SchoolSetupScreen: React.FC = () => {
                   <label className="font-semibold">Stream / combination
                     <select value={configuration.stream} onChange={event => updateClass(configuration.id, { stream: event.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal">
                       <option value="">General / No stream</option>
-                      {(form.educationLevel === 'High School (A-Level)' || form.educationLevel === 'Combined O & A Level'
-                        ? TANZANIA_A_LEVEL_COMBINATIONS
-                        : TANZANIA_STREAM_OPTIONS
-                      ).map(option => <option key={option} value={option}>{option}</option>)}
+                      {Array.from(new Set([
+                        ...form.streams.split(',').map(name => name.trim()).filter(Boolean),
+                        ...(form.educationLevel === 'High School (A-Level)' || form.educationLevel === 'Combined O & A Level'
+                          ? TANZANIA_A_LEVEL_COMBINATIONS
+                          : TANZANIA_STREAM_OPTIONS)
+                      ])).map(option => <option key={option} value={option}>{option}</option>)}
                     </select>
                   </label>
                   <label className="font-semibold">Total

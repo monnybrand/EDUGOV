@@ -628,7 +628,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateStudent = (id: string, data: Partial<Student>) => {
-    setStudents(prev => prev.map(s => (s.id === id ? { ...s, ...data } : s)));
+    setStudents(prev => prev.map(s => {
+      if (s.id !== id) return s;
+      const updated = { ...s, ...data };
+      if (supabase && currentUser?.schoolId) {
+        void supabase
+          .from('school_records')
+          .upsert({
+            school_id: currentUser.schoolId,
+            collection: 'students',
+            record_id: id,
+            payload: updated,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'school_id,collection,record_id' });
+      }
+      return updated;
+    }));
   };
 
   const addStaff = (staffData: Omit<TeacherStaff, 'id'>) => {

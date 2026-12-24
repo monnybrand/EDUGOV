@@ -53,7 +53,7 @@ export const RegisterStudentScreen: React.FC = () => {
     lastName: '',
     gender: '' as '' | 'Female' | 'Male',
     dob: '',
-    linNumber: '',
+    nationalIdNumber: '',
     classLevel: '',
     stream: '',
     category: '' as '' | 'Boarder' | 'Day Scholar',
@@ -110,7 +110,8 @@ export const RegisterStudentScreen: React.FC = () => {
     const newStudentData: Omit<Student, 'id'> = {
       admissionNumber: `ADM-${Date.now()}`,
       nectaCandidateIndex: '',
-      linNumber: formData.linNumber,
+      linNumber: '',
+      nationalIdNumber: formData.nationalIdNumber.trim(),
       firstName: formData.firstName.trim(),
       middleName: formData.middleName.trim(),
       lastName: formData.lastName.trim(),
@@ -366,12 +367,12 @@ export const RegisterStudentScreen: React.FC = () => {
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    {t("LIN / National Learner ID", "Namba ya LIN")}
+                    {t("National ID / NIDA Number", "Namba ya Kitambulisho cha Taifa")}
                   </label>
                   <input
                     type="text"
-                    value={formData.linNumber}
-                    onChange={(e) => handleChange('linNumber', e.target.value)}
+                    value={formData.nationalIdNumber}
+                    onChange={(e) => handleChange('nationalIdNumber', e.target.value)}
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   />
                 </div>

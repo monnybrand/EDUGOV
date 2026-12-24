@@ -108,6 +108,7 @@ export interface Student {
   admissionNumber: string;
   nectaCandidateIndex: string; // e.g. S.3821/0042
   linNumber: string; // Learner Identification Number
+  nationalIdNumber?: string;
   firstName: string;
   middleName: string;
   lastName: string;

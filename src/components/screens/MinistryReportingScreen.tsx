@@ -52,9 +52,9 @@ export const MinistryReportingScreen: React.FC = () => {
 
   const reportRows = (title: string): string[][] => {
     if (title.startsWith('NECTA')) {
-      return [['Admission Number', 'Full Name', 'Candidate Index', 'LIN', 'Class', 'Stream'], ...students
+      return [['Admission Number', 'Full Name', 'Candidate Index', 'National ID', 'Class', 'Stream'], ...students
         .filter(student => student.classLevel === 'Form 4')
-        .map(student => [student.admissionNumber, `${student.firstName} ${student.middleName} ${student.lastName}`.trim(), student.nectaCandidateIndex, student.linNumber, student.classLevel, student.stream])];
+        .map(student => [student.admissionNumber, `${student.firstName} ${student.middleName} ${student.lastName}`.trim(), student.nectaCandidateIndex, student.nationalIdNumber || '', student.classLevel, student.stream])];
     }
     if (title.startsWith('Annual')) {
       return [['Admission Number', 'First Name', 'Middle Name', 'Last Name', 'Gender', 'Date of Birth', 'Class', 'Stream', 'Region', 'Category'], ...students

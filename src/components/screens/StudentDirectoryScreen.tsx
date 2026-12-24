@@ -40,7 +40,7 @@ export const StudentDirectoryScreen: React.FC = () => {
       fullName.includes(searchTerm.toLowerCase()) ||
       (student.admissionNumber || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (student.nectaCandidateIndex || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (student.linNumber || '').includes(searchTerm);
+      (student.nationalIdNumber || '').includes(searchTerm);
 
     const matchesForm = selectedForm === 'All' || student.classLevel === selectedForm;
     const matchesCategory = selectedCategory === 'All' || student.category === selectedCategory;
@@ -50,9 +50,9 @@ export const StudentDirectoryScreen: React.FC = () => {
   });
 
   const exportCSV = () => {
-    const headers = "Admission Number,Full Name,Class,Stream,NECTA Index,LIN,GPA,Division,Fee Status\n";
+    const headers = "Admission Number,Full Name,Class,Stream,NECTA Index,National ID,GPA,Division,Fee Status\n";
     const rows = (filteredStudents || []).map(s => 
-      `"${s.admissionNumber}","${s.firstName} ${s.lastName}","${s.classLevel}","${s.stream}","${s.nectaCandidateIndex}","${s.linNumber}",${s.currentGpa},"${s.projectedDivision}","${s.feeStatus}"`
+      `"${s.admissionNumber}","${s.firstName} ${s.lastName}","${s.classLevel}","${s.stream}","${s.nectaCandidateIndex}","${s.nationalIdNumber || ''}",${s.currentGpa},"${s.projectedDivision}","${s.feeStatus}"`
     ).join("\n");
     const blob = new Blob([headers + rows], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -229,7 +229,7 @@ export const StudentDirectoryScreen: React.FC = () => {
                       <span className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                         {student.nectaCandidateIndex}
                       </span>
-                      <p className="text-[10px] text-slate-400 mt-0.5">LIN: {student.linNumber}</p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">National ID: {student.nationalIdNumber || 'Not provided'}</p>
                     </td>
 
                     {/* Academic Performance */}
