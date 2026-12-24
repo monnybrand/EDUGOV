@@ -18,6 +18,14 @@ export const MinistryReportingScreen: React.FC = () => {
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncTime] = useState('Not connected');
+  const teacherStudentRatio = students.length
+    ? `1 : ${(students.length / Math.max(staff.length, 1)).toFixed(1)}`
+    : 'No students';
+  const registrationNumber = school.registrationNumber || school.regNumber || 'Not registered';
+  const nectaCentreNumber = school.nectaCentreNo || 'Not provided';
+  const complianceLabel = school.status === 'Active' && registrationNumber !== 'Not registered'
+    ? 'School profile active'
+    : 'Profile incomplete';
 
   const handleSync = () => {
     addNotification({
@@ -39,9 +47,9 @@ export const MinistryReportingScreen: React.FC = () => {
       code: 'EMIS-CENSUS'
     },
     {
-      title: 'Government e-Payment Gateway (GePG) Quarterly Remittance',
-      agency: 'Ministry of Finance & Planning (Treasury)',
-      code: 'GEPG-REMITTANCE'
+      title: 'School Fee Remittance Summary',
+      agency: 'School finance office',
+      code: 'SCHOOL-FEE-REMITTANCE'
     },
     {
       title: 'Teachers Service Commission (TSC) Staffing Audit',
@@ -60,9 +68,9 @@ export const MinistryReportingScreen: React.FC = () => {
       return [['Admission Number', 'First Name', 'Middle Name', 'Last Name', 'Gender', 'Date of Birth', 'Class', 'Stream', 'Region', 'Category'], ...students
         .map(student => [student.admissionNumber, student.firstName, student.middleName, student.lastName, student.gender, student.dob, student.classLevel, student.stream, student.region, student.category])];
     }
-    if (title.startsWith('Government')) {
-      return [['Receipt Number', 'Student', 'Control Number', 'Amount TZS', 'Channel', 'Date', 'Status'], ...transactions
-        .map(transaction => [transaction.receiptNumber, transaction.studentName, transaction.gepgControlNumber, String(transaction.amountTzs), transaction.paymentMethod, transaction.date, transaction.status])];
+    if (title.startsWith('School Fee')) {
+      return [['Receipt Number', 'Student', 'Amount TZS', 'Channel', 'Date', 'Status'], ...transactions
+        .map(transaction => [transaction.receiptNumber, transaction.studentName, String(transaction.amountTzs), transaction.paymentMethod, transaction.date, transaction.status])];
     }
     return [['TSC Number', 'Full Name', 'Role', 'Qualification', 'Subjects', 'Status'], ...staff
       .map(member => [member.tscNumber, member.fullName, member.role, member.qualification, member.teachingSubjects.join('; '), member.status])];
@@ -87,10 +95,10 @@ export const MinistryReportingScreen: React.FC = () => {
         <div>
           <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
             <Building2 className="w-4 h-4" />
-            <span>SIMS Tanzania • Statutory Compliance & MoEST Link</span>
+            <span>{school.name || 'School'} • Statutory Reports & Compliance</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            {t("Ministry of Education Reporting & NECTA Submissions", "Ripoti za Wizara ya Elimu na NECTA")}
+            {t("Education Reporting & Submission Preparation", "Ripoti za Elimu na Maandalizi ya Mawasilisho")}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {t("Prepare local statutory reports for review and export. National submission endpoints are not configured.", "Andaa na pakua ripoti za shule. Miunganisho ya kutuma taarifa serikalini haijawekwa.")}
@@ -115,13 +123,13 @@ export const MinistryReportingScreen: React.FC = () => {
           </div>
           <div>
             <div className="flex items-center space-x-2">
-              <h3 className="text-base font-bold">SIMS Statutory Compliance Status: Verified</h3>
+              <h3 className="text-base font-bold">School Profile Status: {complianceLabel}</h3>
               <span className="px-2 py-0.5 bg-emerald-500 text-slate-950 text-[10px] font-black rounded-full uppercase">
-                Active Tier 1
+                {school.status || 'Pending'}
               </span>
             </div>
             <p className="text-xs text-slate-300 mt-0.5">
-              Registration No: <span className="font-mono font-bold text-emerald-300">{school.registrationNumber}</span> • NECTA Centre: <span className="font-mono font-bold text-emerald-300">{school.nectaCentreNo}</span>
+              Registration No: <span className="font-mono font-bold text-emerald-300">{registrationNumber}</span> • NECTA Centre: <span className="font-mono font-bold text-emerald-300">{nectaCentreNumber}</span>
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5">
               National database connection: <span className="font-mono text-amber-300">{lastSyncTime}</span>
@@ -132,11 +140,11 @@ export const MinistryReportingScreen: React.FC = () => {
         <div className="flex items-center space-x-3 text-center text-xs">
           <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
             <span className="text-[10px] text-slate-400 uppercase font-semibold">Teacher:Student</span>
-            <p className="text-base font-bold text-emerald-400 font-mono">1 : 20.2</p>
+            <p className="text-base font-bold text-emerald-400 font-mono">{teacherStudentRatio}</p>
           </div>
           <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
             <span className="text-[10px] text-slate-400 uppercase font-semibold">NECTA Centre</span>
-            <p className="text-base font-bold text-emerald-400 font-mono">Approved</p>
+            <p className="text-base font-bold text-emerald-400 font-mono">{nectaCentreNumber === 'Not provided' ? 'Pending' : 'Recorded'}</p>
           </div>
         </div>
       </div>
