@@ -17,7 +17,7 @@ import {
 import { useApp } from '../../context/AppContext';
 
 export const LoginScreen: React.FC = () => {
-  const { loginWithEmail, enterLocalWorkspace, databaseStatus, navigateTo, t, addNotification } = useApp();
+  const { loginWithEmail, navigateTo, t, addNotification } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -94,20 +94,6 @@ export const LoginScreen: React.FC = () => {
             {t("School Management System", "Mfumo wa Usimamizi wa Shule")}
           </p>
         </div>
-
-        <div className="border border-amber-700/60 bg-amber-950/40 rounded-xl p-3 text-xs text-amber-100">
-          <p>{t('Live sign-in is unavailable until a server authentication provider is configured.', 'Kuingia moja kwa moja hakupatikani hadi huduma ya uthibitishaji ya seva iwekwe.')}</p>
-          <p className="mt-1">{t(`Local database: ${databaseStatus}`, `Hifadhidata ya ndani: ${databaseStatus}`)}</p>
-        </div>
-
-        <button
-          type="button"
-          onClick={enterLocalWorkspace}
-          disabled={databaseStatus !== 'connected'}
-          className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-bold rounded-xl transition-colors text-sm"
-        >
-          {databaseStatus === 'connected' ? t('Open Local Workspace', 'Fungua Eneo la Kazi la Ndani') : t('Waiting for Local Database', 'Inasubiri Hifadhidata ya Ndani')}
-        </button>
 
         {/* Login Card */}
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/40 space-y-5">
