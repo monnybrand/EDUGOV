@@ -184,7 +184,7 @@ interface AppContextType {
   databaseStatus: 'connecting' | 'connected' | 'unavailable';
   enterLocalWorkspace: () => void;
   setCurrentUser: (user: User | null) => void;
-  loginWithEmail: (email: string, password?: string) => Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole }>;
+  loginWithEmail: (email: string, password?: string) => Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string }>;
   signUpSchoolOwner: (fullName: string, email: string, password: string, schoolName: string) => Promise<{ success: boolean; needsEmailConfirmation: boolean; error?: string }>;
   logout: () => void;
   language: Language;
@@ -412,10 +412,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const loginWithEmail = async (email: string, password?: string): Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole }> => {
-    if (!supabase || !password) return { success: false, targetScreen: 'login', role: 'teacher' };
+  const loginWithEmail = async (email: string, password?: string): Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string }> => {
+    if (!supabase || !password) return { success: false, targetScreen: 'login', role: 'teacher', error: 'Supabase is not configured or the password is missing.' };
     const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    if (error || !data.user) return { success: false, targetScreen: 'login', role: 'teacher' };
+    if (error || !data.user) {
+      const message = error?.message?.toLowerCase() || '';
+      if (message.includes('email not confirmed')) {
+        return { success: false, targetScreen: 'login', role: 'teacher', error: 'Confirm your email address before signing in.' };
+      }
+      if (message.includes('invalid login credentials')) {
+        return { success: false, targetScreen: 'login', role: 'teacher', error: 'The email or password is incorrect.' };
+      }
+      return { success: false, targetScreen: 'login', role: 'teacher', error: error?.message || 'Sign in failed.' };
+    }
 
     if (data.user.user_metadata?.role === 'system_owner') {
       const role: UserRole = 'system_owner';

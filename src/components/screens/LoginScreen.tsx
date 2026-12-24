@@ -96,7 +96,9 @@ export const LoginScreen: React.FC = () => {
       } else {
         addNotification({
           title: t('Login Failed', 'Kuingia Kumeshindikana'),
-          message: t('The credentials entered are not recognised. Please contact your school administrator.', 'Taarifa ulizoingiza hazijatambuliwa. Wasiliana na msimamizi wa shule.'),
+          message: result.error
+            ? t(result.error, result.error)
+            : t('The credentials entered are not recognised. Please contact your school administrator.', 'Taarifa ulizoingiza hazijatambuliwa. Wasiliana na msimamizi wa shule.'),
           type: 'error'
         });
       }
