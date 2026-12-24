@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
+import { apiFetch } from '../../lib/api';
 import { TeacherStaff } from '../../types';
 
 interface AddStaffModalProps {
@@ -40,7 +41,7 @@ const AVATAR_PRESETS = [
 ];
 
 export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose }) => {
-  const { t, school, addStaff, addNotification } = useApp();
+  const { t, school, currentUser, addStaff, addNotification } = useApp();
 
   const [formData, setFormData] = useState({
     fullName: '',
@@ -58,11 +59,13 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
     employmentDate: '',
     status: 'Active',
     username: '',
+    password: '',
     accountStatus: 'Pending' as 'Active' | 'Disabled' | 'Pending',
     sendWelcomeSms: false
   });
 
   const [activeTab, setActiveTab] = useState<'details' | 'photo' | 'account'>('details');
+  const [isCreatingAccount, setIsCreatingAccount] = useState(false);
 
   if (!isOpen) return null;
 
@@ -107,11 +110,57 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.fullName.trim() || !formData.tscNumber.trim() || !formData.gender || !formData.role || !formData.phone.trim() || !formData.email.trim()) {
       addNotification({ title: 'Required staff details missing', message: 'Enter the staff name, TSC/staff ID, role, gender, phone, and email.', type: 'warning' });
       return;
+    }
+
+    if (!currentUser?.schoolId) {
+      addNotification({ title: 'School account required', message: 'Sign in as a school owner or administrator before creating staff credentials.', type: 'warning' });
+      return;
+    }
+
+    const roleMap: Record<string, 'admin' | 'teacher' | 'bursar' | 'receptionist'> = {
+      'Accountant': 'bursar',
+      'Receptionist': 'receptionist',
+      'Head of School': 'admin',
+      'ICT Administrator': 'admin'
+    };
+    const systemRole = roleMap[formData.role] || 'teacher';
+
+    if (formData.password.length < 8) {
+      addNotification({ title: 'Password required', message: 'Create a staff password with at least 8 characters.', type: 'warning' });
+      setActiveTab('account');
+      return;
+    }
+
+    setIsCreatingAccount(true);
+    try {
+      const response = await apiFetch('/api/staff/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolId: currentUser.schoolId,
+          fullName: formData.fullName.trim(),
+          email: formData.email.trim(),
+          password: formData.password,
+          role: systemRole
+        })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Could not create the staff account.');
+    } catch (error) {
+      addNotification({
+        title: 'Staff account not created',
+        message: error instanceof Error ? error.message : 'Could not create the staff account.',
+        type: 'error'
+      });
+      setIsCreatingAccount(false);
+      return;
+    } finally {
+      setIsCreatingAccount(false);
     }
 
     const subjectsArray = formData.teachingSubjects.split(',').map(s => s.trim()).filter(Boolean);
@@ -131,8 +180,8 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
       avatar: formData.avatar,
       employmentDate: formData.employmentDate,
       status: formData.status,
-      username: '',
-      accountStatus: 'Pending',
+      username: formData.email.trim(),
+      accountStatus: 'Active',
       accessPermissions: formData.role === 'Accountant'
         ? ['dashboard', 'finance', 'invoicing', 'fees', 'reports']
         : formData.role === 'Receptionist'
@@ -146,7 +195,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
 
     addNotification({
       title: t("Staff Profile Added", "Taarifa za Mtumishi Zimeongezwa"),
-      message: `${formData.fullName} has been added as ${formData.role}. Account access is pending authentication setup.`,
+      message: `${formData.fullName} has been added as ${formData.role}. The staff login account is active.`,
       type: 'success'
     });
 
@@ -538,15 +587,15 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
           {/* TAB 3: Account Credentials & System Permissions */}
           {activeTab === 'account' && (
             <div className="space-y-4">
-                <div className="p-3.5 bg-amber-50 rounded-2xl border border-amber-200 text-amber-900 space-y-1">
+                <div className="p-3.5 bg-emerald-50 rounded-2xl border border-emerald-200 text-emerald-900 space-y-1">
                 <div className="flex items-center space-x-2 font-bold text-xs">
                   <KeyRound className="w-4 h-4 text-amber-700" />
-                  <span>{t("Account Access Pending", "Ufikiaji wa Akaunti Unasubiri")}</span>
+                  <span>{t("Create Staff Login", "Unda Akaunti ya Mtumishi")}</span>
                 </div>
-                <p className="text-[11px] text-amber-800 leading-relaxed">
+                <p className="text-[11px] text-emerald-800 leading-relaxed">
                   {t(
-                    `A server authentication provider must be configured before ${formData.fullName || 'this staff member'} can sign in as ${formData.role}.`,
-                    `Huduma ya uthibitishaji ya seva inahitajika kabla ya ${formData.fullName || 'mtumishi huyu'} kuingia kama ${formData.role}.`
+                    `Create credentials for ${formData.fullName || 'this staff member'} to access this school with ${formData.role} permissions.`,
+                    `Unda taarifa za kuingia za ${formData.fullName || 'mtumishi huyu'} ili afikie shule hii kwa ruhusa za ${formData.role}.`
                   )}
                 </p>
               </div>
@@ -554,27 +603,35 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-slate-700 font-bold mb-1">
-                    {t("Portal Username / Login ID", "Jina la Kuingilia (Username)")} *
+                    {t("Login Email", "Barua Pepe ya Kuingia")} *
                   </label>
                   <div className="relative">
                     <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
-                      type="text"
+                      type="email"
                       required
-                      placeholder="e.g. s.mtui"
-                      value={formData.username}
-                      onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+                      placeholder="staff@school.ac.tz"
+                      value={formData.email}
+                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                       className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
                     />
                   </div>
                   <span className="text-[10px] text-slate-400 mt-0.5 block font-mono">
-                    Can log in using username or email ({formData.email || `${formData.username}@shotsacademy.ac.tz`})
+                    The staff member will sign in using this email.
                   </span>
                 </div>
 
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1">{t("Account Access Status", "Hali ya Akaunti")}</label>
-                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl font-semibold text-amber-800">Pending authentication setup</div>
+                  <label className="block text-slate-700 font-bold mb-1">{t("Temporary Password", "Nenosiri la Muda")}</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={formData.password}
+                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                    placeholder="At least 8 characters"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600"
+                  />
                 </div>
 
                 <div>
@@ -710,10 +767,11 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
             <button
               type="submit"
               id="btn-complete-staff-registration"
+              disabled={isCreatingAccount}
               className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-xl shadow-xs transition-colors flex items-center space-x-1.5 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>{t("Save & Create Account", "Hifadhi & Fungua Akaunti")}</span>
+              <span>{isCreatingAccount ? t("Creating account...", "Inaunda akaunti...") : t("Save & Create Account", "Hifadhi & Fungua Akaunti")}</span>
             </button>
           </div>
         </form>

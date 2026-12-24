@@ -23,6 +23,7 @@ const port = Number(process.env.PORT || process.env.API_PORT || 8787);
 const frontendOrigin = process.env.FRONTEND_ORIGIN;
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabasePublishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
 const cloudflareAccountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const cloudflareImagesToken = process.env.CLOUDFLARE_IMAGES_TOKEN;
 const mesejiBaseUrl = 'https://meseji.co.tz/api/v1';
@@ -125,6 +126,83 @@ app.post('/api/images/direct-upload', async (request, response) => {
   } catch {
     response.status(502).json({ error: 'Cloudflare Images could not be reached.' });
   }
+});
+
+app.post('/api/staff/accounts', async (request, response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in before creating staff accounts.' });
+    return;
+  }
+  if (!supabaseUrl || !supabaseSecretKey) {
+    response.status(503).json({ error: 'Server authentication provider is not configured.' });
+    return;
+  }
+
+  const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
+  const email = typeof request.body?.email === 'string' ? request.body.email.trim().toLowerCase() : '';
+  const password = typeof request.body?.password === 'string' ? request.body.password : '';
+  const fullName = typeof request.body?.fullName === 'string' ? request.body.fullName.trim() : '';
+  const role = typeof request.body?.role === 'string' ? request.body.role.trim() : '';
+
+  if (!schoolId || !email || password.length < 8 || !fullName || !role) {
+    response.status(400).json({ error: 'School, name, email, password, and role are required.' });
+    return;
+  }
+
+  const allowedRoles = ['admin', 'teacher', 'bursar', 'receptionist'];
+  if (!allowedRoles.includes(role)) {
+    response.status(400).json({ error: 'Invalid staff system role.' });
+    return;
+  }
+
+  const adminClient = createClient(supabaseUrl, supabaseSecretKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+
+  const { data: membership, error: membershipError } = await adminClient
+    .from('school_members')
+    .select('role')
+    .eq('school_id', schoolId)
+    .eq('auth_user_id', user.id)
+    .maybeSingle();
+
+  if (membershipError || !membership || !['owner', 'admin'].includes(membership.role)) {
+    response.status(403).json({ error: 'Only a school owner or administrator can create staff accounts.' });
+    return;
+  }
+
+  const { data: created, error: createError } = await adminClient.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    user_metadata: { role, full_name: fullName }
+  });
+
+  if (createError || !created.user) {
+    response.status(createError?.status === 429 ? 429 : 400).json({
+      error: createError?.status === 429
+        ? 'Too many account requests. Wait a few minutes, then try again.'
+        : createError?.message || 'Could not create the staff account.'
+    });
+    return;
+  }
+
+  const { error: linkError } = await adminClient
+    .from('school_members')
+    .insert({ school_id: schoolId, auth_user_id: created.user.id, role });
+
+  if (linkError) {
+    await adminClient.auth.admin.deleteUser(created.user.id);
+    response.status(400).json({ error: 'The account was created but could not be linked to the school.' });
+    return;
+  }
+
+  response.status(201).json({
+    authUserId: created.user.id,
+    email,
+    role
+  });
 });
 
 app.get('/api/data', (_request: Request, response: Response) => {
