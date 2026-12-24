@@ -97,10 +97,10 @@ export const AcademicPerformanceScreen: React.FC = () => {
         <div>
           <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
             <Award className="w-4 h-4" />
-            <span>{school.name || 'School'} • Academic Council & NECTA Analytics</span>
+            <span>{school.name || 'School'} • Academic Council</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            {t("Academic Performance & NECTA Division Dashboard", "Uchambuzi wa Matokeo na Madaraja ya NECTA")}
+            {t("Academic Performance Dashboard", "Uchambuzi wa Matokeo ya Taaluma")}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {t("Continuous assessment benchmarks, subject pass-rates, and National Examination Council standards.", "Viwango vya ufaulu wa mitihani ya kitaifa.")}
@@ -148,7 +148,7 @@ export const AcademicPerformanceScreen: React.FC = () => {
         </div>
 
         <div className="px-3 py-1 bg-emerald-50 text-emerald-800 rounded-lg font-bold font-mono text-xs border border-emerald-200">
-          NECTA Centre Pass Target: 100%
+          Pass Target: 100%
         </div>
       </div>
 
@@ -192,7 +192,7 @@ export const AcademicPerformanceScreen: React.FC = () => {
               <p className="text-sm font-black text-slate-900">{cohortAverage} / 5.00</p>
             </div>
             <div className="p-2 bg-emerald-50 rounded-lg">
-              <span className="text-[10px] text-emerald-700 font-medium">NECTA Quality Rate</span>
+              <span className="text-[10px] text-emerald-700 font-medium">High Achievement Rate</span>
               <p className="text-sm font-black text-emerald-900">{divisionOneTwoRate}% Div I-II</p>
             </div>
             <div className="p-2 bg-blue-50 rounded-lg">
@@ -206,7 +206,7 @@ export const AcademicPerformanceScreen: React.FC = () => {
         <div className="lg:col-span-5 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
           <div>
             <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide mb-1">
-              {t("Projected NECTA Division Ratios", "Uwiano wa Madaraja ya NECTA")}
+              {t("Projected Division Ratios", "Uwiano wa Madaraja")}
             </h3>
             <p className="text-xs text-slate-500 mb-2">
               {t("Division distribution for the selected cohort", "Mchanganuo wa madaraja kwa kundi lililochaguliwa")}
@@ -269,7 +269,7 @@ export const AcademicPerformanceScreen: React.FC = () => {
               <tr className="bg-white text-slate-600 font-bold border-b border-slate-200 text-[11px] uppercase tracking-wider">
                 <th className="p-3">Rank</th>
                 <th className="p-3">Student Name</th>
-                <th className="p-3">NECTA Candidate Index</th>
+                <th className="p-3">Admission Number</th>
                 <th className="p-3">Stream</th>
                 <th className="p-3 text-center">GPA</th>
                 <th className="p-3 text-center">Projected Points</th>
@@ -300,7 +300,7 @@ export const AcademicPerformanceScreen: React.FC = () => {
                     <img src={std.avatar} alt={std.firstName} className="w-8 h-8 rounded-full object-cover" />
                     <span>{std.firstName} {std.middleName} {std.lastName}</span>
                   </td>
-                  <td className="p-3 font-mono font-bold text-emerald-800">{std.nectaCandidateIndex}</td>
+                  <td className="p-3 font-mono font-bold text-emerald-800">{std.admissionNumber}</td>
                   <td className="p-3 text-slate-600 font-medium">{std.stream}</td>
                   <td className="p-3 text-center font-bold text-slate-900 font-mono">{(std.currentGpa ?? 0).toFixed(2)}</td>
                   <td className="p-3 text-center font-mono font-bold text-emerald-700">{std.projectedPoints ?? 0} Pts</td>

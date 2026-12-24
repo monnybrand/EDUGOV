@@ -84,10 +84,10 @@ export const SchoolRegistrationScreen: React.FC = () => {
             <span>SCHOOL MANAGEMENT SYSTEM • Ministry of Education (MoEST)</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black tracking-tight">
-            {t("School Registration & NECTA Accreditation Portal", "Usajili wa Shule na Ithibati ya NECTA")}
+            {t("School Registration & Institution Profile", "Usajili wa Shule na Taarifa za Taasisi")}
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">
-            {t("Record an institution profile. MoEST/NECTA approval and GePG account setup must be completed through the relevant authorities.", "Hifadhi taarifa za taasisi. Uthibitisho wa MoEST/NECTA na akaunti ya GePG hupatikana kupitia mamlaka husika.")}
+            {t("Record the institution profile and its official registration details.", "Hifadhi taarifa za taasisi na namba zake rasmi za usajili.")}
           </p>
         </div>
 
@@ -130,8 +130,8 @@ export const SchoolRegistrationScreen: React.FC = () => {
               <p className="font-mono font-bold text-slate-900 text-sm">{formData.regNumber}</p>
             </div>
             <div>
-              <span className="text-slate-500">{t("NECTA Examination Centre No.", "Namba ya Kituo cha NECTA")}:</span>
-              <p className="font-mono font-bold text-emerald-700 text-sm">{formData.nectaCentreNo}</p>
+              <span className="text-slate-500">{t("Examination Centre Number", "Namba ya Kituo cha Mtihani")}:</span>
+              <p className="font-mono font-bold text-emerald-700 text-sm">{formData.examinationCentreNo}</p>
             </div>
             <div>
               <span className="text-slate-500">{t("Curriculum & Level", "Mtaala na Ngazi")}:</span>
@@ -179,8 +179,8 @@ export const SchoolRegistrationScreen: React.FC = () => {
               <p className="font-mono font-bold text-slate-900 text-sm">{school.regNumber}</p>
             </div>
             <div>
-              <span className="text-slate-500">{t("NECTA Centre No.", "Namba ya Kituo cha NECTA")}:</span>
-              <p className="font-mono font-bold text-emerald-700 text-sm">{school.nectaCentreNo}</p>
+              <span className="text-slate-500">{t("Examination Centre Number", "Namba ya Kituo cha Mtihani")}:</span>
+              <p className="font-mono font-bold text-emerald-700 text-sm">{school.examinationCentreNo}</p>
             </div>
             <div className="col-span-2">
               <span className="text-slate-500">{t("Configured Classes", "Madarasa Yaliyowekwa")}:</span>
@@ -204,7 +204,7 @@ export const SchoolRegistrationScreen: React.FC = () => {
               {[
                 { s: 1, label: t("1. Institution Profile", "1. Taarifa za Shule") },
                 { s: 2, label: t("2. Regional & Location", "2. Mahali Ilipo") },
-                { s: 3, label: t("3. NECTA & Leadership", "3. NECTA & Uongozi") }
+                { s: 3, label: t("3. Registration & Leadership", "3. Usajili & Uongozi") }
               ].map((item) => (
                 <div 
                   key={item.s} 
@@ -261,13 +261,13 @@ export const SchoolRegistrationScreen: React.FC = () => {
 
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      {t("NECTA Examination Centre No.", "Namba ya Kituo cha Mtihani (NECTA)")} *
+                      {t("Examination Centre Number", "Namba ya Kituo cha Mtihani")} *
                     </label>
                     <input
                       type="text"
                       required
-                      value={formData.nectaCentreNo}
-                      onChange={(e) => handleChange('nectaCentreNo', e.target.value)}
+                      value={formData.examinationCentreNo}
+                      onChange={(e) => handleChange('examinationCentreNo', e.target.value)}
                       placeholder="e.g. S.3821"
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono font-bold text-emerald-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                     />
@@ -535,10 +535,10 @@ export const SchoolRegistrationScreen: React.FC = () => {
                 <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
                   <div className="flex items-center space-x-2 text-emerald-800 font-bold">
                     <ShieldCheck className="w-5 h-5" />
-                    <span>{t("Statutory MoEST & NECTA Compliance Notice", "Ithibati ya Wizara na Baraza la Mitihani")}</span>
+                    <span>{t("Official Registration Notice", "Taarifa ya Usajili Rasmi")}</span>
                   </div>
                   <p className="text-[11px] text-emerald-900 leading-relaxed">
-                    This form records local profile information only. It does not submit documents, verify compliance, or connect this school to MoEST, NECTA, or GePG.
+                    This form records local profile information only. It does not submit or verify documents with external authorities.
                   </p>
                 </div>
 

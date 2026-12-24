@@ -725,7 +725,7 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
                   <div className="flex items-center justify-between">
                     <div>
                       <h4 className="font-bold text-slate-900">{t("Teaching Subjects & Curriculum Stream", "Masomo na Mikondo ya Ufundishaji")}</h4>
-                      <p className="text-slate-500 text-[11px]">{t("NECTA National Curriculum and Class Stream Allocations", "Mitaala ya NECTA na Madarasa Wanaofundisha")}</p>
+                      <p className="text-slate-500 text-[11px]">{t("School Curriculum and Class Stream Allocations", "Mitaala ya shule na Madarasa Wanayofundisha")}</p>
                     </div>
 
                     <button
@@ -750,7 +750,7 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
                             <BookOpen className="w-4 h-4" />
                           </span>
                           <span className="text-[10px] font-mono px-2 py-0.5 bg-slate-200 text-slate-700 rounded-md font-semibold">
-                            NECTA Subject
+                            Subject
                           </span>
                         </div>
                         <div>

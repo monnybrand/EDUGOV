@@ -97,7 +97,7 @@ export const FeeStructureScreen: React.FC = () => {
             {t("Fee Structure Configuration & Payment Schedule", "Mpangilio wa Ada na Ratiba ya Malipo")}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {t("Configure approved Boarding vs Day Scholar tuition items, laboratory levies, and NECTA exam fees.", "Weka muundo wa ada kwa wanafunzi wa bweni na kutwa.")}
+            {t("Configure Boarding vs Day Scholar tuition items, laboratory levies, and school fees.", "Weka muundo wa ada kwa wanafunzi wa bweni na kutwa.")}
           </p>
         </div>
 

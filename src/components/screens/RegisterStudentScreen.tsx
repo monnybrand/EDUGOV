@@ -111,7 +111,6 @@ export const RegisterStudentScreen: React.FC = () => {
 
     const newStudentData: Omit<Student, 'id'> = {
       admissionNumber: `ADM-${Date.now()}`,
-      nectaCandidateIndex: '',
       linNumber: '',
       nationalIdNumber: formData.nationalIdNumber.trim(),
       firstName: formData.firstName.trim(),
@@ -591,7 +590,7 @@ export const RegisterStudentScreen: React.FC = () => {
                           <span>{t("External Identifiers Pending", "Namba Rasmi Zinasubiri")}</span>
                 </div>
                         <p className="text-[11px] text-amber-900 leading-relaxed">
-                          {t("This profile is saved in the school database. Admission, LIN, NECTA, and GePG identifiers must be assigned by authorized systems.", "Wasifu huu huhifadhiwa katika hifadhidata ya shule. Namba za usajili, LIN, NECTA na GePG hutolewa na mifumo rasmi.")}
+                          {t("This profile is saved in the school database. Admission and National ID values must be assigned or verified by authorized staff.", "Wasifu huu huhifadhiwa katika hifadhidata ya shule. Namba za usajili na kitambulisho lazima zihakikishwe na watumishi walioidhinishwa.")}
                 </p>
               </div>
 

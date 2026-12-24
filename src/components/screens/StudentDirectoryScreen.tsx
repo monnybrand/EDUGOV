@@ -39,7 +39,6 @@ export const StudentDirectoryScreen: React.FC = () => {
     const matchesSearch = 
       fullName.includes(searchTerm.toLowerCase()) ||
       (student.admissionNumber || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (student.nectaCandidateIndex || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (student.nationalIdNumber || '').includes(searchTerm);
 
     const matchesForm = selectedForm === 'All' || student.classLevel === selectedForm;
@@ -50,9 +49,9 @@ export const StudentDirectoryScreen: React.FC = () => {
   });
 
   const exportCSV = () => {
-    const headers = "Admission Number,Full Name,Class,Stream,NECTA Index,National ID,GPA,Division,Fee Status\n";
+    const headers = "Admission Number,Full Name,Class,Stream,National ID,GPA,Division,Fee Status\n";
     const rows = (filteredStudents || []).map(s => 
-      `"${s.admissionNumber}","${s.firstName} ${s.lastName}","${s.classLevel}","${s.stream}","${s.nectaCandidateIndex}","${s.nationalIdNumber || ''}",${s.currentGpa},"${s.projectedDivision}","${s.feeStatus}"`
+      `"${s.admissionNumber}","${s.firstName} ${s.lastName}","${s.classLevel}","${s.stream}","${s.nationalIdNumber || ''}",${s.currentGpa},"${s.projectedDivision}","${s.feeStatus}"`
     ).join("\n");
     const blob = new Blob([headers + rows], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -72,7 +71,7 @@ export const StudentDirectoryScreen: React.FC = () => {
             <span>{school.name || 'School'} • Student Registry</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            {t("Student Directory & NECTA Candidate Roll", "Orodha ya Wanafunzi na NECTA")}
+            {t("Student Directory", "Orodha ya Wanafunzi")}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {t("Comprehensive student dossiers, academic indices, attendance rates, and fee balances.", "Taarifa zote za wanafunzi, matokeo, mahudhurio na ada.")}
@@ -108,7 +107,7 @@ export const StudentDirectoryScreen: React.FC = () => {
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={t("Search by name, Reg No, NECTA...", "Tafuta jina, namba ya mtihani...")}
+              placeholder={t("Search by name or registration number...", "Tafuta jina au namba ya usajili...")}
               className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 text-xs"
             />
           </div>
@@ -169,7 +168,7 @@ export const StudentDirectoryScreen: React.FC = () => {
               <tr className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 uppercase tracking-wider text-[11px]">
                 <th className="py-3 px-4">{t("Student & Bio", "Mwanafunzi")}</th>
                 <th className="py-3 px-4">{t("Class & Stream", "Darasa")}</th>
-                <th className="py-3 px-4">{t("NECTA Index & LIN", "NECTA Index")}</th>
+                <th className="py-3 px-4">{t("Admission & National ID", "Usajili na Kitambulisho")}</th>
                 <th className="py-3 px-4 text-center">{t("Academic Stand", "Matokeo")}</th>
                 <th className="py-3 px-4 text-center">{t("Attendance", "Mahudhurio")}</th>
                 <th className="py-3 px-4">{t("Fee Status (TZS)", "Hali ya Ada")}</th>
@@ -224,10 +223,10 @@ export const StudentDirectoryScreen: React.FC = () => {
                       <p className="text-slate-500 text-[11px]">{student.stream}</p>
                     </td>
 
-                    {/* NECTA Candidate Index */}
+                    {/* Admission and National ID */}
                     <td className="py-3 px-4 font-mono">
                       <span className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                        {student.nectaCandidateIndex}
+                        {student.admissionNumber}
                       </span>
                       <p className="text-[10px] text-slate-400 mt-0.5">National ID: {student.nationalIdNumber || 'Not provided'}</p>
                     </td>
@@ -293,7 +292,7 @@ export const StudentDirectoryScreen: React.FC = () => {
                         <button
                           onClick={() => setActiveReportCardStudent(student)}
                           className="p-1.5 text-slate-500 hover:text-purple-600 hover:bg-purple-50 rounded-lg transition-colors"
-                          title="NECTA Terminal Report Card"
+                          title="Terminal Report Card"
                         >
                           <FileText className="w-4 h-4" />
                         </button>

@@ -41,7 +41,7 @@ export const ReceiptModal: React.FC = () => {
             <h2 className="text-xl font-extrabold tracking-tight text-slate-900 uppercase">{school.name}</h2>
             <p className="text-xs text-slate-600 font-medium">{school.postalAddress}</p>
             <p className="text-xs text-slate-600 font-mono mt-0.5">
-              NECTA Centre No: <span className="font-bold text-emerald-800">{school.nectaCentreNo}</span> | Reg: {school.regNumber}
+              Examination Centre: <span className="font-bold text-emerald-800">{school.examinationCentreNo || 'Not provided'}</span> | Reg: {school.regNumber}
             </p>
             <div className="mt-2 inline-block px-3 py-0.5 bg-emerald-50 border border-emerald-200 rounded-full text-[11px] font-bold text-emerald-800">
               JAMHURI YA MUUNGANO WA TANZANIA — WIZARA YA ELIMU

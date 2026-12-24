@@ -163,7 +163,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
                 <span className="font-bold text-sm tracking-wide text-emerald-400">SCHOOL MANAGEMENT SYSTEM</span>
               </div>
               <p className="text-[11px] text-slate-400 leading-none truncate max-w-[140px] sm:max-w-[220px]">
-                {school.name} ({school.nectaCentreNo})
+                {school.name} • {school.regNumber || 'School'}
               </p>
             </div>
           </div>
@@ -176,7 +176,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
             <input 
               id="input-global-search"
               type="text"
-              placeholder={t("Search student, NECTA index, LIN, staff...", "Tafuta mwanafunzi, namba ya NECTA, mwalimu...")}
+              placeholder={t("Search student or staff...", "Tafuta mwanafunzi au mtumishi...")}
               className="w-64 lg:w-80 pl-9 pr-3 py-1.5 bg-slate-800/80 border border-slate-700 rounded-lg text-xs text-slate-200 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all"
             />
           </div>

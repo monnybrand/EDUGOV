@@ -71,8 +71,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
         },
         { 
           id: 'academic_performance', 
-          label: '2. Academic Performance & NECTA', 
-          labelSw: '2. Matokeo ya Masomo & NECTA', 
+          label: '2. Academic Performance',
+          labelSw: '2. Matokeo ya Masomo',
           icon: Award 
         },
         { 
@@ -113,8 +113,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
       ]
     },
     {
-      title: "Academics & NECTA",
-      titleSw: "Taaluma na NECTA",
+      title: "Academics",
+      titleSw: "Taaluma",
       items: [
         { id: 'academic_performance', label: '7. Academic Dashboard', labelSw: '7. Matokeo na Uwezo', icon: Award },
         { id: 'exam_marks_entry', label: '8. Exam Marks Entry', labelSw: '8. Ingiza Alama za Mitihani', icon: FileSpreadsheet, badge: 'Live' },
@@ -134,7 +134,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
       title: "Governance & Personnel",
       titleSw: "Uongozi na Watumishi",
       items: [
-        { id: 'ministry_reporting', label: '13. MoEST / NECTA Reporting', labelSw: '13. Ripoti za Wizara & NECTA', icon: ShieldCheck },
+        { id: 'ministry_reporting', label: '13. Regulatory Reporting', labelSw: '13. Ripoti za Udhibiti', icon: ShieldCheck },
         { id: 'staff_management', label: '14. Teachers & Staff', labelSw: '14. Walimu & Wafanyakazi', icon: Briefcase }
       ]
     }
@@ -204,7 +204,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
               </div>
               <div className="min-w-0 flex-1">
                 <h2 className="text-sm font-bold text-white leading-tight truncate">{school.name}</h2>
-                <p className="text-[11px] text-emerald-400 font-mono font-medium">NECTA: {school.nectaCentreNo}</p>
+                <p className="text-[11px] text-emerald-400 font-mono font-medium">Registration: {school.regNumber || 'Pending'}</p>
                 <p className="text-[10px] text-slate-400 truncate">{school.region}, Tanzania</p>
               </div>
             </div>
@@ -306,7 +306,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
         <div className="p-3 border-t border-slate-800 bg-slate-950/60 text-[11px] text-slate-400 shrink-0 space-y-2">
           <div className="flex items-center justify-between text-[10px]">
             <span className="text-slate-500 font-mono">SIMS TZ v3.8</span>
-            <span className="text-emerald-400 font-medium">NECTA Connected</span>
+            <span className="text-emerald-400 font-medium">School System Active</span>
           </div>
           <div className="flex items-center justify-between pt-1">
             <span className="text-[10px] text-slate-400 truncate">

@@ -58,7 +58,7 @@ export interface SchoolInfo {
   name: string;
   registrationNumber?: string;
   regNumber?: string;
-  nectaCentreNo: string;
+  examinationCentreNo: string;
   region: string;
   district: string;
   ward: string;
@@ -107,7 +107,6 @@ export interface SubjectGrade {
 export interface Student {
   id: string;
   admissionNumber: string;
-  nectaCandidateIndex: string; // e.g. S.3821/0042
   linNumber: string; // Learner Identification Number
   nationalIdNumber?: string;
   firstName: string;
@@ -175,7 +174,7 @@ export interface ExamRecord {
   stream: string;
   subjectCode: string;
   subjectName: string;
-  examType: 'Midterm 1' | 'Terminal 1' | 'Midterm 2' | 'Annual / Mock' | 'NECTA Pre-National';
+  examType: 'Midterm 1' | 'Terminal 1' | 'Midterm 2' | 'Annual / Mock';
   term: 'Term 1' | 'Term 2';
   year: number;
   continuousAssessment: number; // /30

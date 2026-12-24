@@ -22,24 +22,24 @@ export const MinistryReportingScreen: React.FC = () => {
     ? `1 : ${(students.length / Math.max(staff.length, 1)).toFixed(1)}`
     : 'No students';
   const registrationNumber = school.registrationNumber || school.regNumber || 'Not registered';
-  const nectaCentreNumber = school.nectaCentreNo || 'Not provided';
+  const examinationCentreNumber = school.examinationCentreNo || 'Not provided';
   const complianceLabel = school.status === 'Active' && registrationNumber !== 'Not registered'
     ? 'School profile active'
     : 'Profile incomplete';
 
   const handleSync = () => {
     addNotification({
-      title: 'National sync not configured',
-      message: 'Connect an authorized MoEST/NECTA integration endpoint before submitting data.',
+      title: 'External submission not configured',
+      message: 'Configure an authorized external reporting endpoint before submitting data.',
       type: 'warning'
     });
   };
 
   const reports = [
     {
-      title: 'NECTA CSEE Form 4 Candidate Registration Roll',
-      agency: 'National Examinations Council of Tanzania (NECTA)',
-      code: 'NECTA-CSEE'
+      title: 'Candidate Registration Roll',
+      agency: 'School academic office',
+      code: 'CANDIDATE-REGISTRATION'
     },
     {
       title: 'Annual Basic Education Statistics (BEMIS/EMIS Census)',
@@ -59,10 +59,9 @@ export const MinistryReportingScreen: React.FC = () => {
   ];
 
   const reportRows = (title: string): string[][] => {
-    if (title.startsWith('NECTA')) {
-      return [['Admission Number', 'Full Name', 'Candidate Index', 'National ID', 'Class', 'Stream'], ...students
-        .filter(student => student.classLevel === 'Form 4')
-        .map(student => [student.admissionNumber, `${student.firstName} ${student.middleName} ${student.lastName}`.trim(), student.nectaCandidateIndex, student.nationalIdNumber || '', student.classLevel, student.stream])];
+    if (title.startsWith('Candidate')) {
+      return [['Admission Number', 'Full Name', 'National ID', 'Class', 'Stream'], ...students
+        .map(student => [student.admissionNumber, `${student.firstName} ${student.middleName} ${student.lastName}`.trim(), student.nationalIdNumber || '', student.classLevel, student.stream])];
     }
     if (title.startsWith('Annual')) {
       return [['Admission Number', 'First Name', 'Middle Name', 'Last Name', 'Gender', 'Date of Birth', 'Class', 'Stream', 'Region', 'Category'], ...students
@@ -129,7 +128,7 @@ export const MinistryReportingScreen: React.FC = () => {
               </span>
             </div>
             <p className="text-xs text-slate-300 mt-0.5">
-              Registration No: <span className="font-mono font-bold text-emerald-300">{registrationNumber}</span> • NECTA Centre: <span className="font-mono font-bold text-emerald-300">{nectaCentreNumber}</span>
+              Registration No: <span className="font-mono font-bold text-emerald-300">{registrationNumber}</span> • Examination Centre: <span className="font-mono font-bold text-emerald-300">{examinationCentreNumber}</span>
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5">
               National database connection: <span className="font-mono text-amber-300">{lastSyncTime}</span>
@@ -143,8 +142,8 @@ export const MinistryReportingScreen: React.FC = () => {
             <p className="text-base font-bold text-emerald-400 font-mono">{teacherStudentRatio}</p>
           </div>
           <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
-            <span className="text-[10px] text-slate-400 uppercase font-semibold">NECTA Centre</span>
-            <p className="text-base font-bold text-emerald-400 font-mono">{nectaCentreNumber === 'Not provided' ? 'Pending' : 'Recorded'}</p>
+            <span className="text-[10px] text-slate-400 uppercase font-semibold">Examination Centre</span>
+            <p className="text-base font-bold text-emerald-400 font-mono">{examinationCentreNumber === 'Not provided' ? 'Pending' : 'Recorded'}</p>
           </div>
         </div>
       </div>

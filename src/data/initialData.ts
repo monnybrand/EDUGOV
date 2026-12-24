@@ -11,7 +11,7 @@ export const INITIAL_SCHOOL: SchoolInfo = {
   id: 'school-unconfigured',
   name: '',
   regNumber: '',
-  nectaCentreNo: '',
+  examinationCentreNo: '',
   region: '',
   district: '',
   ward: '',

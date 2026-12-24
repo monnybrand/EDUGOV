@@ -22,7 +22,7 @@ export const ReportCardModal: React.FC = () => {
           <div className="flex items-center space-x-2">
             <Award className="w-5 h-5 text-emerald-400" />
             <h3 className="font-bold text-base tracking-wide">
-              {t("NECTA Terminal Report Preview", "Hakiki Ripoti ya NECTA")}
+              {t("Terminal Report Preview", "Hakiki Ripoti ya Muhula")}
             </h3>
           </div>
           <button 
@@ -43,7 +43,7 @@ export const ReportCardModal: React.FC = () => {
             <h1 className="text-2xl font-black uppercase text-slate-900 mt-1 tracking-tight">{school.name}</h1>
             <p className="text-xs text-slate-600 font-medium">{school.postalAddress} • {school.region}</p>
             <p className="text-xs text-emerald-800 font-mono font-bold mt-0.5">
-              NECTA CENTRE NUMBER: {school.nectaCentreNo} | REGISTRATION: {school.regNumber}
+              EXAMINATION CENTRE: {school.examinationCentreNo || 'Not provided'} | REGISTRATION: {school.regNumber}
             </p>
             <div className="mt-3 inline-block px-4 py-1 bg-slate-900 text-white text-xs font-bold rounded uppercase tracking-wider">
               {t("STUDENT ACADEMIC & PROGRESS REPORT — LOCAL PREVIEW", "TAARIFA YA MAENDELEO YA MWANAFUNZI — HAKIKI YA NDANI")}
@@ -57,8 +57,8 @@ export const ReportCardModal: React.FC = () => {
               <p className="font-bold text-slate-900 text-sm">{student.firstName} {student.middleName} {student.lastName}</p>
             </div>
             <div>
-              <span className="text-slate-500">{t("Candidate Index / Reg", "Namba ya Mtihani / Usajili")}:</span>
-              <p className="font-mono font-bold text-emerald-800">{student.nectaCandidateIndex}</p>
+              <span className="text-slate-500">{t("Admission / Registration", "Usajili")}:</span>
+              <p className="font-mono font-bold text-emerald-800">{student.admissionNumber}</p>
               <p className="font-mono text-[10px] text-slate-500">National ID: {student.nationalIdNumber || 'Not provided'}</p>
             </div>
             <div>
@@ -78,7 +78,7 @@ export const ReportCardModal: React.FC = () => {
           {/* Subject Marks Table */}
           <div>
             <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider mb-2">
-              {t("Subject Performance & NECTA Grading (Scale A: 75-100, B: 65-74, C: 45-64, D: 30-44, F: 0-29)", "Matokeo ya Masomo kwa Viwango vya NECTA")}
+              {t("Subject Performance & School Grading (A: 75-100, B: 65-74, C: 45-64, D: 30-44, F: 0-29)", "Matokeo ya Masomo kwa Viwango vya Shule")}
             </h4>
             <div className="border border-slate-300 rounded-lg overflow-hidden">
               <table className="w-full text-left text-xs border-collapse">
@@ -124,7 +124,7 @@ export const ReportCardModal: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
             <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl">
               <span className="text-emerald-800 font-bold uppercase text-[10px] tracking-wider">
-                {t("NECTA Projected Division", "Makadirio ya Daraja la NECTA")}
+                {t("Projected Division", "Makadirio ya Daraja")}
               </span>
               <p className="text-xl font-black text-emerald-950 mt-1">{student.projectedDivision}</p>
               <p className="text-xs text-emerald-800 font-bold mt-0.5">Points: {student.projectedPoints} (Best 7 Subjects)</p>
@@ -188,7 +188,7 @@ export const ReportCardModal: React.FC = () => {
             className="flex items-center space-x-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg shadow-sm transition-colors"
           >
             <Printer className="w-4 h-4" />
-            <span>{t("Print NECTA Report Card", "Chapa Ripoti ya NECTA")}</span>
+            <span>{t("Print Report Card", "Chapa Ripoti")}</span>
           </button>
         </div>
       </div>

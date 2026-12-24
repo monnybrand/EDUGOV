@@ -190,7 +190,7 @@ export const StudentProfileScreen: React.FC = () => {
             className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-sm flex items-center space-x-1.5 transition-colors"
           >
             <FileText className="w-4 h-4 text-emerald-400" />
-            <span>{t("NECTA Report Card", "Ripoti ya NECTA")}</span>
+            <span>{t("Terminal Report Card", "Ripoti ya Muhula")}</span>
           </button>
         </div>
       </div>
@@ -224,7 +224,7 @@ export const StudentProfileScreen: React.FC = () => {
               </div>
 
               <p className="text-xs text-slate-300">
-                NECTA Candidate Index: <span className="font-mono font-bold text-emerald-400">{student.nectaCandidateIndex || 'Pending'}</span> • National ID: <span className="font-mono">{student.nationalIdNumber || 'Not provided'}</span>
+                National ID: <span className="font-mono">{student.nationalIdNumber || 'Not provided'}</span>
               </p>
               <p className="text-xs text-slate-400">
                 {student.category} • {student.boardingHouse || 'Day Scholar'} • Enrolled: {student.dateEnrolled}
@@ -254,7 +254,7 @@ export const StudentProfileScreen: React.FC = () => {
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="flex border-b border-slate-200 bg-slate-50 px-6 gap-6 overflow-x-auto text-xs font-bold">
           {[
-            { id: 'academics', label: t("1. NECTA Academic Performance", "1. Matokeo ya NECTA"), icon: Award },
+            { id: 'academics', label: t("1. Academic Performance", "1. Matokeo ya Masomo"), icon: Award },
             { id: 'bio', label: t("2. Guardian & Medical Bio", "2. Taarifa Binafsi & Mzazi"), icon: UserCheck },
             { id: 'attendance', label: t("3. Attendance & Conduct", "3. Mahudhurio na Tabia"), icon: CalendarCheck },
             { id: 'finance', label: t("4. Fees & GePG Statement", "4. Ankara za Ada na GePG"), icon: DollarSign }
@@ -279,7 +279,7 @@ export const StudentProfileScreen: React.FC = () => {
         </div>
 
         <div className="p-6 sm:p-8">
-          {/* TAB 1: ACADEMICS & NECTA */}
+          {/* TAB 1: ACADEMICS */}
           {activeTab === 'academics' && (
             <div className="space-y-6 animate-in fade-in duration-200">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
@@ -288,7 +288,7 @@ export const StudentProfileScreen: React.FC = () => {
                     {t("Form 4 Science Core Subject Breakdown & Continuous Assessment", "Matokeo ya Masomo ya Sayansi Kidato cha 4")}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    {t("NECTA Scale: A (75-100, 1 pt), B (65-74, 2 pts), C (45-64, 3 pts), D (30-44, 4 pts), F (0-29, 5 pts)", "Viwango vya NECTA")}
+                    {t("School grading scale: A (75-100), B (65-74), C (45-64), D (30-44), F (0-29)", "Viwango vya shule: A, B, C, D, F")}
                   </p>
                 </div>
                 <div className="px-3 py-1 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-bold text-emerald-800">
@@ -305,7 +305,7 @@ export const StudentProfileScreen: React.FC = () => {
                       <th className="p-3">{t("Subject", "Somo")}</th>
                       <th className="p-3 text-center">{t("Score %", "Alama %")}</th>
                       <th className="p-3 text-center">{t("Grade", "Daraja")}</th>
-                      <th className="p-3 text-center">{t("NECTA Points", "Pointi")}</th>
+                      <th className="p-3 text-center">{t("Grade Points", "Pointi")}</th>
                       <th className="p-3">{t("Teacher Remarks", "Maoni ya Mwalimu")}</th>
                       <th className="p-3">{t("Teacher", "Mwalimu")}</th>
                     </tr>

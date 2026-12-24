@@ -712,7 +712,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
                       </div>
                       <div className="flex items-center space-x-2 text-emerald-800">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>NECTA Registration & Ministry Compliance</span>
+                        <span>Registration & School Compliance</span>
                       </div>
                       <div className="flex items-center space-x-2 text-emerald-800">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />

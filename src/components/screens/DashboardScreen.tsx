@@ -85,7 +85,6 @@ export const DashboardScreen: React.FC = () => {
         <div className="space-y-1">
           <div className="flex items-center space-x-2">
             <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-xs font-mono font-bold">
-              NECTA: {school.nectaCentreNo}
             </span>
             <span className="text-xs text-slate-400 font-medium">{school.level}</span>
             <span className="text-xs text-slate-500">•</span>
@@ -203,14 +202,14 @@ export const DashboardScreen: React.FC = () => {
           </div>
         </div>
 
-        {/* NECTA Target Performance */}
+        {/* Academic Target Performance */}
         <div 
           onClick={() => navigateTo('academic_performance')}
           className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs hover:border-emerald-500 hover:shadow-md transition-all cursor-pointer group"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              {t("NECTA Form 4 Forecast", "Makadirio ya NECTA Kidato cha 4")}
+              {t("Academic Forecast", "Makadirio ya Taaluma")}
             </span>
             <div className="w-9 h-9 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center group-hover:scale-110 transition-transform">
               <Award className="w-5 h-5" />
@@ -251,7 +250,7 @@ export const DashboardScreen: React.FC = () => {
             </div>
             <h3 className="text-xl font-bold text-white mt-0.5">{topCandidate.firstName} {topCandidate.middleName} {topCandidate.lastName}</h3>
             <p className="text-xs text-slate-300">
-              {topCandidate.classLevel} {topCandidate.stream} • NECTA Candidate Index: <span className="font-mono text-emerald-300">{topCandidate.nectaCandidateIndex}</span> • GPA: {topCandidate.currentGpa.toFixed(2)}
+              {topCandidate.classLevel} {topCandidate.stream} • Admission: <span className="font-mono text-emerald-300">{topCandidate.admissionNumber}</span> • GPA: {topCandidate.currentGpa.toFixed(2)}
             </p>
           </div>
         </div>
@@ -271,12 +270,12 @@ export const DashboardScreen: React.FC = () => {
 
       {/* Visual Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* NECTA Division Breakdown (Left 6 Cols) */}
+        {/* Academic Division Breakdown */}
         <div className="lg:col-span-6 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-                {t("NECTA Form 4 Projected Divisions", "Makadirio ya Madaraja ya NECTA")}
+                {t("Projected Academic Divisions", "Makadirio ya Madaraja ya Taaluma")}
               </h3>
               <p className="text-xs text-slate-500">{t("Based on Term 1 Terminal Exam & Continuous Assessment", "Kulingana na Mtihani wa Muhula wa 1")}</p>
             </div>
@@ -426,7 +425,7 @@ export const DashboardScreen: React.FC = () => {
                 { id: 'exam_marks_entry', label: 'Marks Entry Grid', icon: FileSpreadsheet },
                 { id: 'attendance_tracking', label: 'Daily Attendance', icon: CalendarCheck },
                 { id: 'fee_structure', label: 'Fee Structure', icon: DollarSign },
-                { id: 'ministry_reporting', label: 'MoEST & NECTA Audit', icon: ShieldCheck }
+                { id: 'ministry_reporting', label: 'Regulatory Reporting', icon: ShieldCheck }
               ].map((mod) => {
                 const Icon = mod.icon;
                 return (
