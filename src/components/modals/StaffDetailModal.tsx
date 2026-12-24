@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { TeacherStaff, StaffMember } from '../../types';
+import { uploadProfileImage } from '../../lib/cloudflareImages';
 
 interface StaffDetailModalProps {
   staffMember: TeacherStaff | StaffMember | null;
@@ -113,9 +114,28 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
   const currentAvatar = formData.avatar || staffMember.avatar || AVATAR_PRESETS[0];
 
   // Handle image upload from PC/phone
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      if (import.meta.env.VITE_CLOUDFLARE_IMAGES_HASH) {
+        try {
+          const newAvatar = await uploadProfileImage(file);
+          setFormData(prev => ({ ...prev, avatar: newAvatar }));
+          updateStaff(staffMember.id, { avatar: newAvatar });
+          addNotification({
+            title: t("Photo Updated", "Picha Imebadilishwa"),
+            message: `${formData.fullName || staffMember.fullName}'s profile photo has been updated.`,
+            type: 'success'
+          });
+        } catch (error) {
+          addNotification({
+            title: 'Photo upload failed',
+            message: error instanceof Error ? error.message : 'Could not upload the photo.',
+            type: 'error'
+          });
+        }
+        return;
+      }
       const reader = new FileReader();
       reader.onloadend = () => {
         if (typeof reader.result === 'string') {

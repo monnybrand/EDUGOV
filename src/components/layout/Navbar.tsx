@@ -8,11 +8,16 @@ import {
   ShieldCheck, 
   User, 
   Building2,
+  Camera,
+  Save,
+  X,
   CheckCircle2,
   AlertTriangle,
   Info
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { supabase } from '../../lib/supabase';
+import { uploadProfileImage } from '../../lib/cloudflareImages';
 
 interface NavbarProps {
   onToggleSidebar?: () => void;
@@ -30,11 +35,28 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
     markNotificationRead,
     navigateTo,
     getDefaultScreenForRole,
-    isScreenAllowed
+    isScreenAllowed,
+    setCurrentUser,
+    staff,
+    updateStaff,
+    addNotification
   } = useApp();
 
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [showProfileEditor, setShowProfileEditor] = useState(false);
+  const [profileName, setProfileName] = useState(currentUser?.name || '');
+  const [profilePhone, setProfilePhone] = useState(currentUser?.phone || '');
+  const [profileAvatar, setProfileAvatar] = useState(currentUser?.avatar || '');
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [isUploadingProfile, setIsUploadingProfile] = useState(false);
+
+  React.useEffect(() => {
+    if (!currentUser) return;
+    setProfileName(currentUser.name);
+    setProfilePhone(currentUser.phone || '');
+    setProfileAvatar(currentUser.avatar || '');
+  }, [currentUser]);
 
   const unreadCount = (notifications || []).filter(n => !n?.read).length;
 
@@ -43,6 +65,77 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
       navigateTo(getDefaultScreenForRole(currentUser.role));
     } else {
       navigateTo('login');
+    }
+  };
+
+  const handleProfilePhoto = async (file: File) => {
+    setIsUploadingProfile(true);
+    try {
+      if (import.meta.env.VITE_CLOUDFLARE_IMAGES_HASH) {
+        setProfileAvatar(await uploadProfileImage(file));
+      } else {
+        const reader = new FileReader();
+        reader.onload = () => setProfileAvatar(typeof reader.result === 'string' ? reader.result : '');
+        reader.readAsDataURL(file);
+      }
+    } catch (error) {
+      addNotification({
+        title: 'Profile photo upload failed',
+        message: error instanceof Error ? error.message : 'Could not upload the photo.',
+        type: 'error'
+      });
+    } finally {
+      setIsUploadingProfile(false);
+    }
+  };
+
+  const saveProfile = async () => {
+    if (!currentUser || !profileName.trim()) return;
+    setIsSavingProfile(true);
+    try {
+      if (supabase) {
+        const { error } = await supabase.auth.updateUser({
+          data: {
+            full_name: profileName.trim(),
+            avatar_url: profileAvatar
+          }
+        });
+        if (error) throw error;
+      }
+
+      const updatedUser = {
+        ...currentUser,
+        name: profileName.trim(),
+        phone: profilePhone.trim(),
+        avatar: profileAvatar
+      };
+      setCurrentUser(updatedUser);
+
+      const matchingStaff = staff.find(member =>
+        member.email?.toLowerCase() === currentUser.email.toLowerCase()
+      );
+      if (matchingStaff) {
+        updateStaff(matchingStaff.id, {
+          fullName: profileName.trim(),
+          phone: profilePhone.trim(),
+          avatar: profileAvatar
+        });
+      }
+
+      addNotification({
+        title: 'Profile updated',
+        message: 'Your profile details and photo were saved.',
+        type: 'success'
+      });
+      setShowProfileEditor(false);
+    } catch (error) {
+      addNotification({
+        title: 'Profile not saved',
+        message: error instanceof Error ? error.message : 'Could not update your profile.',
+        type: 'error'
+      });
+    } finally {
+      setIsSavingProfile(false);
     }
   };
 
@@ -268,6 +361,17 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
                   </div>
 
                   <div className="border-t border-slate-800 pt-1 mt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowUserMenu(false);
+                        setShowProfileEditor(true);
+                      }}
+                      className="w-full flex items-center space-x-2 px-2.5 py-1.5 rounded-md hover:bg-slate-800 text-slate-300 hover:text-white text-left font-medium"
+                    >
+                      <User className="w-4 h-4" />
+                      <span>{t("Edit My Profile", "Hariri Wasifu Wangu")}</span>
+                    </button>
                     <button 
                       id="btn-logout"
                       onClick={() => {
@@ -294,6 +398,80 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
           )}
         </div>
       </div>
+      {showProfileEditor && currentUser && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/70 p-4">
+          <div className="w-full max-w-md bg-white text-slate-900 rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[10px] uppercase tracking-wider text-emerald-700 font-bold">My account</p>
+                <h2 className="text-lg font-black">Edit Profile</h2>
+              </div>
+              <button type="button" onClick={() => setShowProfileEditor(false)} className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <img
+                src={profileAvatar || 'https://via.placeholder.com/96'}
+                alt={profileName}
+                className="w-20 h-20 rounded-2xl object-cover border-2 border-emerald-500"
+              />
+              <label className="px-3 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold cursor-pointer flex items-center gap-2">
+                <Camera className="w-4 h-4" />
+                {isUploadingProfile ? 'Uploading...' : 'Upload Photo'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  disabled={isUploadingProfile}
+                  onChange={event => {
+                    const file = event.target.files?.[0];
+                    if (file) void handleProfilePhoto(file);
+                  }}
+                />
+              </label>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <label className="block font-semibold">
+                Full name
+                <input
+                  value={profileName}
+                  onChange={event => setProfileName(event.target.value)}
+                  className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl font-normal"
+                />
+              </label>
+              <label className="block font-semibold">
+                Phone number
+                <input
+                  value={profilePhone}
+                  onChange={event => setProfilePhone(event.target.value)}
+                  placeholder="+255..."
+                  className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl font-normal"
+                />
+              </label>
+              <label className="block font-semibold text-slate-500">
+                Login email
+                <input value={currentUser.email} readOnly className="mt-1 w-full p-2.5 border border-slate-200 rounded-xl bg-slate-100 font-normal" />
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowProfileEditor(false)} className="px-4 py-2 text-slate-600 rounded-xl border">Cancel</button>
+              <button
+                type="button"
+                onClick={saveProfile}
+                disabled={isSavingProfile || !profileName.trim()}
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white rounded-xl font-bold flex items-center gap-2"
+              >
+                <Save className="w-4 h-4" />
+                {isSavingProfile ? 'Saving...' : 'Save Profile'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 };
