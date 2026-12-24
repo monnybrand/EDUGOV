@@ -69,7 +69,7 @@ export const StudentDirectoryScreen: React.FC = () => {
         <div>
           <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
             <Users className="w-4 h-4" />
-            <span>The Shots Academy • Student Registry</span>
+            <span>{school.name || 'School'} • Student Registry</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
             {t("Student Directory & NECTA Candidate Roll", "Orodha ya Wanafunzi na NECTA")}

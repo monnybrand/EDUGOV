@@ -24,7 +24,7 @@ import { StaffDetailModal } from '../modals/StaffDetailModal';
 import { AddStaffModal } from '../modals/AddStaffModal';
 
 export const StaffManagementScreen: React.FC = () => {
-  const { staff, t, addNotification } = useApp();
+  const { staff, school, t, addNotification } = useApp();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDept, setSelectedDept] = useState('All');
@@ -59,7 +59,7 @@ export const StaffManagementScreen: React.FC = () => {
         <div>
           <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
             <Users className="w-4 h-4" />
-            <span>The Shots Academy • Academic Faculty & Staff</span>
+            <span>{school.name || 'School'} • Academic Faculty & Staff</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
             {t("Staff Directory & Faculty Roll", "Orodha ya Walimu na Watumishi")}

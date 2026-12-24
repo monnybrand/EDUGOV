@@ -1,4 +1,4 @@
-# EduGov Tanzania • The Shots Academy School Management System
+# EduGov Tanzania • School Management System
 
 **EduGov Tanzania** is a comprehensive, institutional-grade School Information and Management System (SMS/SIS) tailored specifically to the statutory, academic, and financial structures of the **Tanzanian Education System (MoEST & NECTA)**.
 

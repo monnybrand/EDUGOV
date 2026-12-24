@@ -42,8 +42,13 @@ const AppContent: React.FC = () => {
     isScreenAllowed,
     getDefaultScreenForRole,
     navigateTo,
-    t
+    t,
+    school
   } = useApp();
+
+  React.useEffect(() => {
+    document.title = school.name ? `${school.name} • School Management System` : 'School Management System';
+  }, [school.name]);
 
   // Screen router
   const renderScreen = () => {

@@ -97,7 +97,7 @@ export const AcademicPerformanceScreen: React.FC = () => {
         <div>
           <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
             <Award className="w-4 h-4" />
-            <span>The Shots Academy • Academic Council & NECTA Analytics</span>
+            <span>{school.name || 'School'} • Academic Council & NECTA Analytics</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
             {t("Academic Performance & NECTA Division Dashboard", "Uchambuzi wa Matokeo na Madaraja ya NECTA")}

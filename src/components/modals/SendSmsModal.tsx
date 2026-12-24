@@ -19,9 +19,9 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
   if (!isOpen || !student) return null;
 
   const defaultTemplates = {
-    attendance: `Shule ya ${school?.name || 'The Shots Academy'}: Taarifa kwa Mzazi/Mlezi wa ${student.firstName} ${student.lastName} (${student.admissionNumber}). Mwanafunzi wako amefika salama shuleni leo na mahudhurio yake ni ${student.attendanceRate ?? 100}%.`,
-    fees: `Shule ya ${school?.name || 'The Shots Academy'}: Kumbukumbu ya ada kwa ${student.firstName} ${student.lastName}. Kiasi kilichobaki: TZS ${(student.balanceDue ?? 0).toLocaleString()}. Lipa kupitia GePG Control No: ${student.gepgControlNumber}. Asante.`,
-    academic: `Shule ya ${school?.name || 'The Shots Academy'}: Matokeo ya Mtihani wa Muhula wa 1 ya ${student.firstName} ${student.lastName} (Nafasi #${student.rankInClass ?? 1}/${student.totalStudentsInClass ?? 48}, ${student.projectedDivision || 'Division I'} - Pointi ${student.projectedPoints ?? 7}) yametolewa.`,
+    attendance: `Shule ya ${school?.name || 'School'}: Taarifa kwa Mzazi/Mlezi wa ${student.firstName} ${student.lastName} (${student.admissionNumber}). Mwanafunzi wako amefika salama shuleni leo na mahudhurio yake ni ${student.attendanceRate ?? 100}%.`,
+    fees: `Shule ya ${school?.name || 'School'}: Kumbukumbu ya ada kwa ${student.firstName} ${student.lastName}. Kiasi kilichobaki: TZS ${(student.balanceDue ?? 0).toLocaleString()}. Asante.`,
+    academic: `Shule ya ${school?.name || 'School'}: Matokeo ya Mtihani wa Muhula wa 1 ya ${student.firstName} ${student.lastName} (Nafasi #${student.rankInClass ?? 1}/${student.totalStudentsInClass ?? 48}, ${student.projectedDivision || 'Division I'} - Pointi ${student.projectedPoints ?? 7}) yametolewa.`,
     custom: customText
   };
 
@@ -48,7 +48,7 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
       setSentSuccess(true);
       addNotification({
         title: `SMS Sent to ${student.guardianName}`,
-        message: `SMS queued via THESHOTS. Batch: ${result.batchId || 'pending'}`,
+        message: `SMS queued successfully. Batch: ${result.batchId || 'pending'}`,
         type: 'success'
       });
       setTimeout(() => {
@@ -165,7 +165,7 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
               </div>
             )}
             <div className="flex justify-between items-center text-[10px] text-slate-500 mt-1 font-mono">
-              <span>Sender ID: <strong>THESHOTS</strong></span>
+              <span>Sender ID: <strong>{school?.name || 'School'}</strong></span>
               <span>Secure Meseji route</span>
             </div>
           </div>

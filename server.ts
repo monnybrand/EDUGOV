@@ -28,7 +28,7 @@ const cloudflareAccountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const cloudflareImagesToken = process.env.CLOUDFLARE_IMAGES_TOKEN;
 const mesejiBaseUrl = 'https://meseji.co.tz/api/v1';
 const mesejiApiKey = process.env.MESEJI_API_KEY;
-const senderId = process.env.MESEJI_SENDER_ID || 'THESHOTS';
+const senderId = process.env.MESEJI_SENDER_ID || 'SCHOOL';
 const requestLog = new Map<string, number[]>();
 const encryptionKey = process.env.SIMS_ENCRYPTION_KEY || '';
 

@@ -168,7 +168,7 @@ export const LoginScreen: React.FC = () => {
                     required
                     value={schoolName}
                     onChange={event => setSchoolName(event.target.value)}
-                    placeholder="The Shots Academy"
+                    placeholder="Your registered school name"
                     className="w-full px-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                   />
                 </div>

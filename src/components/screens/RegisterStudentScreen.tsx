@@ -197,7 +197,7 @@ export const RegisterStudentScreen: React.FC = () => {
         <div>
           <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
             <UserPlus className="w-4 h-4" />
-            <span>The Shots Academy • Enrolment & Admissions</span>
+            <span>{school.name || 'School'} • Enrolment & Admissions</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
             {t("Register New Student & Issue GePG Control No.", "Sajili Mwanafunzi Mpya & Toa GePG")}

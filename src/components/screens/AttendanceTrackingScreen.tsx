@@ -146,7 +146,7 @@ export const AttendanceTrackingScreen: React.FC = () => {
         <div>
           <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
             <CalendarCheck className="w-4 h-4" />
-            <span>The Shots Academy • Daily Roll Call</span>
+            <span>{school.name || 'School'} • Daily Roll Call</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
             {t("Daily Student Attendance Register", "Daftari la Mahudhurio ya Kila Siku")}

@@ -416,7 +416,7 @@ export const DashboardScreen: React.FC = () => {
               <span>{t("Direct Module Access", "Njia za Mkato")}</span>
             </div>
             <h3 className="text-base font-bold text-white mb-4">
-              {t("The Shots Academy Management Suite", "Usimamizi wa The Shots Academy")}
+              {t(`${school.name || 'School'} Management Suite`, `Mfumo wa Usimamizi wa ${school.name || 'Shule'}`)}
             </h3>
 
             <div className="grid grid-cols-2 gap-2 text-xs">
