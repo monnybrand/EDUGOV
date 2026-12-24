@@ -55,6 +55,26 @@ if (typeof window !== 'undefined') {
 }
 
 export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
+  system_owner: [
+    'login',
+    'system_owner',
+    'subscription',
+    'school_registration',
+    'school_setup',
+    'dashboard',
+    'student_directory',
+    'student_profile',
+    'register_student',
+    'academic_performance',
+    'exam_marks_entry',
+    'attendance_tracking',
+    'finance_overview',
+    'fee_structure',
+    'invoicing_payments',
+    'invoicing',
+    'ministry_reporting',
+    'staff_management'
+  ],
   admin: [
     'login',
     'school_registration',
@@ -77,7 +97,6 @@ export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
   ],
   owner: [
     'login',
-    'system_owner',
     'subscription',
     'school_setup',
     'school_registration',
@@ -147,7 +166,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
 
 export const ROLE_DEFAULT_SCREENS: Record<UserRole, ScreenId> = {
   admin: 'dashboard',
-  owner: 'system_owner',
+  owner: 'dashboard',
+  system_owner: 'system_owner',
   teacher: 'exam_marks_entry',
   bursar: 'finance_overview',
   receptionist: 'student_directory',
@@ -395,10 +415,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!supabase || !password) return { success: false, targetScreen: 'login', role: 'teacher' };
     const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (error || !data.user) return { success: false, targetScreen: 'login', role: 'teacher' };
-    const candidateRole = data.user.user_metadata?.role;
-    const role: UserRole = ['owner', 'admin', 'teacher', 'bursar', 'receptionist'].includes(candidateRole) ? candidateRole : 'teacher';
+
+    if (data.user.user_metadata?.role === 'system_owner') {
+      const role: UserRole = 'system_owner';
+      setCurrentUser({
+        id: data.user.id,
+        name: data.user.user_metadata?.full_name || data.user.email?.split('@')[0] || 'System Owner',
+        email: data.user.email || email.trim(),
+        role,
+        roleTitle: 'System Owner',
+        avatar: data.user.user_metadata?.avatar_url || ''
+      });
+      setActiveScreen('system_owner');
+      return { success: true, targetScreen: 'system_owner', role };
+    }
+
+    const { data: memberships, error: membershipError } = await supabase
+      .from('school_members')
+      .select('school_id, role')
+      .eq('auth_user_id', data.user.id)
+      .limit(1);
+
+    if (membershipError || !memberships?.length) {
+      await supabase.auth.signOut();
+      return { success: false, targetScreen: 'login', role: 'teacher' };
+    }
+
+    const membership = memberships[0];
+    const candidateRole = membership.role;
+    if (!['owner', 'admin', 'teacher', 'bursar', 'receptionist'].includes(candidateRole)) {
+      await supabase.auth.signOut();
+      return { success: false, targetScreen: 'login', role: 'teacher' };
+    }
+
+    const role = candidateRole as UserRole;
+    const { data: school } = await supabase
+      .from('schools')
+      .select('profile')
+      .eq('id', membership.school_id)
+      .maybeSingle();
+    const schoolProfile = school?.profile;
+    const schoolName = typeof schoolProfile?.name === 'string' ? schoolProfile.name : membership.school_id;
     const targetScreen = getDefaultScreenForRole(role);
-    setCurrentUser({ id: data.user.id, name: data.user.user_metadata?.full_name || data.user.email?.split('@')[0] || 'School user', email: data.user.email || email.trim(), role, roleTitle: role, avatar: data.user.user_metadata?.avatar_url || '' });
+    setCurrentUser({
+      id: data.user.id,
+      name: data.user.user_metadata?.full_name || data.user.email?.split('@')[0] || 'School user',
+      email: data.user.email || email.trim(),
+      role,
+      roleTitle: role,
+      avatar: data.user.user_metadata?.avatar_url || '',
+      schoolId: membership.school_id,
+      schoolName
+    });
     setActiveScreen(targetScreen);
     return { success: true, targetScreen, role };
   };

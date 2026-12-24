@@ -21,6 +21,7 @@ export type ScreenId =
 export type UserRole =
   | 'admin'
   | 'owner'
+  | 'system_owner'
   | 'teacher'
   | 'bursar'
   | 'receptionist'
