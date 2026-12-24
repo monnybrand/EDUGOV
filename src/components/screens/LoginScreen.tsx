@@ -28,14 +28,12 @@ export const LoginScreen: React.FC = () => {
   const [isPasswordReset, setIsPasswordReset] = useState(false);
   const [isCreatingSchoolAccount, setIsCreatingSchoolAccount] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim()) return;
 
     setIsSubmitting(true);
-    setTimeout(async () => {
-      setIsSubmitting(false);
-
+    try {
       if (isPasswordReset) {
         const looksLikeEmail = email.trim().includes('@');
         addNotification({
@@ -102,7 +100,9 @@ export const LoginScreen: React.FC = () => {
           type: 'error'
         });
       }
-    }, 350);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -253,7 +253,11 @@ export const LoginScreen: React.FC = () => {
               <LogIn className="w-4 h-4" />
               <span>
                 {isSubmitting 
-                  ? (isPasswordReset ? t("Sending...", "Inatuma...") : t("Signing in...", "Inaingia...")) 
+                  ? (isPasswordReset
+                    ? t("Sending...", "Inatuma...")
+                    : isCreatingSchoolAccount
+                      ? t("Creating account...", "Inaunda akaunti...")
+                      : t("Signing in...", "Inaingia..."))
                   : (isPasswordReset
                     ? t("Send Reset Instructions", "Tuma Maelekezo ya Kurejesha")
                     : isCreatingSchoolAccount
