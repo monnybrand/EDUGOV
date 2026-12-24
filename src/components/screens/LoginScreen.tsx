@@ -17,13 +17,17 @@ import {
 import { useApp } from '../../context/AppContext';
 
 export const LoginScreen: React.FC = () => {
-  const { loginWithEmail, navigateTo, t, addNotification } = useApp();
+  const { loginWithEmail, signUpSchoolOwner, navigateTo, t, addNotification } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [schoolId, setSchoolId] = useState('');
+  const [schoolName, setSchoolName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPasswordReset, setIsPasswordReset] = useState(false);
+  const [isCreatingSchoolAccount, setIsCreatingSchoolAccount] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,6 +48,30 @@ export const LoginScreen: React.FC = () => {
             : t('Enter the email address provided by your school administrator.', 'Weka barua pepe uliyopewa na msimamizi wa shule.'),
           type: looksLikeEmail ? 'warning' : 'error'
         });
+        return;
+      }
+
+      if (isCreatingSchoolAccount) {
+        const result = await signUpSchoolOwner(fullName, email, password, schoolId, schoolName);
+        if (result.needsEmailConfirmation) {
+          addNotification({
+            title: t('Confirm your email', 'Thibitisha barua pepe yako'),
+            message: t('Check your email, confirm the account, then sign in.', 'Angalia barua pepe yako, thibitisha akaunti, kisha ingia.'),
+            type: 'success'
+          });
+        } else if (result.success) {
+          addNotification({
+            title: t('School account created', 'Akaunti ya shule imeundwa'),
+            message: t('You are now signed in as the school administrator.', 'Sasa umeingia kama msimamizi wa shule.'),
+            type: 'success'
+          });
+        } else {
+          addNotification({
+            title: t('Account creation failed', 'Kuunda akaunti kumeshindikana'),
+            message: result.error || t('Could not create the school account.', 'Haikuwezekana kuunda akaunti ya shule.'),
+            type: 'error'
+          });
+        }
         return;
       }
 
@@ -99,6 +127,62 @@ export const LoginScreen: React.FC = () => {
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/40 space-y-5">
           
           <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-950 p-1">
+              <button
+                type="button"
+                onClick={() => setIsCreatingSchoolAccount(false)}
+                className={`py-2 rounded-lg text-xs font-bold ${!isCreatingSchoolAccount ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'}`}
+              >
+                {t('Sign In', 'Ingia')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCreatingSchoolAccount(true)}
+                className={`py-2 rounded-lg text-xs font-bold ${isCreatingSchoolAccount ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'}`}
+              >
+                {t('Create School Account', 'Unda Akaunti ya Shule')}
+              </button>
+            </div>
+
+            {isCreatingSchoolAccount && (
+              <>
+                <div className="space-y-1.5">
+                  <label htmlFor="input-admin-name" className="block text-xs font-semibold text-slate-200">{t('Administrator name', 'Jina la msimamizi')}</label>
+                  <input
+                    id="input-admin-name"
+                    required
+                    value={fullName}
+                    onChange={event => setFullName(event.target.value)}
+                    placeholder="Full name"
+                    className="w-full px-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label htmlFor="input-school-id" className="block text-xs font-semibold text-slate-200">{t('School ID', 'Kitambulisho cha shule')}</label>
+                    <input
+                      id="input-school-id"
+                      required
+                      value={schoolId}
+                      onChange={event => setSchoolId(event.target.value)}
+                      placeholder="shots-academy"
+                      className="w-full px-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="input-school-name" className="block text-xs font-semibold text-slate-200">{t('School name', 'Jina la shule')}</label>
+                    <input
+                      id="input-school-name"
+                      required
+                      value={schoolName}
+                      onChange={event => setSchoolName(event.target.value)}
+                      placeholder="The Shots Academy"
+                      className="w-full px-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
             
             {/* Username / Email / Admission No Field */}
             <div className="space-y-1.5">
@@ -184,7 +268,11 @@ export const LoginScreen: React.FC = () => {
               <span>
                 {isSubmitting 
                   ? (isPasswordReset ? t("Sending...", "Inatuma...") : t("Signing in...", "Inaingia...")) 
-                  : (isPasswordReset ? t("Send Reset Instructions", "Tuma Maelekezo ya Kurejesha") : t("Sign In", "Ingia"))
+                  : (isPasswordReset
+                    ? t("Send Reset Instructions", "Tuma Maelekezo ya Kurejesha")
+                    : isCreatingSchoolAccount
+                      ? t("Create School Account", "Unda Akaunti ya Shule")
+                      : t("Sign In", "Ingia"))
                 }
               </span>
               <ArrowRight className="w-4 h-4 ml-1" />

@@ -185,6 +185,7 @@ interface AppContextType {
   enterLocalWorkspace: () => void;
   setCurrentUser: (user: User | null) => void;
   loginWithEmail: (email: string, password?: string) => Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole }>;
+  signUpSchoolOwner: (fullName: string, email: string, password: string, schoolId: string, schoolName: string) => Promise<{ success: boolean; needsEmailConfirmation: boolean; error?: string }>;
   logout: () => void;
   language: Language;
   setLanguage: (lang: Language) => void;
@@ -430,6 +431,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: true, targetScreen: 'system_owner', role };
     }
 
+    try {
+      const pendingRaw = window.localStorage.getItem('sims-pending-school-bootstrap');
+      if (pendingRaw) {
+        const pending = JSON.parse(pendingRaw) as { schoolId?: string; schoolName?: string };
+        if (pending.schoolId && pending.schoolName) {
+          const { error: bootstrapError } = await supabase.rpc('bootstrap_school', {
+            p_school_id: pending.schoolId,
+            p_profile: { name: pending.schoolName, status: 'Active' }
+          });
+          if (!bootstrapError) window.localStorage.removeItem('sims-pending-school-bootstrap');
+        }
+      }
+    } catch {
+      // Continue to membership validation; an invalid pending record cannot grant access.
+    }
+
     const { data: memberships, error: membershipError } = await supabase
       .from('school_members')
       .select('school_id, role')
@@ -469,6 +486,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     setActiveScreen(targetScreen);
     return { success: true, targetScreen, role };
+  };
+
+  const signUpSchoolOwner = async (
+    fullName: string,
+    email: string,
+    password: string,
+    schoolId: string,
+    schoolName: string
+  ): Promise<{ success: boolean; needsEmailConfirmation: boolean; error?: string }> => {
+    if (!supabase) return { success: false, needsEmailConfirmation: false, error: 'Supabase is not configured.' };
+    if (!fullName.trim() || !email.trim() || password.length < 8 || !schoolId.trim() || !schoolName.trim()) {
+      return { success: false, needsEmailConfirmation: false, error: 'Complete all fields. Password must contain at least 8 characters.' };
+    }
+
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: {
+        data: { role: 'owner', full_name: fullName.trim() }
+      }
+    });
+
+    if (error) return { success: false, needsEmailConfirmation: false, error: error.message };
+    if (!data.session) {
+      window.localStorage.setItem('sims-pending-school-bootstrap', JSON.stringify({
+        schoolId: schoolId.trim(),
+        schoolName: schoolName.trim()
+      }));
+      return { success: true, needsEmailConfirmation: true };
+    }
+
+    const { error: bootstrapError } = await supabase.rpc('bootstrap_school', {
+      p_school_id: schoolId.trim(),
+      p_profile: {
+        name: schoolName.trim(),
+        status: 'Active'
+      }
+    });
+
+    if (bootstrapError) {
+      await supabase.auth.signOut();
+      return { success: false, needsEmailConfirmation: false, error: bootstrapError.message };
+    }
+
+    setCurrentUser({
+      id: data.session.user.id,
+      name: fullName.trim(),
+      email: email.trim(),
+      role: 'owner',
+      roleTitle: 'School Owner',
+      avatar: '',
+      schoolId: schoolId.trim(),
+      schoolName: schoolName.trim()
+    });
+    setActiveScreen('dashboard');
+    return { success: true, needsEmailConfirmation: false };
   };
 
   const enterLocalWorkspace = () => {
@@ -687,6 +760,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       enterLocalWorkspace,
       setCurrentUser,
       loginWithEmail,
+      signUpSchoolOwner,
       logout,
       language,
       setLanguage,
