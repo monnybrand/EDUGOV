@@ -44,7 +44,6 @@ export const InvoicingScreen: React.FC = () => {
     if (!inv) return false;
     const matchesSearch = 
       (inv.studentName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (inv.gepgControlNumber || '').includes(searchTerm) ||
       (inv.invoiceNumber || '').toLowerCase().includes(searchTerm.toLowerCase());
     const matchesTerm = selectedTermFilter === 'All' || inv.term === selectedTermFilter;
     return matchesSearch && matchesTerm;
@@ -83,16 +82,16 @@ export const InvoicingScreen: React.FC = () => {
     addInvoice(newInv);
     setShowCreateModal(false);
     addNotification({
-      title: 'Local invoice saved',
-      message: `${newInv.invoiceNumber} saved. A GePG control number was not issued because no live GePG integration is configured.`,
+      title: 'Invoice saved',
+      message: `${newInv.invoiceNumber} was saved to the school records.`,
       type: 'success'
     });
   };
 
   const handleSettlePayment = (inv: Invoice) => {
     addNotification({
-      title: 'Live payment unavailable',
-      message: `No GePG checkout is configured for ${inv.studentName}. This invoice has not been paid.`,
+      title: 'Payment recording required',
+      message: `Record an actual payment for ${inv.studentName} from the finance payment screen.`,
       type: 'warning'
     });
   };
@@ -104,13 +103,13 @@ export const InvoicingScreen: React.FC = () => {
         <div>
           <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
             <FileText className="w-4 h-4" />
-            <span>The Shots Academy • GePG Billing Engine</span>
+            <span>{school.name || 'School'} • Billing & Invoicing</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            {t("Invoicing & GePG Control Number Generator", "Uzalishaji wa Ankara na Namba za GePG")}
+            {t("Student Invoicing", "Ankara za Wanafunzi")}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {t("Issue statutory bills, track settlements, and broadcast SMS payment alerts to parents.", "Toa ankara za ada, fuatilia malipo na tuma SMS za vikumbusho.")}
+            {t("Issue bills, track settlements, and send SMS payment reminders to guardians.", "Toa ankara za ada, fuatilia malipo na tuma vikumbusho kwa walezi.")}
           </p>
         </div>
 
@@ -123,13 +122,13 @@ export const InvoicingScreen: React.FC = () => {
             <span>{t("Back to Finance", "Rudi Fedha")}</span>
           </button>
           <button
-            id="btn-create-gepg-bill"
+            id="btn-create-invoice"
             onClick={() => setShowCreateModal(true)}
             disabled={students.length === 0}
             className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Plus className="w-4 h-4" />
-            <span>{t("Generate GePG Bill", "Tengeneza Ankara Mpya")}</span>
+            <span>{t("Create Invoice", "Tengeneza Ankara")}</span>
           </button>
         </div>
       </div>
@@ -142,7 +141,7 @@ export const InvoicingScreen: React.FC = () => {
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder={t("Search by student, GePG control no, Invoice #...", "Tafuta jina, namba ya GePG...")}
+            placeholder={t("Search by student or invoice number...", "Tafuta jina au namba ya ankara...")}
             className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
           />
         </div>
@@ -170,7 +169,6 @@ export const InvoicingScreen: React.FC = () => {
                 <th className="p-3">Invoice No</th>
                 <th className="p-3">Student Name</th>
                 <th className="p-3">Class</th>
-                <th className="p-3">GePG Control No</th>
                 <th className="p-3 text-right">Invoiced (TZS)</th>
                 <th className="p-3 text-right">Paid (TZS)</th>
                 <th className="p-3 text-right">Balance Due</th>
@@ -181,7 +179,7 @@ export const InvoicingScreen: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {filteredInvoices.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="p-8 text-center text-slate-400">
+                  <td colSpan={8} className="p-8 text-center text-slate-400">
                     No invoices found.
                   </td>
                 </tr>
@@ -194,9 +192,6 @@ export const InvoicingScreen: React.FC = () => {
                       <p className="text-[10px] text-slate-500 font-mono">{inv.admissionNumber}</p>
                     </td>
                     <td className="p-3 text-slate-700">{inv.classLevel}</td>
-                    <td className="p-3 font-mono font-bold text-emerald-800 bg-emerald-50/50 px-2 py-0.5 rounded">
-                      {inv.gepgControlNumber}
-                    </td>
                     <td className="p-3 text-right font-mono font-bold text-slate-900">
                       TZS {(inv.amountTzs ?? 0).toLocaleString()}
                     </td>
@@ -221,7 +216,7 @@ export const InvoicingScreen: React.FC = () => {
                             onClick={() => handleSettlePayment(inv)}
                             className="px-2.5 py-1 bg-slate-200 text-slate-600 rounded-lg font-bold text-[11px] transition-colors"
                           >
-                            {t("GePG unavailable", "GePG haipatikani")}
+                            {t("Record Payment", "Ingiza Malipo")}
                           </button>
                         ) : (
                           <button
@@ -245,14 +240,14 @@ export const InvoicingScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* Generate GePG Bill Modal */}
+      {/* Create Invoice Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 text-xs text-slate-800">
             <div className="flex items-center space-x-2 border-b border-slate-200 pb-3">
               <ShieldCheck className="w-5 h-5 text-emerald-700" />
               <h3 className="font-bold text-sm text-slate-900">
-                {t("Generate GePG Invoice & Control Number", "Tengeneza Ankara Mpya ya GePG")}
+                {t("Create Student Invoice", "Tengeneza Ankara ya Mwanafunzi")}
               </h3>
             </div>
 
@@ -310,9 +305,9 @@ export const InvoicingScreen: React.FC = () => {
               </div>
 
               <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 space-y-1">
-                <p className="font-bold text-[11px]">GePG Control Number Guarantee</p>
+                <p className="font-bold text-[11px]">School Invoice Record</p>
                 <p className="text-[10px] leading-relaxed">
-                  A unique 12-digit GePG control number will be auto-generated and attached to the BOT Government e-Payment Gateway for online verification.
+                  The invoice is saved under the selected student and can be settled by recording an actual payment.
                 </p>
               </div>
 
@@ -328,7 +323,7 @@ export const InvoicingScreen: React.FC = () => {
                   type="submit"
                   className="px-4 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-lg shadow-sm"
                 >
-                  Generate GePG Bill
+                  Create Invoice
                 </button>
               </div>
             </form>

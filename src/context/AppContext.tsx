@@ -519,6 +519,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (feeRecords?.length) {
       setFeeStructure(feeRecords.map(record => record.payload).filter(Boolean));
     }
+
+    const { data: invoiceRecords } = await supabase
+      .from('school_records')
+      .select('payload')
+      .eq('school_id', membership.school_id)
+      .eq('collection', 'invoices');
+    if (invoiceRecords?.length) {
+      setInvoices(invoiceRecords.map(record => record.payload).filter(Boolean));
+    }
+
+    const { data: transactionRecords } = await supabase
+      .from('school_records')
+      .select('payload')
+      .eq('school_id', membership.school_id)
+      .eq('collection', 'transactions');
+    if (transactionRecords?.length) {
+      setTransactions(transactionRecords.map(record => record.payload).filter(Boolean));
+    }
     const targetScreen = getDefaultScreenForRole(role);
     setCurrentUser({
       id: data.user.id,
@@ -784,18 +802,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setTransactions(prev => [newTransaction, ...prev]);
+    if (supabase && currentUser?.schoolId) {
+      void supabase
+        .from('school_records')
+        .upsert({
+          school_id: currentUser.schoolId,
+          collection: 'transactions',
+          record_id: newTransaction.id,
+          payload: newTransaction,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'school_id,collection,record_id' });
+    }
 
     setInvoices(prev => prev.map(invoice => {
       if (invoice.id !== paymentData.invoiceId) return invoice;
       const appliedAmount = Math.min(paymentData.amountTzs, invoice.balanceTzs);
       const paidAmountTzs = invoice.paidAmountTzs + appliedAmount;
       const balanceTzs = Math.max(0, invoice.amountTzs - paidAmountTzs);
-      return {
+      const updated = {
         ...invoice,
         paidAmountTzs,
         balanceTzs,
         status: balanceTzs === 0 ? 'Paid' : paidAmountTzs > 0 ? 'Partial' : invoice.status
       };
+      if (supabase && currentUser?.schoolId) {
+        void supabase
+          .from('school_records')
+          .upsert({
+            school_id: currentUser.schoolId,
+            collection: 'invoices',
+            record_id: invoice.id,
+            payload: updated,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'school_id,collection,record_id' });
+      }
+      return updated;
     }));
 
     // Update student fee balance
@@ -818,6 +859,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addInvoice = (invoice: Invoice) => {
     setInvoices(prev => [invoice, ...prev.filter(existing => existing.id !== invoice.id)]);
+    if (supabase && currentUser?.schoolId) {
+      void supabase
+        .from('school_records')
+        .upsert({
+          school_id: currentUser.schoolId,
+          collection: 'invoices',
+          record_id: invoice.id,
+          payload: invoice,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'school_id,collection,record_id' });
+    }
   };
 
   const markAttendance = (newRecords: AttendanceRecord[]) => {

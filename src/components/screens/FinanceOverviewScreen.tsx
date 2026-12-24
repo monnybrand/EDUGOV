@@ -40,7 +40,7 @@ export const FinanceOverviewScreen: React.FC = () => {
   const verifiedCount = verifiedTransactions.length;
   const settlementRate = transactions.length ? (verifiedCount / transactions.length * 100).toFixed(1) : '0.0';
   const channelColors: Record<string, string> = {
-    'GePG Direct': '#059669',
+    'School / Office': '#059669',
     'M-Pesa / Tigo Pesa': '#0284c7',
     'CRDB Bank SimBanking': '#16a34a',
     'NMB Direct': '#d97706',
@@ -48,7 +48,7 @@ export const FinanceOverviewScreen: React.FC = () => {
   };
   const channelFor = (method: string) => {
     const normalized = method.toLowerCase();
-    if (normalized.includes('gepg')) return 'GePG Direct';
+    if (normalized.includes('cash') || normalized.includes('office') || normalized.includes('school')) return 'School / Office';
     if (normalized.includes('mpesa') || normalized.includes('tigo') || normalized.includes('airtel')) return 'M-Pesa / Tigo Pesa';
     if (normalized.includes('crdb')) return 'CRDB Bank SimBanking';
     if (normalized.includes('nmb')) return 'NMB Direct';
@@ -88,13 +88,13 @@ export const FinanceOverviewScreen: React.FC = () => {
         <div>
           <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
             <DollarSign className="w-4 h-4" />
-            <span>The Shots Academy • Bursar & Treasury Management</span>
+            <span>{school.name || 'School'} • Bursar & Treasury Management</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            {t("Finance & GePG Revenue Overview", "Usimamizi wa Fedha na GePG")}
+            {t("Finance & Revenue Overview", "Muhtasari wa Fedha na Mapato")}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {t("Direct integration with Government e-Payment Gateway (GePG) & Ministry Revenue reconciliation.", "Muhtasari wa makusanyo ya ada, ankara na GePG.")}
+            {t("Review collections, invoices, balances, and payment channels.", "Muhtasari wa makusanyo ya ada, ankara na salio.")}
           </p>
         </div>
 
@@ -111,7 +111,7 @@ export const FinanceOverviewScreen: React.FC = () => {
             className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5"
           >
             <Plus className="w-4 h-4" />
-            <span>{t("Invoicing & GePG Bills", "Ankara za GePG")}</span>
+            <span>{t("Invoicing & Bills", "Ankara na Malipo")}</span>
           </button>
         </div>
       </div>
@@ -161,7 +161,7 @@ export const FinanceOverviewScreen: React.FC = () => {
 
         <div className="bg-gradient-to-br from-emerald-950 to-slate-900 text-white p-5 rounded-2xl border border-slate-800 shadow-xl">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-emerald-400 uppercase">GePG Settlement Rate</span>
+            <span className="text-xs font-bold text-emerald-400 uppercase">Settlement Rate</span>
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
           </div>
           <p className="text-xl sm:text-2xl font-black font-mono text-emerald-300 mt-2">
@@ -208,7 +208,7 @@ export const FinanceOverviewScreen: React.FC = () => {
             <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide mb-1">
               {t("Payment Channels Breakdown", "Njia za Malipo")}
             </h3>
-            <p className="text-xs text-slate-500 mb-2">Dominant GePG mobile & banking channels</p>
+            <p className="text-xs text-slate-500 mb-2">Dominant payment channels</p>
 
             <div className="h-44">
               <ResponsiveContainer width="100%" height="100%">
@@ -254,7 +254,7 @@ export const FinanceOverviewScreen: React.FC = () => {
         <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="font-bold text-slate-900 text-sm">
-              {t("Recent GePG Reconciled Transactions", "Malipo ya Karibuni ya GePG")}
+              {t("Recent Reconciled Transactions", "Malipo ya Karibuni")}
             </h3>
             <p className="text-xs text-slate-500">Click any transaction row to generate official printable receipt</p>
           </div>
@@ -266,7 +266,7 @@ export const FinanceOverviewScreen: React.FC = () => {
               className="p-1.5 bg-white border border-slate-300 rounded-lg text-slate-800 font-semibold focus:outline-none"
             >
               <option value="All">All Channels</option>
-              <option value="GePG">GePG Gateway</option>
+              <option value="Cash">Cash</option>
               <option value="M-Pesa">M-Pesa</option>
               <option value="CRDB">CRDB Bank</option>
             </select>
@@ -281,7 +281,7 @@ export const FinanceOverviewScreen: React.FC = () => {
                 <th className="p-3">Student Name</th>
                 <th className="p-3">Class</th>
                 <th className="p-3">Channel</th>
-                <th className="p-3 font-mono">GePG Control No</th>
+                <th className="p-3 font-mono">Receipt No</th>
                 <th className="p-3 text-right">Amount (TZS)</th>
                 <th className="p-3 text-center">Status</th>
                 <th className="p-3 text-right">Action</th>
@@ -298,7 +298,7 @@ export const FinanceOverviewScreen: React.FC = () => {
                   <td className="p-3 font-bold text-slate-900">{txn.studentName}</td>
                   <td className="p-3 text-slate-600">{txn.classLevel}</td>
                   <td className="p-3 font-medium text-slate-800">{txn.paymentMethod}</td>
-                  <td className="p-3 font-mono font-bold text-emerald-800">{txn.gepgControlNumber}</td>
+                  <td className="p-3 font-mono font-bold text-emerald-800">{txn.receiptNumber}</td>
                   <td className="p-3 text-right font-mono font-bold text-emerald-700">
                     TZS {(txn.amountTzs ?? 0).toLocaleString()}
                   </td>
