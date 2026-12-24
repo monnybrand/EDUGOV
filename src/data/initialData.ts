@@ -31,6 +31,7 @@ export const INITIAL_SCHOOL: SchoolInfo = {
   classLevels: [],
   boardingHouses: [],
   streams: [],
+  combinations: [],
   classes: []
 };
 

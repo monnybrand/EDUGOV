@@ -78,6 +78,7 @@ export interface SchoolInfo {
   classLevels: string[];
   boardingHouses?: string[];
   streams?: string[];
+  combinations?: string[];
   classes?: ClassConfiguration[];
 }
 
@@ -116,6 +117,8 @@ export interface Student {
   dob: string;
   classLevel: string; // e.g. "Form 4"
   stream: string; // e.g. "Science A", "Arts B"
+  combination?: string;
+  subjectScope?: 'All Subjects' | 'Combination';
   category: 'Day Scholar' | 'Boarder';
   boardingHouse?: string; // e.g. "Kilimanjaro House"
   avatar: string;

@@ -18,6 +18,9 @@ export const SchoolSetupScreen: React.FC = () => {
     classLevels: school.classLevels.join(', '),
     boardingHouses: (school.boardingHouses || []).join(', '),
     streams: (school.streams || []).join(', '),
+    combinations: (school.combinations || []).join(', '),
+    streamDraft: '',
+    combinationDraft: '',
     headPhone: school.headPhone,
     headEmail: school.headEmail,
     postalAddress: school.postalAddress,
@@ -57,6 +60,7 @@ export const SchoolSetupScreen: React.FC = () => {
       district: form.district.trim(),
       boardingHouses: form.boardingHouses.split(',').map(name => name.trim()).filter(Boolean),
       streams: form.streams.split(',').map(name => name.trim()).filter(Boolean),
+      combinations: form.combinations.split(',').map(name => name.trim()).filter(Boolean),
       headPhone: form.headPhone.trim(),
       headEmail: form.headEmail.trim(),
       postalAddress: form.postalAddress.trim(),
@@ -118,6 +122,40 @@ export const SchoolSetupScreen: React.FC = () => {
     }));
   };
 
+  const addStream = () => {
+    const name = form.streamDraft.trim();
+    if (!name) return;
+    setForm(current => ({
+      ...current,
+      streamDraft: '',
+      streams: [...new Set([...current.streams.split(',').map(value => value.trim()).filter(Boolean), name])].join(', ')
+    }));
+  };
+
+  const removeStream = (name: string) => {
+    setForm(current => ({
+      ...current,
+      streams: current.streams.split(',').map(value => value.trim()).filter(value => value && value !== name).join(', ')
+    }));
+  };
+
+  const addCombination = () => {
+    const name = form.combinationDraft.trim();
+    if (!name) return;
+    setForm(current => ({
+      ...current,
+      combinationDraft: '',
+      combinations: [...new Set([...current.combinations.split(',').map(value => value.trim()).filter(Boolean), name])].join(', ')
+    }));
+  };
+
+  const removeCombination = (name: string) => {
+    setForm(current => ({
+      ...current,
+      combinations: current.combinations.split(',').map(value => value.trim()).filter(value => value && value !== name).join(', ')
+    }));
+  };
+
   const icons = [School, Users, WalletCards];
   const Icon = icons[step];
 
@@ -152,12 +190,6 @@ export const SchoolSetupScreen: React.FC = () => {
         </div>}
         {step === 1 && <div className="space-y-5 text-xs">
           <label className="block font-semibold text-slate-700">
-            Stream, combination, or class section names
-            <input value={form.streams} onChange={event => setForm({ ...form, streams: event.target.value })} placeholder="Stream A, Stream B, PCM, PCB" className="mt-1 w-full p-2.5 border rounded-xl font-normal" />
-            <span className="block mt-1 text-[11px] font-normal text-slate-500">Enter the exact names the school uses. Separate them with commas.</span>
-          </label>
-
-          <label className="block font-semibold text-slate-700">
             Education level
             <select
               value={form.educationLevel}
@@ -187,12 +219,9 @@ export const SchoolSetupScreen: React.FC = () => {
                   <label className="font-semibold">Stream / combination
                     <select value={configuration.stream} onChange={event => updateClass(configuration.id, { stream: event.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal">
                       <option value="">General / No stream</option>
-                      {Array.from(new Set([
-                        ...form.streams.split(',').map(name => name.trim()).filter(Boolean),
-                        ...(form.educationLevel === 'High School (A-Level)' || form.educationLevel === 'Combined O & A Level'
-                          ? TANZANIA_A_LEVEL_COMBINATIONS
-                          : TANZANIA_STREAM_OPTIONS)
-                      ])).map(option => <option key={option} value={option}>{option}</option>)}
+                      {form.streams.split(',').map(name => name.trim()).filter(Boolean).map(option => (
+                        <option key={option} value={option}>{option}</option>
+                      ))}
                     </select>
                   </label>
                   <label className="font-semibold">Total
@@ -208,6 +237,52 @@ export const SchoolSetupScreen: React.FC = () => {
                 </div>
               ))}
               {!form.classes.length && <p className="p-4 border border-dashed rounded-xl text-slate-500">No classes configured. Click Add class.</p>}
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div className="p-4 border rounded-xl space-y-2">
+              <p className="font-bold text-slate-900">Add stream</p>
+              <div className="flex gap-2">
+                <input
+                  value={form.streamDraft}
+                  onChange={event => setForm({ ...form, streamDraft: event.target.value })}
+                  onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addStream(); } }}
+                  placeholder="Stream A"
+                  className="flex-1 p-2 border rounded-lg font-normal"
+                />
+                <button type="button" onClick={addStream} className="px-3 py-2 bg-emerald-700 text-white rounded-lg font-bold">Add</button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {form.streams.split(',').map(name => name.trim()).filter(Boolean).map(name => (
+                  <span key={name} className="inline-flex items-center gap-2 px-2 py-1 bg-emerald-50 border border-emerald-200 rounded-lg">
+                    {name}
+                    <button type="button" onClick={() => removeStream(name)} className="text-red-600 font-bold">x</button>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-4 border rounded-xl space-y-2">
+              <p className="font-bold text-slate-900">Add subject combination</p>
+              <div className="flex gap-2">
+                <input
+                  value={form.combinationDraft}
+                  onChange={event => setForm({ ...form, combinationDraft: event.target.value })}
+                  onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addCombination(); } }}
+                  placeholder="PCM"
+                  className="flex-1 p-2 border rounded-lg font-normal"
+                />
+                <button type="button" onClick={addCombination} className="px-3 py-2 bg-emerald-700 text-white rounded-lg font-bold">Add</button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {form.combinations.split(',').map(name => name.trim()).filter(Boolean).map(name => (
+                  <span key={name} className="inline-flex items-center gap-2 px-2 py-1 bg-blue-50 border border-blue-200 rounded-lg">
+                    {name}
+                    <button type="button" onClick={() => removeCombination(name)} className="text-red-600 font-bold">x</button>
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
 

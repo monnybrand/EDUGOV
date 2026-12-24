@@ -56,6 +56,8 @@ export const RegisterStudentScreen: React.FC = () => {
     nationalIdNumber: '',
     classLevel: '',
     stream: '',
+    subjectScope: 'All Subjects' as 'All Subjects' | 'Combination',
+    combination: '',
     category: '' as '' | 'Boarder' | 'Day Scholar',
     boardingHouse: '',
     guardianName: '',
@@ -77,7 +79,7 @@ export const RegisterStudentScreen: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.firstName.trim() || !formData.lastName.trim() || !formData.dob || !formData.gender || !formData.stream || !formData.category || !formData.guardianName.trim() || !formData.guardianPhone.trim()) {
+    if (!formData.firstName.trim() || !formData.lastName.trim() || !formData.dob || !formData.gender || !formData.stream || !formData.category || !formData.guardianName.trim() || !formData.guardianPhone.trim() || (formData.subjectScope === 'Combination' && !formData.combination)) {
       addNotification({ title: 'Required information missing', message: 'Complete student, placement, and guardian fields before saving.', type: 'warning' });
       return;
     }
@@ -119,6 +121,8 @@ export const RegisterStudentScreen: React.FC = () => {
       dob: formData.dob,
       classLevel: assignedClass,
       stream: formData.stream,
+      subjectScope: formData.subjectScope,
+      combination: formData.subjectScope === 'Combination' ? formData.combination : undefined,
       category: formData.category,
       boardingHouse: formData.category === 'Boarder' && formData.boardingHouse ? formData.boardingHouse : undefined,
       avatar: avatarUrl,
@@ -417,18 +421,51 @@ export const RegisterStudentScreen: React.FC = () => {
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    {t("Stream / Combination (Mkondo)", "Mkondo")} *
+                    {t("Stream / Section", "Mkondo / Sehemu")} *
                   </label>
                   <select
                     value={formData.stream}
                     onChange={(e) => handleChange('stream', e.target.value)}
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   >
+                    <option value="">Select stream or section</option>
                     {(school.streams || []).map(stream => (
                       <option key={stream} value={stream}>{stream}</option>
                     ))}
                   </select>
                 </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("Subject Selection", "Uchaguzi wa Masomo")} *
+                  </label>
+                  <select
+                    value={formData.subjectScope}
+                    onChange={(e) => handleChange('subjectScope', e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500"
+                  >
+                    <option value="All Subjects">All Subjects</option>
+                    <option value="Combination">Subject Combination</option>
+                  </select>
+                </div>
+
+                {formData.subjectScope === 'Combination' && (
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      {t("Subject Combination", "Mchanganyiko wa Masomo")} *
+                    </label>
+                    <select
+                      value={formData.combination}
+                      onChange={(e) => handleChange('combination', e.target.value)}
+                      className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500"
+                    >
+                      <option value="">Select combination</option>
+                      {(school.combinations || []).map(combination => (
+                        <option key={combination} value={combination}>{combination}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
