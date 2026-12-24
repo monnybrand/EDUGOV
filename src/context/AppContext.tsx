@@ -513,7 +513,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     });
 
-    if (error) return { success: false, needsEmailConfirmation: false, error: error.message };
+    if (error) {
+      if (error.status === 429) {
+        return {
+          success: false,
+          needsEmailConfirmation: false,
+          error: 'Too many signup requests. Wait a few minutes, then try again.'
+        };
+      }
+      return { success: false, needsEmailConfirmation: false, error: error.message };
+    }
     if (!data.session) {
       window.localStorage.setItem('sims-pending-school-bootstrap', JSON.stringify({
         schoolId: schoolId.trim(),
