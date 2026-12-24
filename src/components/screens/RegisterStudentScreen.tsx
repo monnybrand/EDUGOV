@@ -16,12 +16,35 @@ import {
 import { useApp } from '../../context/AppContext';
 import { Student } from '../../types';
 import { supabase } from '../../lib/supabase';
+import { uploadProfileImage } from '../../lib/cloudflareImages';
 
 export const RegisterStudentScreen: React.FC = () => {
   const { addStudent, navigateTo, school, feeStructure, currentUser, t, addNotification } = useApp();
 
   const [step, setStep] = useState<number>(1);
   const [avatarUrl, setAvatarUrl] = useState<string>('');
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+
+  const handlePassportUpload = async (file: File) => {
+    setIsUploadingPhoto(true);
+    try {
+      if (import.meta.env.VITE_CLOUDFLARE_IMAGES_HASH) {
+        setAvatarUrl(await uploadProfileImage(file));
+      } else {
+        const reader = new FileReader();
+        reader.onload = () => setAvatarUrl(typeof reader.result === 'string' ? reader.result : '');
+        reader.readAsDataURL(file);
+      }
+    } catch (error) {
+      addNotification({
+        title: 'Passport photo upload failed',
+        message: error instanceof Error ? error.message : 'Could not upload the passport photo.',
+        type: 'error'
+      });
+    } finally {
+      setIsUploadingPhoto(false);
+    }
+  };
 
   const [formData, setFormData] = useState({
     firstName: '',
@@ -217,6 +240,20 @@ export const RegisterStudentScreen: React.FC = () => {
                     className="w-16 h-16 rounded-2xl object-cover ring-2 ring-emerald-500"
                   />
                   <div className="flex flex-wrap gap-2">
+                    <label className="h-10 px-3 rounded-xl border-2 border-dashed border-emerald-500 bg-emerald-50 text-emerald-800 font-bold flex items-center gap-1.5 cursor-pointer">
+                      <Upload className="w-4 h-4" />
+                      <span>{isUploadingPhoto ? 'Uploading...' : 'Upload Passport'}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        disabled={isUploadingPhoto}
+                        onChange={event => {
+                          const file = event.target.files?.[0];
+                          if (file) void handlePassportUpload(file);
+                        }}
+                      />
+                    </label>
                     {[
                       'https://images.unsplash.com/photo-1544717305-2782549b5136?w=200&auto=format&fit=crop&q=80',
                       'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
