@@ -52,8 +52,11 @@ export const LoginScreen: React.FC = () => {
         const result = await signUpSchoolOwner(fullName, email, password, schoolName);
         if (result.needsEmailConfirmation) {
           addNotification({
-            title: t('Confirm your email', 'Thibitisha barua pepe yako'),
-            message: t('Check your email, confirm the account, then sign in.', 'Angalia barua pepe yako, thibitisha akaunti, kisha ingia.'),
+            title: t('Confirmation email sent', 'Barua ya uthibitisho imetumwa'),
+            message: t(
+              `A confirmation link was sent to ${email.trim()}. Open the link to finish account setup, then return here and sign in.`,
+              `Kiungo cha uthibitisho kimetumwa kwa ${email.trim()}. Fungua kiungo ili kumaliza usajili, kisha rudi hapa na uingie.`
+            ),
             type: 'success'
           });
         } else if (result.success) {

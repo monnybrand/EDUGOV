@@ -518,7 +518,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       email: email.trim(),
       password,
       options: {
-        data: { role: 'owner', full_name: fullName.trim() }
+        data: { role: 'owner', full_name: fullName.trim() },
+        emailRedirectTo: `${window.location.origin}/`
       }
     });
 
