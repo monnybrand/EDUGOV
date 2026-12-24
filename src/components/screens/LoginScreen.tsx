@@ -21,7 +21,6 @@ export const LoginScreen: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const [schoolId, setSchoolId] = useState('');
   const [schoolName, setSchoolName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -52,7 +51,7 @@ export const LoginScreen: React.FC = () => {
       }
 
       if (isCreatingSchoolAccount) {
-        const result = await signUpSchoolOwner(fullName, email, password, schoolId, schoolName);
+        const result = await signUpSchoolOwner(fullName, email, password, schoolName);
         if (result.needsEmailConfirmation) {
           addNotification({
             title: t('Confirm your email', 'Thibitisha barua pepe yako'),
@@ -157,29 +156,16 @@ export const LoginScreen: React.FC = () => {
                     className="w-full px-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <label htmlFor="input-school-id" className="block text-xs font-semibold text-slate-200">{t('School ID', 'Kitambulisho cha shule')}</label>
-                    <input
-                      id="input-school-id"
-                      required
-                      value={schoolId}
-                      onChange={event => setSchoolId(event.target.value)}
-                      placeholder="shots-academy"
-                      className="w-full px-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="input-school-name" className="block text-xs font-semibold text-slate-200">{t('School name', 'Jina la shule')}</label>
-                    <input
-                      id="input-school-name"
-                      required
-                      value={schoolName}
-                      onChange={event => setSchoolName(event.target.value)}
-                      placeholder="The Shots Academy"
-                      className="w-full px-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="input-school-name" className="block text-xs font-semibold text-slate-200">{t('School name', 'Jina la shule')}</label>
+                  <input
+                    id="input-school-name"
+                    required
+                    value={schoolName}
+                    onChange={event => setSchoolName(event.target.value)}
+                    placeholder="The Shots Academy"
+                    className="w-full px-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                  />
                 </div>
               </>
             )}

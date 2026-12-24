@@ -185,7 +185,7 @@ interface AppContextType {
   enterLocalWorkspace: () => void;
   setCurrentUser: (user: User | null) => void;
   loginWithEmail: (email: string, password?: string) => Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole }>;
-  signUpSchoolOwner: (fullName: string, email: string, password: string, schoolId: string, schoolName: string) => Promise<{ success: boolean; needsEmailConfirmation: boolean; error?: string }>;
+  signUpSchoolOwner: (fullName: string, email: string, password: string, schoolName: string) => Promise<{ success: boolean; needsEmailConfirmation: boolean; error?: string }>;
   logout: () => void;
   language: Language;
   setLanguage: (lang: Language) => void;
@@ -492,13 +492,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     fullName: string,
     email: string,
     password: string,
-    schoolId: string,
     schoolName: string
   ): Promise<{ success: boolean; needsEmailConfirmation: boolean; error?: string }> => {
     if (!supabase) return { success: false, needsEmailConfirmation: false, error: 'Supabase is not configured.' };
-    if (!fullName.trim() || !email.trim() || password.length < 8 || !schoolId.trim() || !schoolName.trim()) {
+    if (!fullName.trim() || !email.trim() || password.length < 8 || !schoolName.trim()) {
       return { success: false, needsEmailConfirmation: false, error: 'Complete all fields. Password must contain at least 8 characters.' };
     }
+
+    const schoolId = `${schoolName.trim()
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'school'}-${crypto.randomUUID().slice(0, 8)}`;
 
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
