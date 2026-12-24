@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Clock3, CreditCard, Landmark, MessageSquare, Smartphone, ArrowRight, Download } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { apiFetch } from '../../lib/api';
 
 const packagePrices = {
   Starter: 50000,
@@ -29,6 +30,7 @@ export const SubscriptionScreen: React.FC = () => {
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
   const [merchantId, setMerchantId] = useState('');
   const [apiKey, setApiKey] = useState('');
+  const [provider, setProvider] = useState<'clickpesa' | 'azampay' | 'selcom' | 'manual'>('clickpesa');
   const [isSavingConfig, setIsSavingConfig] = useState(false);
   const [isConfigured, setIsConfigured] = useState(false);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
@@ -37,7 +39,7 @@ export const SubscriptionScreen: React.FC = () => {
   useEffect(() => {
     const schoolId = currentUser?.schoolId;
     if (!schoolId) return;
-    fetch(`/api/payments/history/${encodeURIComponent(schoolId)}`)
+    apiFetch(`/api/payments/history/${encodeURIComponent(schoolId)}`)
       .then(response => response.ok ? response.json() : Promise.reject(new Error('History unavailable')))
       .then(data => setPayments(data.payments || []))
       .catch(() => setPayments([]));
@@ -46,7 +48,7 @@ export const SubscriptionScreen: React.FC = () => {
   useEffect(() => {
     const schoolId = currentUser?.schoolId;
     if (!schoolId) return;
-    fetch(`/api/payments/configured/${encodeURIComponent(schoolId)}`)
+    apiFetch(`/api/payments/configured/${encodeURIComponent(schoolId)}`)
       .then(response => response.ok ? response.json() : Promise.reject(new Error('Configuration unavailable')))
       .then(data => setIsConfigured(Boolean(data.configured)))
       .catch(() => setIsConfigured(false));
@@ -116,7 +118,7 @@ export const SubscriptionScreen: React.FC = () => {
 
     setIsStartingPayment(true);
     try {
-      const response = await fetch('/api/payments/checkout', {
+      const response = await apiFetch('/api/payments/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -167,13 +169,14 @@ export const SubscriptionScreen: React.FC = () => {
 
     setIsSavingConfig(true);
     try {
-      const response = await fetch('/api/payments/configure', {
+      const response = await apiFetch('/api/payments/configure', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           schoolId: currentUser?.schoolId,
           merchantId: merchantId.trim(),
-          apiKey: apiKey.trim()
+          apiKey: apiKey.trim(),
+          provider
         })
       });
       if (!response.ok) throw new Error('Configuration failed');
@@ -196,7 +199,7 @@ export const SubscriptionScreen: React.FC = () => {
   };
 
   const downloadReceipt = async (paymentId: string) => {
-    const response = await fetch(`/api/payments/receipt/${encodeURIComponent(paymentId)}`);
+    const response = await apiFetch(`/api/payments/receipt/${encodeURIComponent(paymentId)}`);
     if (!response.ok) {
       addNotification({ title: 'Receipt unavailable', message: 'Only confirmed paid payments have receipts.', type: 'warning' });
       return;
@@ -298,7 +301,18 @@ export const SubscriptionScreen: React.FC = () => {
             <h3 className="text-sm font-bold text-slate-900">Online fee payments</h3>
             {onlinePaymentsIncluded ? (
               <>
-                <p className="mt-1 text-[11px] text-slate-500">Add your school ClickPesa credentials to collect fees online.</p>
+                <p className="mt-1 text-[11px] text-slate-500">Add the payment provider credentials for this school only.</p>
+                <label className="block mt-3 text-[11px] font-semibold text-slate-700">Payment provider</label>
+                <select
+                  value={provider}
+                  onChange={(event) => setProvider(event.target.value as typeof provider)}
+                  className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 text-xs focus:border-emerald-500 focus:outline-none"
+                >
+                  <option value="clickpesa">ClickPesa</option>
+                  <option value="azampay">AzamPay</option>
+                  <option value="selcom">Selcom</option>
+                  <option value="manual">Manual / Offline</option>
+                </select>
                 <label className="block mt-3 text-[11px] font-semibold text-slate-700">Merchant ID</label>
                 <input
                   value={merchantId}

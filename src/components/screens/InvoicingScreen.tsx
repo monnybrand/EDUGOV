@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Invoice } from '../../types';
+import { apiFetch } from '../../lib/api';
 
 export const InvoicingScreen: React.FC = () => {
   const {
@@ -88,12 +89,34 @@ export const InvoicingScreen: React.FC = () => {
     });
   };
 
-  const handleSettlePayment = (inv: Invoice) => {
-    addNotification({
-      title: 'Payment recording required',
-      message: `Record an actual payment for ${inv.studentName} from the finance payment screen.`,
-      type: 'warning'
-    });
+  const handleSettlePayment = async (inv: Invoice) => {
+    try {
+      const response = await apiFetch('/api/payments/fee-checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolId: school.id,
+          invoiceId: inv.id
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Payment could not start.');
+      if (data.checkoutUrl) {
+        window.location.assign(data.checkoutUrl);
+        return;
+      }
+      addNotification({
+        title: 'Payment request created',
+        message: data.message || `Payment of TZS ${(inv.balanceTzs || 0).toLocaleString()} is pending.`,
+        type: 'success'
+      });
+    } catch (error) {
+      addNotification({
+        title: 'Payment unavailable',
+        message: error instanceof Error ? error.message : 'The school payment provider is not configured.',
+        type: 'warning'
+      });
+    }
   };
 
   return (

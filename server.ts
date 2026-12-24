@@ -3,7 +3,7 @@ import express, { Request, Response } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import {
   createSubscriptionPayment,
   createDatabaseBackup,
@@ -77,6 +77,48 @@ const authenticatedUser = async (request: Request) => {
   const client = createClient(supabaseUrl, supabasePublishableKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const { data, error } = await client.auth.getUser(token);
   return error ? null : data.user;
+};
+
+const adminSupabaseClient = () => {
+  if (!supabaseUrl || !supabaseSecretKey) return null;
+  return createClient(supabaseUrl, supabaseSecretKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+};
+
+const authenticatedSchoolMembership = async (request: Request, allowedRoles: string[] = ['owner', 'admin', 'bursar']) => {
+  const user = await authenticatedUser(request);
+  if (!user) return null;
+  const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
+  if (!schoolId) return null;
+  const client = adminSupabaseClient();
+  if (!client) return null;
+  const { data, error } = await client
+    .from('school_members')
+    .select('school_id, role')
+    .eq('auth_user_id', user.id)
+    .eq('school_id', schoolId)
+    .maybeSingle();
+  if (error || !data || !allowedRoles.includes(data.role)) return null;
+  return { user, schoolId, role: data.role, client };
+};
+
+const loadSchoolPaymentConfig = async (client: SupabaseClient<any, any, any>, schoolId: string) => {
+  const { data } = await client
+    .from('payment_configs')
+    .select('merchant_id, encrypted_api_key, provider, active')
+    .eq('school_id', schoolId)
+    .maybeSingle();
+  if (data && data.active) {
+    return {
+      merchantId: data.merchant_id as string,
+      apiKey: data.encrypted_api_key as string,
+      provider: data.provider as string
+    };
+  }
+  const local = getPaymentConfig(schoolId);
+  if (!local) return null;
+  return { ...local, provider: 'clickpesa' };
 };
 
 const isRateLimited = (ip: string) => {
@@ -218,13 +260,23 @@ app.put('/api/data', (request: Request, response: Response) => {
   }
 });
 
-app.post('/api/payments/configure', (request: Request, response: Response) => {
-  const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
+app.post('/api/payments/configure', async (request: Request, response: Response) => {
+  const membership = await authenticatedSchoolMembership(request);
+  if (!membership) {
+    response.status(403).json({ error: 'Only an owner, administrator, or bursar for this school can configure payments.' });
+    return;
+  }
+  const schoolId = membership.schoolId;
   const merchantId = typeof request.body?.merchantId === 'string' ? request.body.merchantId.trim() : '';
   const apiKey = typeof request.body?.apiKey === 'string' ? request.body.apiKey.trim() : '';
+  const provider = typeof request.body?.provider === 'string' ? request.body.provider.trim().toLowerCase() : 'clickpesa';
 
   if (!schoolId || !merchantId || !apiKey) {
     response.status(400).json({ error: 'schoolId, merchantId, and apiKey are required.' });
+    return;
+  }
+  if (!['clickpesa', 'azampay', 'selcom', 'manual'].includes(provider)) {
+    response.status(400).json({ error: 'Unsupported payment provider.' });
     return;
   }
 
@@ -238,13 +290,36 @@ app.post('/api/payments/configure', (request: Request, response: Response) => {
     return;
   }
 
-  setPaymentConfig(schoolId, merchantId, encryptSecret(apiKey));
+  setPaymentConfig(schoolId, merchantId, encryptSecret(`${provider}:${apiKey}`));
+  await membership.client
+    .from('payment_configs')
+    .upsert({
+      school_id: schoolId,
+      merchant_id: merchantId,
+      encrypted_api_key: encryptSecret(`${provider}:${apiKey}`),
+      provider,
+      active: true,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'school_id' });
   response.status(204).send();
 });
 
-app.get('/api/payments/configured/:schoolId', (request: Request, response: Response) => {
+app.get('/api/payments/configured/:schoolId', async (request: Request, response: Response) => {
   const schoolId = request.params.schoolId.trim();
-  response.json({ configured: Boolean(getPaymentConfig(schoolId)) });
+  const membership = await authenticatedSchoolMembership({
+    ...request,
+    body: { schoolId }
+  } as Request);
+  if (!membership) {
+    response.status(403).json({ error: 'You do not belong to this school.' });
+    return;
+  }
+  const { data: paymentConfig } = await membership.client
+    .from('payment_configs')
+    .select('merchant_id, active')
+    .eq('school_id', schoolId)
+    .maybeSingle();
+  response.json({ configured: Boolean(paymentConfig?.active || getPaymentConfig(schoolId)) });
 });
 
 app.get('/api/payments/history/:schoolId', (request: Request, response: Response) => {
@@ -343,11 +418,21 @@ app.post('/api/owner/restore', (request, response) => {
 });
 
 app.post('/api/payments/checkout', async (request: Request, response: Response) => {
+  const membership = await authenticatedSchoolMembership(request);
+  if (!membership) {
+    response.status(403).json({ error: 'You do not belong to this school or cannot make payments.' });
+    return;
+  }
   const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
   const packageName = typeof request.body?.packageName === 'string' ? request.body.packageName.trim() : '';
   const billingCycle = request.body?.billingCycle === 'yearly' ? 'yearly' : 'monthly';
   const amount = Number(request.body?.amount);
-  const storedConfig = getPaymentConfig(schoolId);
+  const storedConfig = await loadSchoolPaymentConfig(membership.client, schoolId);
+
+  if (schoolId !== membership.schoolId) {
+    response.status(403).json({ error: 'Payment belongs to another school.' });
+    return;
+  }
 
   if (!schoolId || !packageName || !Number.isFinite(amount) || amount <= 0) {
     response.status(400).json({ error: 'schoolId, packageName, billingCycle, and a valid amount are required.' });
@@ -382,11 +467,19 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
   }
 
   try {
+    const secretValue = decryptSecret(storedConfig.apiKey);
+    const separatorIndex = secretValue.indexOf(':');
+    const provider = separatorIndex >= 0 ? secretValue.slice(0, separatorIndex) : 'clickpesa';
+    const apiKey = separatorIndex >= 0 ? secretValue.slice(separatorIndex + 1) : secretValue;
+    if (provider !== 'clickpesa') {
+      response.status(409).json({ error: 'The selected provider does not support this checkout yet.' });
+      return;
+    }
     const providerResponse = await fetch(checkoutUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${decryptSecret(storedConfig.apiKey)}`,
+        'Authorization': `Bearer ${apiKey}`,
         'X-Client-Id': process.env.CLICKPESA_CLIENT_ID || ''
       },
       body: JSON.stringify({
@@ -413,7 +506,117 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
   }
 });
 
-app.post('/api/payments/webhook', (request: Request, response: Response) => {
+app.post('/api/payments/fee-checkout', async (request: Request, response: Response) => {
+  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar', 'teacher', 'receptionist', 'parent', 'student']);
+  if (!membership) {
+    response.status(403).json({ error: 'You do not belong to this school.' });
+    return;
+  }
+
+  const invoiceId = typeof request.body?.invoiceId === 'string' ? request.body.invoiceId.trim() : '';
+  if (!invoiceId) {
+    response.status(400).json({ error: 'invoiceId is required.' });
+    return;
+  }
+
+  const { data: invoiceRecord, error: invoiceError } = await membership.client
+    .from('school_records')
+    .select('payload')
+    .eq('school_id', membership.schoolId)
+    .eq('collection', 'invoices')
+    .eq('record_id', invoiceId)
+    .maybeSingle();
+  if (invoiceError || !invoiceRecord?.payload) {
+    response.status(404).json({ error: 'Invoice not found for this school.' });
+    return;
+  }
+
+  const invoice = invoiceRecord.payload as {
+    id: string;
+    studentId: string;
+    amountTzs: number;
+    balanceTzs: number;
+    status: string;
+  };
+  const amount = Number(invoice.balanceTzs);
+  if (invoice.status === 'Paid' || !Number.isFinite(amount) || amount <= 0) {
+    response.status(409).json({ error: 'This invoice has no unpaid balance.' });
+    return;
+  }
+
+  const storedConfig = await loadSchoolPaymentConfig(membership.client, membership.schoolId);
+  if (!storedConfig) {
+    response.status(409).json({ error: 'Your school has not configured an online payment provider.' });
+    return;
+  }
+
+  const intentId = `fee_${crypto.randomUUID()}`;
+  const secretValue = decryptSecret(storedConfig.apiKey);
+  const separatorIndex = secretValue.indexOf(':');
+  const provider = separatorIndex >= 0 ? secretValue.slice(0, separatorIndex) : 'clickpesa';
+  const apiKey = separatorIndex >= 0 ? secretValue.slice(separatorIndex + 1) : secretValue;
+
+  const { error: intentError } = await membership.client
+    .from('fee_payment_intents')
+    .insert({
+      id: intentId,
+      school_id: membership.schoolId,
+      invoice_id: invoiceId,
+      student_id: invoice.studentId,
+      amount,
+      currency: 'TZS',
+      status: 'pending',
+      provider
+    });
+  if (intentError) {
+    response.status(502).json({ error: 'The payment request could not be recorded.' });
+    return;
+  }
+
+  const checkoutUrl = process.env.CLICKPESA_CHECKOUT_URL;
+  if (provider !== 'clickpesa' || !checkoutUrl) {
+    response.status(202).json({
+      intentId,
+      amount,
+      status: 'pending',
+      message: 'Payment request created. Live checkout is not currently available.'
+    });
+    return;
+  }
+
+  try {
+    const providerResponse = await fetch(checkoutUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+        'X-Client-Id': process.env.CLICKPESA_CLIENT_ID || ''
+      },
+      body: JSON.stringify({
+        merchant_id: storedConfig.merchantId,
+        amount,
+        currency: 'TZS',
+        reference: intentId,
+        description: `School fee invoice ${invoiceId}`,
+        callback_url: process.env.CLICKPESA_WEBHOOK_URL || ''
+      })
+    });
+    const providerBody = await providerResponse.json().catch(() => ({}));
+    if (!providerResponse.ok) {
+      await membership.client.from('fee_payment_intents').update({ status: 'failed', updated_at: new Date().toISOString() }).eq('id', intentId);
+      response.status(502).json({ error: 'The payment provider rejected the checkout.' });
+      return;
+    }
+    const redirectUrl = providerBody?.checkout_url || providerBody?.payment_url;
+    await membership.client.from('fee_payment_intents').update({ checkout_url: redirectUrl || null, updated_at: new Date().toISOString() }).eq('id', intentId);
+    response.status(201).json({ intentId, amount, checkoutUrl: redirectUrl, status: 'pending' });
+  } catch {
+    await membership.client.from('fee_payment_intents').update({ status: 'failed', updated_at: new Date().toISOString() }).eq('id', intentId);
+    response.status(502).json({ error: 'The payment provider could not be reached.' });
+  }
+});
+
+app.post('/api/payments/webhook', async (request: Request, response: Response) => {
   const signature = request.header('x-clickpesa-signature') || '';
   const webhookSecret = process.env.CLICKPESA_WEBHOOK_SECRET || process.env.CLICKPESA_CHECKSUM_SECRET;
   const rawBody = Buffer.isBuffer(request.body) ? request.body : Buffer.from(JSON.stringify(request.body || {}));
@@ -428,6 +631,131 @@ app.post('/api/payments/webhook', (request: Request, response: Response) => {
   }
 
   const payload = JSON.parse(rawBody.toString('utf8')) as { reference?: string; status?: string; provider_reference?: string };
+  if (payload.reference?.startsWith('fee_') && supabaseUrl && supabaseSecretKey) {
+    const client = createClient(supabaseUrl, supabaseSecretKey, {
+      auth: { autoRefreshToken: false, persistSession: false }
+    });
+    const { data: intent, error: intentError } = await client
+      .from('fee_payment_intents')
+      .select('*')
+      .eq('id', payload.reference)
+      .maybeSingle();
+    if (intentError || !intent) {
+      response.status(404).json({ error: 'Fee payment reference not found.' });
+      return;
+    }
+
+    const paid = payload.status === 'paid' || payload.status === 'successful' || payload.status === 'success';
+    const failed = payload.status === 'failed' || payload.status === 'cancelled';
+    if (!paid && !failed) {
+      response.status(204).send();
+      return;
+    }
+
+    const nextStatus = paid ? 'paid' : payload.status === 'cancelled' ? 'cancelled' : 'failed';
+    await client
+      .from('fee_payment_intents')
+      .update({
+        status: nextStatus,
+        provider_reference: payload.provider_reference || null,
+        updated_at: new Date().toISOString(),
+        paid_at: paid ? new Date().toISOString() : null
+      })
+      .eq('id', intent.id);
+
+    if (paid) {
+      const { data: invoiceRecord } = await client
+        .from('school_records')
+        .select('payload')
+        .eq('school_id', intent.school_id)
+        .eq('collection', 'invoices')
+        .eq('record_id', intent.invoice_id)
+        .maybeSingle();
+      if (invoiceRecord?.payload) {
+        const invoice = invoiceRecord.payload as Record<string, unknown> & {
+          paidAmountTzs?: number;
+          amountTzs?: number;
+        };
+        const paidAmount = Number(invoice.paidAmountTzs || 0) + Number(intent.amount);
+        const amount = Number(invoice.amountTzs || paidAmount);
+        const balance = Math.max(0, amount - paidAmount);
+        await client
+          .from('school_records')
+          .upsert({
+            school_id: intent.school_id,
+            collection: 'invoices',
+            record_id: intent.invoice_id,
+            payload: {
+              ...invoice,
+              paidAmountTzs: paidAmount,
+              balanceTzs: balance,
+              status: balance === 0 ? 'Paid' : 'Partial'
+            },
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'school_id,collection,record_id' });
+      }
+
+      const { data: studentRecord } = await client
+        .from('school_records')
+        .select('payload')
+        .eq('school_id', intent.school_id)
+        .eq('collection', 'students')
+        .eq('record_id', intent.student_id)
+        .maybeSingle();
+      if (studentRecord?.payload) {
+        const student = studentRecord.payload as Record<string, unknown> & {
+          totalFeesInvoiced?: number;
+          totalFeesPaid?: number;
+          balanceDue?: number;
+        };
+        const totalPaid = Number(student.totalFeesPaid || 0) + Number(intent.amount);
+        const balanceDue = Math.max(0, Number(student.totalFeesInvoiced || 0) - totalPaid);
+        await client
+          .from('school_records')
+          .upsert({
+            school_id: intent.school_id,
+            collection: 'students',
+            record_id: intent.student_id,
+            payload: {
+              ...student,
+              totalFeesPaid: totalPaid,
+              balanceDue,
+              feeStatus: balanceDue === 0 ? 'Cleared' : 'Partial'
+            },
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'school_id,collection,record_id' });
+      }
+
+      const transactionId = `txn_${intent.id}`;
+      await client
+        .from('school_records')
+        .upsert({
+          school_id: intent.school_id,
+          collection: 'transactions',
+          record_id: transactionId,
+          payload: {
+            id: transactionId,
+            receiptNumber: `REC-${intent.id.slice(-8).toUpperCase()}`,
+            invoiceId: intent.invoice_id,
+            studentId: intent.student_id,
+            amountTzs: Number(intent.amount),
+            paymentMethod: 'Online Payment',
+            transactionReference: payload.provider_reference || intent.id,
+            date: new Date().toISOString(),
+            payerName: 'Student / Guardian',
+            payerPhone: '',
+            status: 'Verified',
+            collectedBy: 'Online payment',
+            remarks: 'Paid through school payment provider'
+          },
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'school_id,collection,record_id' });
+    }
+
+    response.status(204).send();
+    return;
+  }
+
   const payment = payload.reference ? getSubscriptionPayment(payload.reference) : undefined;
   if (!payment) {
     response.status(404).json({ error: 'Payment reference not found.' });
