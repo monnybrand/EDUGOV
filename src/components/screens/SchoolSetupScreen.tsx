@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { ArrowRight, CheckCircle2, School, Users, WalletCards } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../lib/supabase';
+import { TANZANIA_A_LEVEL_COMBINATIONS, TANZANIA_EDUCATION_LEVELS, TANZANIA_STREAM_OPTIONS } from '../../data/initialData';
+import { ClassConfiguration } from '../../types';
 
 const steps = ['School profile', 'Academic setup', 'Finance setup'];
 
@@ -20,6 +22,8 @@ export const SchoolSetupScreen: React.FC = () => {
     headEmail: school.headEmail,
     postalAddress: school.postalAddress,
     motto: school.motto,
+    educationLevel: school.level || 'Secondary (O-Level)',
+    classes: school.classes || [] as ClassConfiguration[],
     firstFeeName: '',
     firstFeeAmount: ''
   });
@@ -29,8 +33,8 @@ export const SchoolSetupScreen: React.FC = () => {
       addNotification({ title: 'Complete school profile', message: 'School name and head of school are required.', type: 'warning' });
       return;
     }
-    if (step === 1 && !form.classLevels.trim()) {
-      addNotification({ title: 'Add class levels', message: 'Enter at least one class or form level.', type: 'warning' });
+    if (step === 1 && !form.classes.length) {
+      addNotification({ title: 'Add classes', message: 'Configure at least one class, capacity, and stream.', type: 'warning' });
       return;
     }
     if (step === 2 && form.firstFeeName.trim() && Number(form.firstFeeAmount) > 0) {
@@ -39,7 +43,7 @@ export const SchoolSetupScreen: React.FC = () => {
         nameSw: form.firstFeeName.trim(),
         amountTzs: Number(form.firstFeeAmount),
         category: 'Tuition',
-        classLevels: form.classLevels.split(',').map(level => level.trim()).filter(Boolean),
+        classLevels: form.classes.map(configuration => configuration.name),
         appliesTo: 'All',
         isMandatory: true,
         termSplit: { term1: 50, term2: 30, term3: 20 },
@@ -51,13 +55,17 @@ export const SchoolSetupScreen: React.FC = () => {
       headOfSchool: form.headOfSchool.trim(),
       region: form.region.trim(),
       district: form.district.trim(),
-      classLevels: form.classLevels.split(',').map(level => level.trim()).filter(Boolean),
       boardingHouses: form.boardingHouses.split(',').map(name => name.trim()).filter(Boolean),
-      streams: form.streams.split(',').map(name => name.trim()).filter(Boolean),
+      streams: form.educationLevel === 'High School (A-Level)' || form.educationLevel === 'Combined O & A Level'
+        ? [...TANZANIA_A_LEVEL_COMBINATIONS]
+        : [...TANZANIA_STREAM_OPTIONS],
       headPhone: form.headPhone.trim(),
       headEmail: form.headEmail.trim(),
       postalAddress: form.postalAddress.trim(),
       motto: form.motto.trim()
+      ,level: form.educationLevel,
+      classLevels: form.classes.map(configuration => configuration.name),
+      classes: form.classes,
     };
     updateSchool(savedSchool);
 
@@ -78,6 +86,38 @@ export const SchoolSetupScreen: React.FC = () => {
       addNotification({ title: 'School setup complete', message: `${school.name} is ready for daily operations.`, type: 'success' });
       navigateTo('dashboard');
     }
+  };
+
+  const addClass = () => {
+    const index = form.classes.length + 1;
+    setForm(current => ({
+      ...current,
+      classes: [
+        ...current.classes,
+        {
+          id: `class-${Date.now()}`,
+          name: `${form.educationLevel === 'Primary' ? 'Standard' : 'Form'} ${index}`,
+          stream: '',
+          capacity: 40
+        }
+      ]
+    }));
+  };
+
+  const updateClass = (id: string, changes: Partial<ClassConfiguration>) => {
+    setForm(current => ({
+      ...current,
+      classes: current.classes.map(configuration =>
+        configuration.id === id ? { ...configuration, ...changes } : configuration
+      )
+    }));
+  };
+
+  const removeClass = (id: string) => {
+    setForm(current => ({
+      ...current,
+      classes: current.classes.filter(configuration => configuration.id !== id)
+    }));
   };
 
   const icons = [School, Users, WalletCards];
@@ -112,10 +152,64 @@ export const SchoolSetupScreen: React.FC = () => {
           <label className="font-semibold text-slate-700 sm:col-span-2">Postal address<input value={form.postalAddress} onChange={event => setForm({ ...form, postalAddress: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
           <label className="font-semibold text-slate-700 sm:col-span-2">School motto<input value={form.motto} onChange={event => setForm({ ...form, motto: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
         </div>}
-        {step === 1 && <div className="grid sm:grid-cols-2 gap-4 text-xs">
-          <label className="font-semibold text-slate-700 sm:col-span-2">Class levels or forms<input value={form.classLevels} onChange={event => setForm({ ...form, classLevels: event.target.value })} placeholder="Form 1, Form 2, Form 3, Form 4" className="mt-1 w-full p-2.5 border rounded-xl font-normal" /><span className="block mt-2 text-[11px] font-normal text-slate-500">Separate levels with commas.</span></label>
-          <label className="font-semibold text-slate-700">Streams or combinations<input value={form.streams} onChange={event => setForm({ ...form, streams: event.target.value })} placeholder="Science, Arts, Commerce" className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
-          <label className="font-semibold text-slate-700">Boarding houses or dormitories<input value={form.boardingHouses} onChange={event => setForm({ ...form, boardingHouses: event.target.value })} placeholder="Kilimanjaro House, Serengeti House" className="mt-1 w-full p-2.5 border rounded-xl font-normal" /><span className="block mt-2 text-[11px] font-normal text-slate-500">Leave blank if the school is only for day scholars.</span></label>
+        {step === 1 && <div className="space-y-5 text-xs">
+          <label className="block font-semibold text-slate-700">
+            Education level
+            <select
+              value={form.educationLevel}
+              onChange={event => setForm({ ...form, educationLevel: event.target.value })}
+              className="mt-1 w-full p-2.5 border rounded-xl font-normal"
+            >
+              {TANZANIA_EDUCATION_LEVELS.map(level => (
+                <option key={level} value={level}>{level}</option>
+              ))}
+            </select>
+          </label>
+
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <div>
+                <p className="font-bold text-slate-900">Classes / streams / combinations</p>
+                <p className="text-[11px] text-slate-500">Add each class and set its total and gender capacity.</p>
+              </div>
+              <button type="button" onClick={addClass} className="px-3 py-2 bg-emerald-700 text-white rounded-xl font-bold">Add class</button>
+            </div>
+            <div className="space-y-3">
+              {form.classes.map(configuration => (
+                <div key={configuration.id} className="grid sm:grid-cols-[1.2fr_1fr_0.7fr_0.7fr_0.7fr_auto] gap-2 p-3 bg-slate-50 border rounded-xl items-end">
+                  <label className="font-semibold">Class name
+                    <input value={configuration.name} onChange={event => updateClass(configuration.id, { name: event.target.value })} placeholder="Form 1A" className="mt-1 w-full p-2 border rounded-lg font-normal" />
+                  </label>
+                  <label className="font-semibold">Stream / combination
+                    <select value={configuration.stream} onChange={event => updateClass(configuration.id, { stream: event.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal">
+                      <option value="">General / No stream</option>
+                      {(form.educationLevel === 'High School (A-Level)' || form.educationLevel === 'Combined O & A Level'
+                        ? TANZANIA_A_LEVEL_COMBINATIONS
+                        : TANZANIA_STREAM_OPTIONS
+                      ).map(option => <option key={option} value={option}>{option}</option>)}
+                    </select>
+                  </label>
+                  <label className="font-semibold">Total
+                    <input type="number" min="1" value={configuration.capacity} onChange={event => updateClass(configuration.id, { capacity: Math.max(1, Number(event.target.value) || 1) })} className="mt-1 w-full p-2 border rounded-lg font-normal" />
+                  </label>
+                  <label className="font-semibold">Male
+                    <input type="number" min="0" value={configuration.maleCapacity || ''} placeholder="Any" onChange={event => updateClass(configuration.id, { maleCapacity: event.target.value ? Number(event.target.value) : undefined })} className="mt-1 w-full p-2 border rounded-lg font-normal" />
+                  </label>
+                  <label className="font-semibold">Female
+                    <input type="number" min="0" value={configuration.femaleCapacity || ''} placeholder="Any" onChange={event => updateClass(configuration.id, { femaleCapacity: event.target.value ? Number(event.target.value) : undefined })} className="mt-1 w-full p-2 border rounded-lg font-normal" />
+                  </label>
+                  <button type="button" onClick={() => removeClass(configuration.id)} className="px-3 py-2 text-red-700 border border-red-200 rounded-lg">Remove</button>
+                </div>
+              ))}
+              {!form.classes.length && <p className="p-4 border border-dashed rounded-xl text-slate-500">No classes configured. Click Add class.</p>}
+            </div>
+          </div>
+
+          <label className="block font-semibold text-slate-700">
+            Boarding houses or dormitories
+            <input value={form.boardingHouses} onChange={event => setForm({ ...form, boardingHouses: event.target.value })} placeholder="Kilimanjaro House, Serengeti House" className="mt-1 w-full p-2.5 border rounded-xl font-normal" />
+            <span className="block mt-1 text-[11px] font-normal text-slate-500">Add the school names only. Separate them with commas.</span>
+          </label>
         </div>}
         {step === 2 && <div className="grid sm:grid-cols-2 gap-4 text-xs"><label className="font-semibold text-slate-700">First fee item<input value={form.firstFeeName} onChange={event => setForm({ ...form, firstFeeName: event.target.value })} placeholder="Tuition fee" className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label><label className="font-semibold text-slate-700">Amount (TZS)<input type="number" value={form.firstFeeAmount} onChange={event => setForm({ ...form, firstFeeAmount: event.target.value })} placeholder="95000" className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label><p className="sm:col-span-2 text-[11px] text-slate-500">You can add more fee items later from Fee Structure Config. Current items: {feeStructure.length}.</p></div>}
         <div className="mt-6 flex justify-end"><button type="button" onClick={saveStep} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">{step === steps.length - 1 ? 'Finish setup' : 'Continue'} <ArrowRight className="w-4 h-4" /></button></div>

@@ -78,6 +78,16 @@ export interface SchoolInfo {
   classLevels: string[];
   boardingHouses?: string[];
   streams?: string[];
+  classes?: ClassConfiguration[];
+}
+
+export interface ClassConfiguration {
+  id: string;
+  name: string;
+  stream: string;
+  capacity: number;
+  maleCapacity?: number;
+  femaleCapacity?: number;
 }
 
 export type GradeDivision = 'Division I' | 'Division II' | 'Division III' | 'Division IV' | 'Division 0' | 'Pending';

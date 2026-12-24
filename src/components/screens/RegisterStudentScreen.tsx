@@ -17,9 +17,10 @@ import { useApp } from '../../context/AppContext';
 import { Student } from '../../types';
 import { supabase } from '../../lib/supabase';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
+import { assignStudentToClass } from '../../lib/classAssignment';
 
 export const RegisterStudentScreen: React.FC = () => {
-  const { addStudent, navigateTo, school, feeStructure, currentUser, t, addNotification } = useApp();
+  const { addStudent, navigateTo, school, students, feeStructure, currentUser, t, addNotification } = useApp();
 
   const [step, setStep] = useState<number>(1);
   const [avatarUrl, setAvatarUrl] = useState<string>('');
@@ -53,7 +54,7 @@ export const RegisterStudentScreen: React.FC = () => {
     gender: '' as '' | 'Female' | 'Male',
     dob: '',
     linNumber: '',
-    classLevel: school.classLevels?.[0] || '',
+    classLevel: '',
     stream: '',
     category: '' as '' | 'Boarder' | 'Day Scholar',
     boardingHouse: '',
@@ -76,9 +77,27 @@ export const RegisterStudentScreen: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.firstName.trim() || !formData.lastName.trim() || !formData.dob || !formData.gender || !formData.classLevel || !formData.stream || !formData.category || !formData.guardianName.trim() || !formData.guardianPhone.trim()) {
+    if (!formData.firstName.trim() || !formData.lastName.trim() || !formData.dob || !formData.gender || !formData.stream || !formData.category || !formData.guardianName.trim() || !formData.guardianPhone.trim()) {
       addNotification({ title: 'Required information missing', message: 'Complete student, placement, and guardian fields before saving.', type: 'warning' });
       return;
+    }
+
+    const assignment = school.classes?.length
+      ? assignStudentToClass(school.classes, students, formData.gender, formData.stream)
+      : { className: formData.classLevel || school.classLevels?.[0] || null, reason: undefined };
+    const assignedClass = formData.classLevel || assignment.className;
+
+    if (!assignedClass) {
+      addNotification({
+        title: 'No class available',
+        message: assignment.reason || 'Configure classes and capacity before registering students.',
+        type: 'warning'
+      });
+      return;
+    }
+
+    if (assignment.reason) {
+      addNotification({ title: 'Capacity notice', message: assignment.reason, type: 'warning' });
     }
 
     const totalFeesInvoiced = feeStructure
@@ -97,7 +116,7 @@ export const RegisterStudentScreen: React.FC = () => {
       lastName: formData.lastName.trim(),
       gender: formData.gender,
       dob: formData.dob,
-      classLevel: formData.classLevel,
+      classLevel: assignedClass,
       stream: formData.stream,
       category: formData.category,
       boardingHouse: formData.category === 'Boarder' && formData.boardingHouse ? formData.boardingHouse : undefined,
@@ -388,8 +407,9 @@ export const RegisterStudentScreen: React.FC = () => {
                     onChange={(e) => handleChange('classLevel', e.target.value)}
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   >
-                    {(school.classLevels || []).map(classLevel => (
-                      <option key={classLevel} value={classLevel}>{classLevel}</option>
+                    <option value="">Automatic balanced placement</option>
+                    {(school.classes || school.classLevels?.map(name => ({ id: name, name, stream: '', capacity: 40 })) || []).map(configuration => (
+                      <option key={configuration.id} value={configuration.name}>{configuration.name}</option>
                     ))}
                   </select>
                 </div>

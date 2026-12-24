@@ -30,5 +30,39 @@ export const INITIAL_SCHOOL: SchoolInfo = {
   status: 'Pending Approval',
   classLevels: [],
   boardingHouses: [],
-  streams: []
+  streams: [],
+  classes: []
 };
+
+export const TANZANIA_EDUCATION_LEVELS = [
+  'Primary',
+  'Secondary (O-Level)',
+  'High School (A-Level)',
+  'Combined O & A Level'
+] as const;
+
+export const TANZANIA_STREAM_OPTIONS = [
+  'General',
+  'Science',
+  'Arts',
+  'Commercial',
+  'Technical',
+  'Science A',
+  'Arts B',
+  'Business',
+  'Computer Studies'
+] as const;
+
+export const TANZANIA_A_LEVEL_COMBINATIONS = [
+  'PCM',
+  'PCB',
+  'PGM',
+  'HGL',
+  'HGE',
+  'HGK',
+  'EGM',
+  'HKL',
+  'CBG',
+  'CBA',
+  'ECA'
+] as const;
