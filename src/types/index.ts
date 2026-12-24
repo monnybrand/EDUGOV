@@ -76,6 +76,8 @@ export interface SchoolInfo {
   accreditedBy: string;
   status: 'Active' | 'Pending Approval' | 'Audited' | string;
   classLevels: string[];
+  boardingHouses?: string[];
+  streams?: string[];
 }
 
 export type GradeDivision = 'Division I' | 'Division II' | 'Division III' | 'Division IV' | 'Division 0' | 'Pending';

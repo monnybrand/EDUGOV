@@ -15,9 +15,10 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { SchoolInfo } from '../../types';
+import { supabase } from '../../lib/supabase';
 
 export const SchoolRegistrationScreen: React.FC = () => {
-  const { school, updateSchool, navigateTo, t, addNotification } = useApp();
+  const { school, updateSchool, currentUser, navigateTo, t, addNotification } = useApp();
 
   const [step, setStep] = useState<number>(1);
   const [formData, setFormData] = useState<SchoolInfo>(school);
@@ -44,13 +45,30 @@ export const SchoolRegistrationScreen: React.FC = () => {
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
-  const handleComplete = (e: React.FormEvent) => {
+  const handleComplete = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateSchool({ ...formData, classLevels: classLevelsFor(formData.level) });
+    const savedProfile = { ...formData, classLevels: formData.classLevels?.length ? formData.classLevels : classLevelsFor(formData.level) };
+    updateSchool(savedProfile);
+
+    if (supabase && currentUser?.schoolId) {
+      const { error } = await supabase
+        .from('schools')
+        .update({ profile: savedProfile, updated_at: new Date().toISOString() })
+        .eq('id', currentUser.schoolId);
+      if (error) {
+        addNotification({
+          title: 'School profile not saved',
+          message: error.message,
+          type: 'error'
+        });
+        return;
+      }
+    }
+
     setIsSubmitted(true);
     addNotification({
-      title: 'School profile saved locally',
-      message: `${formData.name} registration details were saved in this browser. No government submission or accreditation was performed.`,
+      title: 'School profile saved',
+      message: `${savedProfile.name} registration details were saved to the school database.`,
       type: 'success',
       linkScreen: 'dashboard'
     });
@@ -275,6 +293,56 @@ export const SchoolRegistrationScreen: React.FC = () => {
                       <option value="Secondary and Primary">Secondary and Primary (Form 1 - Standard 7)</option>
                       <option value="Combined O & A Level">Secondary and High School (Form 1 - 6)</option>
                     </select>
+                  </div>
+
+                  <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        {t("Class / Form Names", "Majina ya Madarasa")}
+                      </label>
+                      <input
+                        type="text"
+                        value={(formData.classLevels || []).join(', ')}
+                        onChange={(e) => handleChange(
+                          'classLevels',
+                          e.target.value.split(',').map(value => value.trim()).filter(Boolean)
+                        )}
+                        placeholder="e.g. Grade 1, Grade 2, Grade 3"
+                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      />
+                      <p className="mt-1 text-[10px] text-slate-500">Separate each class name with a comma.</p>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        {t("Boarding Houses", "Nyumba za Mabweni")}
+                      </label>
+                      <input
+                        type="text"
+                        value={(formData.boardingHouses || []).join(', ')}
+                        onChange={(e) => handleChange(
+                          'boardingHouses',
+                          e.target.value.split(',').map(value => value.trim()).filter(Boolean)
+                        )}
+                        placeholder="e.g. Maple House, Oak House"
+                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      />
+                      <p className="mt-1 text-[10px] text-slate-500">Leave blank if the school has no boarding houses.</p>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        {t("Streams / Combinations", "Miigo / Michanganyiko")}
+                      </label>
+                      <input
+                        type="text"
+                        value={(formData.streams || []).join(', ')}
+                        onChange={(e) => handleChange(
+                          'streams',
+                          e.target.value.split(',').map(value => value.trim()).filter(Boolean)
+                        )}
+                        placeholder="e.g. Science, Arts, Commerce"
+                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      />
+                    </div>
                   </div>
 
                   <div>

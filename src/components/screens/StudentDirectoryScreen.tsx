@@ -20,6 +20,7 @@ import { SendSmsModal } from '../modals/SendSmsModal';
 export const StudentDirectoryScreen: React.FC = () => {
   const { 
     students, 
+    school,
     navigateTo, 
     setSelectedStudentId, 
     setActiveReportCardStudent, 
@@ -120,12 +121,9 @@ export const StudentDirectoryScreen: React.FC = () => {
               className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-medium focus:outline-none focus:border-emerald-500 text-xs"
             >
               <option value="All">{t("All Classes (Forms)", "Madarasa Yote")}</option>
-              <option value="Form 1">Form 1</option>
-              <option value="Form 2">Form 2</option>
-              <option value="Form 3">Form 3</option>
-              <option value="Form 4">Form 4 (NECTA Candidate)</option>
-              <option value="Form 5">Form 5</option>
-              <option value="Form 6">Form 6 (NECTA Candidate)</option>
+              {(school.classLevels || []).map(classLevel => (
+                <option key={classLevel} value={classLevel}>{classLevel}</option>
+              ))}
             </select>
           </div>
 

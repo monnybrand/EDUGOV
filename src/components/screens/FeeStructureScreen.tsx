@@ -55,7 +55,7 @@ export const FeeStructureScreen: React.FC = () => {
       name: newItemName,
       nameSw: newItemNameSw || newItemName,
       category: activeCategory === 'Boarder' ? 'Boarding' : 'Tuition',
-      classLevels: ['Form 1', 'Form 2', 'Form 3', 'Form 4'],
+      classLevels: school.classLevels || [],
       appliesTo: activeCategory === 'Boarder' ? 'Boarders Only' : 'Day Scholars Only',
       amountTzs: amt,
       frequency: newItemFrequency,

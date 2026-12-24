@@ -28,5 +28,7 @@ export const INITIAL_SCHOOL: SchoolInfo = {
   motto: '',
   accreditedBy: '',
   status: 'Pending Approval',
-  classLevels: []
+  classLevels: [],
+  boardingHouses: [],
+  streams: []
 };

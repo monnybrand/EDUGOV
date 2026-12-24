@@ -485,6 +485,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .maybeSingle();
     const schoolProfile = school?.profile;
     const schoolName = typeof schoolProfile?.name === 'string' ? schoolProfile.name : membership.school_id;
+    if (schoolProfile) {
+      setSchool({
+        ...INITIAL_SCHOOL,
+        ...schoolProfile,
+        id: membership.school_id
+      });
+    }
+
+    const { data: studentRecords } = await supabase
+      .from('school_records')
+      .select('payload')
+      .eq('school_id', membership.school_id)
+      .eq('collection', 'students');
+    if (studentRecords?.length) {
+      setStudents(studentRecords.map(record => record.payload).filter(Boolean));
+    }
     const targetScreen = getDefaultScreenForRole(role);
     setCurrentUser({
       id: data.user.id,

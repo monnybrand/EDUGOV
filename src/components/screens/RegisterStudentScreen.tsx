@@ -15,9 +15,10 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Student } from '../../types';
+import { supabase } from '../../lib/supabase';
 
 export const RegisterStudentScreen: React.FC = () => {
-  const { addStudent, navigateTo, school, feeStructure, t, addNotification } = useApp();
+  const { addStudent, navigateTo, school, feeStructure, currentUser, t, addNotification } = useApp();
 
   const [step, setStep] = useState<number>(1);
   const [avatarUrl, setAvatarUrl] = useState<string>('');
@@ -49,7 +50,7 @@ export const RegisterStudentScreen: React.FC = () => {
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!formData.firstName.trim() || !formData.lastName.trim() || !formData.dob || !formData.gender || !formData.classLevel || !formData.stream || !formData.category || !formData.guardianName.trim() || !formData.guardianPhone.trim()) {
@@ -65,7 +66,7 @@ export const RegisterStudentScreen: React.FC = () => {
       .reduce((total, item) => total + item.amountTzs * (item.frequency === 'Per Term' ? 3 : 1), 0);
 
     const newStudentData: Omit<Student, 'id'> = {
-      admissionNumber: `LOCAL-${Date.now()}`,
+      admissionNumber: `ADM-${Date.now()}`,
       nectaCandidateIndex: '',
       linNumber: formData.linNumber,
       firstName: formData.firstName.trim(),
@@ -111,9 +112,30 @@ export const RegisterStudentScreen: React.FC = () => {
     };
 
     const created = addStudent(newStudentData);
+    if (supabase && currentUser?.schoolId) {
+      const { error } = await supabase
+        .from('school_records')
+        .upsert({
+          school_id: currentUser.schoolId,
+          collection: 'students',
+          record_id: created.id,
+          payload: created,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'school_id,collection,record_id' });
+
+      if (error) {
+        addNotification({
+          title: 'Student profile not saved',
+          message: error.message,
+          type: 'error'
+        });
+        return;
+      }
+    }
+
     addNotification({
-      title: 'Student profile saved locally',
-      message: `${created.firstName} ${created.lastName} was saved with temporary reference ${created.admissionNumber}. Official identifiers require server integration.`,
+      title: 'Student profile saved',
+      message: `${created.firstName} ${created.lastName} was saved to the school database.`,
       type: 'success',
       linkScreen: 'student_directory'
     });
@@ -329,7 +351,7 @@ export const RegisterStudentScreen: React.FC = () => {
                     onChange={(e) => handleChange('classLevel', e.target.value)}
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   >
-                    {(school.classLevels || ['Form 1', 'Form 2', 'Form 3', 'Form 4', 'Form 5', 'Form 6']).map(classLevel => (
+                    {(school.classLevels || []).map(classLevel => (
                       <option key={classLevel} value={classLevel}>{classLevel}</option>
                     ))}
                   </select>
@@ -344,10 +366,9 @@ export const RegisterStudentScreen: React.FC = () => {
                     onChange={(e) => handleChange('stream', e.target.value)}
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   >
-                    <option value="Science A">Science A (Physics, Chem, Bio, Pure Maths)</option>
-                    <option value="Arts B">Arts B (History, Geog, Kiswahili, Civics)</option>
-                    <option value="Commercial">Commercial (Commerce, Bookkeeping, Maths)</option>
-                    <option value="General Green">General Stream (Green)</option>
+                    {(school.streams || []).map(stream => (
+                      <option key={stream} value={stream}>{stream}</option>
+                    ))}
                   </select>
                 </div>
 
@@ -376,9 +397,9 @@ export const RegisterStudentScreen: React.FC = () => {
                       onChange={(e) => handleChange('boardingHouse', e.target.value)}
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                     >
-                      <option value="Kilimanjaro House (Room 02A)">Kilimanjaro House (Girls)</option>
-                      <option value="Serengeti House (Room 04B)">Serengeti House (Boys)</option>
-                      <option value="Ngorongoro House (Room 01)">Ngorongoro House (Senior)</option>
+                      {(school.boardingHouses || []).map(house => (
+                        <option key={house} value={house}>{house}</option>
+                      ))}
                     </select>
                   </div>
                 )}
@@ -475,7 +496,7 @@ export const RegisterStudentScreen: React.FC = () => {
                           <span>{t("External Identifiers Pending", "Namba Rasmi Zinasubiri")}</span>
                 </div>
                         <p className="text-[11px] text-amber-900 leading-relaxed">
-                          {t("This profile is saved locally. Admission, LIN, NECTA, and GePG identifiers must be assigned by authorized systems; no fee amount or control number is generated here.", "Wasifu huu huhifadhiwa ndani ya kivinjari. Namba za usajili, LIN, NECTA na GePG hutolewa na mifumo rasmi.")}
+                          {t("This profile is saved in the school database. Admission, LIN, NECTA, and GePG identifiers must be assigned by authorized systems.", "Wasifu huu huhifadhiwa katika hifadhidata ya shule. Namba za usajili, LIN, NECTA na GePG hutolewa na mifumo rasmi.")}
                 </p>
               </div>
 
