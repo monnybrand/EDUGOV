@@ -475,6 +475,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const role = candidateRole as UserRole;
+    const roleTitle = role === 'owner' || role === 'admin'
+      ? 'School Administrator'
+      : role;
     const { data: school } = await supabase
       .from('schools')
       .select('profile')
@@ -488,7 +491,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       name: data.user.user_metadata?.full_name || data.user.email?.split('@')[0] || 'School user',
       email: data.user.email || email.trim(),
       role,
-      roleTitle: role,
+      roleTitle,
       avatar: data.user.user_metadata?.avatar_url || '',
       schoolId: membership.school_id,
       schoolName
@@ -559,7 +562,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       name: fullName.trim(),
       email: email.trim(),
       role: 'owner',
-      roleTitle: 'School Owner',
+      roleTitle: 'School Administrator',
       avatar: '',
       schoolId: schoolId.trim(),
       schoolName: schoolName.trim()

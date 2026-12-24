@@ -159,6 +159,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
       case 'teacher':
         return { label: 'Teacher Portal (Taaluma)', color: 'bg-purple-950/80 text-purple-300 border-purple-800' };
       case 'owner':
+        return { label: 'School Administrator', color: 'bg-indigo-950/80 text-indigo-300 border-indigo-800' };
+      case 'system_owner':
         return { label: 'System Owner / Developer', color: 'bg-indigo-950/80 text-indigo-300 border-indigo-800' };
       case 'bursar':
         return { label: 'Accounts & GePG (Fedha)', color: 'bg-amber-950/80 text-amber-300 border-amber-800' };
