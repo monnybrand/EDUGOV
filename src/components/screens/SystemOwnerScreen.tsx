@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Building2, DollarSign, Users, ShieldCheck, Plus, CheckCircle2, TrendingUp, ArrowRight, Landmark, CalendarCheck2, Pencil, Save, X, Download, ClipboardList, LogOut } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { apiFetch } from '../../lib/api';
+import { supabase } from '../../lib/supabase';
 
 type OwnerSchool = {
   id: string;
@@ -97,6 +99,13 @@ export const SystemOwnerScreen: React.FC = () => {
       .catch(() => setOwnerPayments([]));
   }, []);
 
+  useEffect(() => {
+    apiFetch('/api/system-owner/schools')
+      .then(response => response.ok ? response.json() : Promise.reject(new Error('Registered schools unavailable')))
+      .then(data => setSchools(Array.isArray(data.schools) ? data.schools : []))
+      .catch(() => setSchools([]));
+  }, []);
+
   const paymentTotals = useMemo(() => ({
     pending: ownerPayments.filter(payment => payment.status === 'pending').length,
     paid: ownerPayments.filter(payment => payment.status === 'paid').length,
@@ -144,7 +153,7 @@ export const SystemOwnerScreen: React.FC = () => {
     });
   };
 
-  const saveSchoolEdit = () => {
+  const saveSchoolEdit = async () => {
     if (!editingSchoolId) return;
     const plan = packagePlans.find(item => item.name === schoolEdit.packageName);
     const monthlyFee = plan?.monthlyFee || 0;
@@ -160,6 +169,33 @@ export const SystemOwnerScreen: React.FC = () => {
       assistantName: schoolEdit.assistantName.trim(),
       assistantEmail: schoolEdit.assistantEmail.trim()
     } : school));
+    if (supabase) {
+      const selected = schools.find(school => school.id === editingSchoolId);
+      if (selected) {
+        const { error } = await supabase
+          .from('schools')
+          .update({
+            profile: {
+              name: selected.name,
+              region: selected.region,
+              packageName: schoolEdit.packageName,
+              monthlyFee,
+              billingCycle: schoolEdit.billingCycle,
+              status: schoolEdit.status,
+              headOfSchool: schoolEdit.contactName.trim(),
+              headEmail: schoolEdit.contactEmail.trim(),
+              assistantName: schoolEdit.assistantName.trim(),
+              assistantEmail: schoolEdit.assistantEmail.trim()
+            },
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', editingSchoolId);
+        if (error) {
+          addNotification({ title: 'School changes not saved', message: error.message, type: 'error' });
+          return;
+        }
+      }
+    }
     addAuditLog('School account updated', `Updated package, billing, contacts, and status for ${editingSchoolId}.`);
     if (schoolEdit.newPassword.trim()) {
       addAuditLog('School admin password reset', `Password reset requested for ${editingSchoolId}.`);
@@ -189,9 +225,26 @@ export const SystemOwnerScreen: React.FC = () => {
     const matchesStatus = schoolStatusFilter === 'All' || getSchoolStatus(school) === schoolStatusFilter;
     return matchesQuery && matchesStatus;
   });
-  const toggleSchoolSuspension = (school: OwnerSchool) => {
+  const toggleSchoolSuspension = async (school: OwnerSchool) => {
     const nextStatus = school.status === 'Suspended' ? 'Active' : 'Suspended';
     setSchools(prev => prev.map(item => item.id === school.id ? { ...item, status: nextStatus } : item));
+    if (supabase) {
+      const { data: schoolRow } = await supabase
+        .from('schools')
+        .select('profile')
+        .eq('id', school.id)
+        .maybeSingle();
+      const profile = schoolRow?.profile && typeof schoolRow.profile === 'object'
+        ? schoolRow.profile as Record<string, unknown>
+        : {};
+      await supabase
+        .from('schools')
+        .update({
+          profile: { ...profile, status: nextStatus },
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', school.id);
+    }
     addAuditLog(nextStatus === 'Suspended' ? 'School suspended' : 'School restored', `${school.name} was ${nextStatus === 'Suspended' ? 'suspended' : 'restored'}.`);
     addNotification({ title: nextStatus === 'Suspended' ? 'School suspended' : 'School restored', message: `${school.name} access is now ${nextStatus === 'Suspended' ? 'paused' : 'active'}.`, type: nextStatus === 'Suspended' ? 'warning' : 'success' });
   };

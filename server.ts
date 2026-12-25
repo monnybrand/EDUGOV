@@ -411,6 +411,84 @@ app.get('/api/payments/overview', (_request: Request, response: Response) => {
       paidAmount: payments.filter(payment => payment.status === 'paid').reduce((sum, payment) => sum + payment.amount, 0)
     }
   });
+
+  app.get('/api/system-owner/schools', async (request: Request, response: Response) => {
+    const user = await authenticatedUser(request);
+    if (!user) {
+      response.status(401).json({ error: 'Sign in to view registered schools.' });
+      return;
+    }
+    if (user.user_metadata?.role !== 'system_owner') {
+      response.status(403).json({ error: 'System owner access required.' });
+      return;
+    }
+
+    const client = adminSupabaseClient();
+    if (!client) {
+      response.status(503).json({ error: 'Supabase is not configured.' });
+      return;
+    }
+
+    const { data: schoolRows, error: schoolError } = await client
+      .from('schools')
+      .select('id, profile, created_at, updated_at')
+      .order('created_at', { ascending: false });
+    if (schoolError) {
+      response.status(502).json({ error: 'Registered schools could not be loaded.' });
+      return;
+    }
+
+    const { data: memberRows } = await client
+      .from('school_members')
+      .select('school_id, auth_user_id, role');
+
+    const ownersBySchool = new Map<string, { authUserId: string; role: string }[]>();
+    for (const member of memberRows || []) {
+      const members = ownersBySchool.get(member.school_id) || [];
+      members.push({ authUserId: member.auth_user_id, role: member.role });
+      ownersBySchool.set(member.school_id, members);
+    }
+
+    const schools = (schoolRows || []).map(row => {
+      const profile = row.profile && typeof row.profile === 'object'
+        ? row.profile as Record<string, unknown>
+        : {};
+      const name = typeof profile.name === 'string' ? profile.name : row.id;
+      const region = typeof profile.region === 'string' ? profile.region : '';
+      const statusValue = typeof profile.status === 'string' ? profile.status : 'Pending Approval';
+      const packageName = ['Starter', 'Growth', 'Enterprise'].includes(String(profile.packageName))
+        ? String(profile.packageName) as 'Starter' | 'Growth' | 'Enterprise'
+        : 'Growth';
+      const billingCycle = profile.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+      const monthlyFee = Number(profile.monthlyFee) || ({ Starter: 50000, Growth: 95000, Enterprise: 180000 }[packageName]);
+      const billedAmount = billingCycle === 'yearly'
+        ? Math.round(monthlyFee * 12 * 0.9)
+        : monthlyFee;
+      const members = ownersBySchool.get(row.id) || [];
+
+      return {
+        id: row.id,
+        name,
+        region,
+        packageName,
+        monthlyFee,
+        billingCycle,
+        billedAmount,
+        status: ['Active', 'Pending Approval', 'Trial', 'Expired', 'Suspended'].includes(statusValue)
+          ? statusValue
+          : 'Pending Approval',
+        registeredOn: String(row.created_at).slice(0, 10),
+        contactName: typeof profile.headOfSchool === 'string' ? profile.headOfSchool : '',
+        contactEmail: typeof profile.headEmail === 'string' ? profile.headEmail : '',
+        assistantName: typeof profile.assistantName === 'string' ? profile.assistantName : '',
+        assistantEmail: typeof profile.assistantEmail === 'string' ? profile.assistantEmail : '',
+        memberCount: members.length,
+        administratorIds: members.filter(member => member.role === 'owner' || member.role === 'admin').map(member => member.authUserId)
+      };
+    });
+
+    response.json({ schools });
+  });
 });
 
 app.post('/api/payments/confirm', (request: Request, response: Response) => {
