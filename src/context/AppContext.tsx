@@ -24,6 +24,7 @@ import {
   INITIAL_NOTIFICATIONS 
 } from '../data/initialData';
 import { supabase } from '../lib/supabase';
+import { hasEntitlement, normalizePackageName } from '../lib/packages';
 
 const legacyDemoStorageKeys = [
   'sims-demo-school-v1',
@@ -380,7 +381,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (screen === 'login') return true;
     if (!role) return false;
     const allowed = ROLE_PERMISSIONS[role] || [];
-    return allowed.includes(screen);
+    if (!allowed.includes(screen)) return false;
+    if (role === 'system_owner') return true;
+
+    const packageName = normalizePackageName(school.packageName);
+    let entitlementRequired: Parameters<typeof hasEntitlement>[1] | null = null;
+    if (screen === 'attendance_tracking') entitlementRequired = 'attendance';
+    if (screen === 'exam_marks_entry') entitlementRequired = 'examMarks';
+    if (screen === 'ministry_reporting') entitlementRequired = 'advancedReporting';
+    if (screen === 'payment_settings') entitlementRequired = 'onlinePayments';
+    if (screen === 'invoicing_payments' || screen === 'invoicing') entitlementRequired = 'feeTracking';
+    if (screen === 'fee_structure' || screen === 'finance_overview') entitlementRequired = 'feeTracking';
+    if (screen === 'academic_performance') entitlementRequired = 'basicReporting';
+    if (screen === 'student_directory' || screen === 'student_profile' || screen === 'register_student') entitlementRequired = 'studentDirectory';
+    return entitlementRequired ? hasEntitlement(packageName, entitlementRequired) : true;
   };
 
   const getDefaultScreenForRole = (role?: UserRole): ScreenId => {
@@ -435,6 +449,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: data.user.id,
         name: data.user.user_metadata?.full_name || data.user.email?.split('@')[0] || 'System Owner',
         email: data.user.email || email.trim(),
+        packageName: 'Enterprise',
         role,
         roleTitle: 'System Owner',
         avatar: data.user.user_metadata?.avatar_url || ''
@@ -450,7 +465,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (pending.schoolId && pending.schoolName) {
           const { error: bootstrapError } = await supabase.rpc('bootstrap_school', {
             p_school_id: pending.schoolId,
-            p_profile: { name: pending.schoolName, status: 'Active' }
+            p_profile: { name: pending.schoolName, status: 'Active', packageName: 'Starter' }
           });
           if (!bootstrapError) window.localStorage.removeItem('sims-pending-school-bootstrap');
         }
@@ -492,6 +507,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSchool({
         ...INITIAL_SCHOOL,
         ...schoolProfile,
+        packageName: normalizePackageName(schoolProfile.packageName),
         id: membership.school_id
       });
     }
@@ -545,6 +561,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: data.user.id,
       name: data.user.user_metadata?.full_name || data.user.email?.split('@')[0] || 'School user',
       email: data.user.email || email.trim(),
+      packageName: normalizePackageName(schoolProfile?.packageName),
       role,
       roleTitle,
       avatar: data.user.user_metadata?.avatar_url || '',
@@ -603,7 +620,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       p_school_id: schoolId.trim(),
       p_profile: {
         name: schoolName.trim(),
-        status: 'Active'
+        status: 'Active',
+        packageName: 'Starter'
       }
     });
 
@@ -616,11 +634,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: data.session.user.id,
       name: fullName.trim(),
       email: email.trim(),
+      packageName: 'Starter',
       role: 'owner',
       roleTitle: 'School Administrator',
       avatar: '',
       schoolId: schoolId.trim(),
       schoolName: schoolName.trim()
+    });
+    setSchool({
+      ...INITIAL_SCHOOL,
+      id: schoolId.trim(),
+      name: schoolName.trim(),
+      packageName: 'Starter',
+      status: 'Active'
     });
     setActiveScreen('dashboard');
     return { success: true, needsEmailConfirmation: false };
@@ -631,6 +657,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: 'local-administrator',
       name: 'Local Administrator',
       email: 'local@localhost',
+      packageName: 'Starter',
       role: 'admin',
       roleTitle: 'Local Development Session',
       avatar: '',

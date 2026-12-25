@@ -17,6 +17,7 @@ import {
   SubscriptionPayment,
   updateSubscriptionPayment
 } from './database/database';
+import { getPackageEntitlements, normalizePackageName } from './src/lib/packages';
 
 const app = express();
 const port = Number(process.env.PORT || process.env.API_PORT || 8787);
@@ -30,6 +31,7 @@ const mesejiBaseUrl = 'https://meseji.co.tz/api/v1';
 const mesejiApiKey = process.env.MESEJI_API_KEY;
 const senderId = process.env.MESEJI_SENDER_ID || 'SCHOOL';
 const requestLog = new Map<string, number[]>();
+const smsUsageBySchoolAndMonth = new Map<string, number>();
 const encryptionKey = process.env.SIMS_ENCRYPTION_KEY || '';
 
 const encryptSecret = (value: string) => {
@@ -119,6 +121,16 @@ const loadSchoolPaymentConfig = async (client: SupabaseClient<any, any, any>, sc
   const local = getPaymentConfig(schoolId);
   if (!local) return null;
   return { ...local, provider: 'clickpesa' };
+};
+
+const loadSchoolPackageEntitlements = async (client: SupabaseClient<any, any, any>, schoolId: string) => {
+  const { data } = await client
+    .from('schools')
+    .select('profile')
+    .eq('id', schoolId)
+    .maybeSingle();
+  const packageName = normalizePackageName((data?.profile as { packageName?: unknown } | null)?.packageName);
+  return { packageName, entitlements: getPackageEntitlements(packageName) };
 };
 
 const isRateLimited = (ip: string) => {
@@ -214,6 +226,41 @@ app.post('/api/staff/accounts', async (request, response) => {
     return;
   }
 
+  const { data: school } = await adminClient
+    .from('schools')
+    .select('profile')
+    .eq('id', schoolId)
+    .maybeSingle();
+  const packageName = normalizePackageName((school?.profile as { packageName?: unknown } | null)?.packageName);
+  const packageEntitlements = getPackageEntitlements(packageName);
+
+  const { data: members, error: membersError } = await adminClient
+    .from('school_members')
+    .select('role')
+    .eq('school_id', schoolId);
+  if (membersError) {
+    response.status(503).json({ error: 'Could not verify the school seat limit.' });
+    return;
+  }
+
+  const adminRoles = new Set(['owner', 'admin']);
+  const staffRoles = new Set(['teacher', 'bursar', 'receptionist']);
+  const adminSeatCount = (members || []).filter(member => adminRoles.has(member.role)).length;
+  const staffSeatCount = (members || []).filter(member => staffRoles.has(member.role)).length;
+
+  if (role === 'admin' && packageEntitlements.adminSeats !== null && adminSeatCount >= packageEntitlements.adminSeats) {
+    response.status(403).json({
+      error: `${packageName} permits ${packageEntitlements.adminSeats} admin seat${packageEntitlements.adminSeats === 1 ? '' : 's'}; the seat limit is reached.`
+    });
+    return;
+  }
+  if (staffRoles.has(role) && packageEntitlements.staffSeats !== null && staffSeatCount >= packageEntitlements.staffSeats) {
+    response.status(403).json({
+      error: `${packageName} permits ${packageEntitlements.staffSeats} staff seats; the seat limit is reached.`
+    });
+    return;
+  }
+
   const { data: created, error: createError } = await adminClient.auth.admin.createUser({
     email,
     password,
@@ -264,6 +311,11 @@ app.post('/api/payments/configure', async (request: Request, response: Response)
   const membership = await authenticatedSchoolMembership(request);
   if (!membership) {
     response.status(403).json({ error: 'Only an owner, administrator, or bursar for this school can configure payments.' });
+    return;
+  }
+  const schoolPackage = await loadSchoolPackageEntitlements(membership.client, membership.schoolId);
+  if (typeof request.body?.provider === 'string' && request.body.provider !== 'manual' && !schoolPackage.entitlements.entitlements.includes('onlinePayments')) {
+    response.status(403).json({ error: `Online payments are not included in the ${schoolPackage.packageName} package.` });
     return;
   }
   const schoolId = membership.schoolId;
@@ -674,6 +726,11 @@ app.post('/api/payments/fee-checkout', async (request: Request, response: Respon
     response.status(403).json({ error: 'You do not belong to this school.' });
     return;
   }
+  const schoolPackage = await loadSchoolPackageEntitlements(membership.client, membership.schoolId);
+  if (!schoolPackage.entitlements.entitlements.includes('onlinePayments')) {
+    response.status(403).json({ error: `Online payments are not included in the ${schoolPackage.packageName} package.` });
+    return;
+  }
 
   const invoiceId = typeof request.body?.invoiceId === 'string' ? request.body.invoiceId.trim() : '';
   if (!invoiceId) {
@@ -941,6 +998,24 @@ app.post('/api/sms/send', async (request: Request, response: Response) => {
     return;
   }
 
+  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'teacher', 'bursar', 'receptionist']);
+  if (!membership) {
+    response.status(401).json({ error: 'Sign in to a school account before sending SMS.' });
+    return;
+  }
+
+  const { data: school } = await membership.client
+    .from('schools')
+    .select('profile')
+    .eq('id', membership.schoolId)
+    .maybeSingle();
+  const packageName = normalizePackageName((school?.profile as { packageName?: unknown } | null)?.packageName);
+  const packageEntitlements = getPackageEntitlements(packageName);
+  if (!packageEntitlements.entitlements.includes('sms')) {
+    response.status(403).json({ error: 'SMS is not included in the Starter package.' });
+    return;
+  }
+
   if (!mesejiApiKey) {
     response.status(503).json({ error: 'SMS provider is not configured on the server.' });
     return;
@@ -957,6 +1032,18 @@ app.post('/api/sms/send', async (request: Request, response: Response) => {
   if (contacts.length === 0 || contacts.length > 100) {
     response.status(400).json({ error: 'Provide between 1 and 100 valid Tanzania contacts.' });
     return;
+  }
+
+  if (packageEntitlements.smsQuota !== null) {
+    const month = new Date().toISOString().slice(0, 7);
+    const usageKey = `${membership.schoolId}:${month}`;
+    const used = smsUsageBySchoolAndMonth.get(usageKey) || 0;
+    if (used + contacts.length > packageEntitlements.smsQuota) {
+      response.status(403).json({
+        error: `Monthly SMS quota reached (${used}/${packageEntitlements.smsQuota}). Upgrade for more messages.`
+      });
+      return;
+    }
   }
 
   try {
@@ -980,6 +1067,12 @@ app.post('/api/sms/send', async (request: Request, response: Response) => {
         details: providerBody?.message || providerBody?.error || undefined
       });
       return;
+    }
+
+    if (packageEntitlements.smsQuota !== null) {
+      const month = new Date().toISOString().slice(0, 7);
+      const usageKey = `${membership.schoolId}:${month}`;
+      smsUsageBySchoolAndMonth.set(usageKey, (smsUsageBySchoolAndMonth.get(usageKey) || 0) + contacts.length);
     }
 
     response.status(202).json({

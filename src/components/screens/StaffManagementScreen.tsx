@@ -22,6 +22,7 @@ import { useApp } from '../../context/AppContext';
 import { TeacherStaff } from '../../types';
 import { StaffDetailModal } from '../modals/StaffDetailModal';
 import { AddStaffModal } from '../modals/AddStaffModal';
+import { getPackageEntitlements } from '../../lib/packages';
 
 export const StaffManagementScreen: React.FC = () => {
   const { staff, school, t, addNotification } = useApp();
@@ -31,6 +32,7 @@ export const StaffManagementScreen: React.FC = () => {
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [selectedStaffMember, setSelectedStaffMember] = useState<TeacherStaff | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const packageEntitlements = getPackageEntitlements(school.packageName);
 
   const filteredStaff = (staff || []).filter(member => {
     if (!member) return false;
@@ -73,6 +75,7 @@ export const StaffManagementScreen: React.FC = () => {
           <button
             id="btn-add-faculty-member"
             onClick={() => setShowAddModal(true)}
+            disabled={packageEntitlements.staffSeats !== null && staff.length >= packageEntitlements.staffSeats}
             className="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-sm transition-all flex items-center space-x-1.5 cursor-pointer"
           >
             <UserPlus className="w-4 h-4" />

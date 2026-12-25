@@ -16,6 +16,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { Student } from '../../types';
 import { SendSmsModal } from '../modals/SendSmsModal';
+import { hasEntitlement } from '../../lib/packages';
 
 export const StudentDirectoryScreen: React.FC = () => {
   const { 
@@ -26,6 +27,7 @@ export const StudentDirectoryScreen: React.FC = () => {
     setActiveReportCardStudent, 
     t 
   } = useApp();
+  const smsEnabled = hasEntitlement(school.packageName, 'sms');
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedForm, setSelectedForm] = useState<string>('All');
@@ -282,13 +284,13 @@ export const StudentDirectoryScreen: React.FC = () => {
                         >
                           <Eye className="w-4 h-4" />
                         </button>
-                        <button
+                        {smsEnabled && <button
                           onClick={() => setSmsStudent(student)}
                           className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
                           title="Send Parent SMS"
                         >
                           <MessageSquare className="w-4 h-4" />
-                        </button>
+                        </button>}
                         <button
                           onClick={() => setActiveReportCardStudent(student)}
                           className="p-1.5 text-slate-500 hover:text-purple-600 hover:bg-purple-50 rounded-lg transition-colors"

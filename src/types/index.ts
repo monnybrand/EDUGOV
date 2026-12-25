@@ -32,6 +32,8 @@ export type UserRole =
 
 export type Language = 'en' | 'sw';
 
+export type PackageName = 'Starter' | 'Growth' | 'Enterprise';
+
 export interface AuditLogEntry {
   id: string;
   action: string;
@@ -44,6 +46,7 @@ export interface User {
   id: string;
   name: string;
   email: string;
+  packageName?: PackageName;
   role: UserRole;
   roleTitle: string;
   avatar: string;
@@ -57,6 +60,7 @@ export interface User {
 export interface SchoolInfo {
   id: string;
   name: string;
+  packageName?: PackageName;
   registrationNumber?: string;
   regNumber?: string;
   examinationCentreNo: string;

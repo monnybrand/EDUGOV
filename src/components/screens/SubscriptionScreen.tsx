@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Clock3, CreditCard, Landmark, MessageSquare, Smartphone, ArrowRight, Download } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
+import { normalizePackageName } from '../../lib/packages';
 
 const packagePrices = {
   Starter: 50000,
@@ -10,9 +11,9 @@ const packagePrices = {
 };
 
 const packageFeatures = {
-  Starter: ['Student directory', 'Fee tracking', 'Basic reporting', '1 admin account', 'Manual payment recording'],
-  Growth: ['Everything in Starter', 'Attendance + marks', 'SMS alerts', '3 admin seats', 'Online payments'],
-  Enterprise: ['Everything in Growth', 'Custom onboarding', 'Dedicated support', 'Unlimited modules', 'Online payments']
+  Starter: ['Student directory', 'Fee tracking', 'Manual payments', 'Basic reporting', '1 admin seat', '50 staff seats'],
+  Growth: ['Everything in Starter', 'Attendance + exam marks', 'SMS (500/month)', '3 admin seats', '200 staff seats', 'Online payments', 'Advanced reporting'],
+  Enterprise: ['Everything in Growth', 'Unlimited SMS', 'Unlimited admin seats', 'Unlimited staff seats']
 };
 
 type PaymentRecord = {
@@ -25,8 +26,8 @@ type PaymentRecord = {
 };
 
 export const SubscriptionScreen: React.FC = () => {
-  const { currentUser, addNotification, addAuditLog } = useApp();
-  const [selectedPackage, setSelectedPackage] = useState<keyof typeof packagePrices>('Growth');
+  const { currentUser, school, addNotification, addAuditLog } = useApp();
+  const [selectedPackage, setSelectedPackage] = useState<keyof typeof packagePrices>(normalizePackageName(school.packageName));
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [isStartingPayment, setIsStartingPayment] = useState(false);
@@ -50,7 +51,8 @@ export const SubscriptionScreen: React.FC = () => {
       .catch(() => undefined);
   }, [addNotification]);
 
-  const packageName = selectedPackage;
+  const packageName = normalizePackageName(school.packageName);
+  const currentMonthlyPrice = packagePrices[packageName];
   const monthlyPrice = packagePrices[selectedPackage];
   const amountDue = billingCycle === 'yearly'
     ? Math.round(monthlyPrice * 12 * 0.9)
@@ -161,7 +163,7 @@ export const SubscriptionScreen: React.FC = () => {
           <CheckCircle2 className="w-5 h-5 text-emerald-600" />
           <p className="mt-4 text-xs font-semibold text-slate-600">Current package</p>
           <p className="mt-1 text-xl font-black text-slate-900">{packageName}</p>
-          <p className="mt-1 text-[11px] text-slate-500">TZS {monthlyPrice.toLocaleString()} per month</p>
+          <p className="mt-1 text-[11px] text-slate-500">TZS {currentMonthlyPrice.toLocaleString()} per month</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-5">
           <CreditCard className="w-5 h-5 text-amber-600" />

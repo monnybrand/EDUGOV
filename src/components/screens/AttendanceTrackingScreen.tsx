@@ -13,6 +13,7 @@ import {
   HeartPulse
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { apiFetch } from '../../lib/api';
 
 export const AttendanceTrackingScreen: React.FC = () => {
   const { students, school, currentUser, attendanceRecords, t, addNotification, markAttendance } = useApp();
@@ -99,10 +100,11 @@ export const AttendanceTrackingScreen: React.FC = () => {
     if (absentStudents.length === 0) return;
 
     try {
-      const response = await fetch('/api/sms/send', {
+      const response = await apiFetch('/api/sms/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          schoolId: currentUser?.schoolId,
           contacts: absentStudents.map(student => student.guardianPhone).join(','),
           message: `${school.name}: Your child was marked absent on ${selectedDate} (${selectedClass}, ${selectedSession}). Please contact the school if this is incorrect.`
         })

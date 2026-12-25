@@ -200,10 +200,11 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
     });
 
     if (formData.sendWelcomeSms && formData.phone) {
-      fetch('/api/sms/send', {
+      apiFetch('/api/sms/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          schoolId: currentUser?.schoolId,
           contacts: formData.phone,
           message: `${school.name}: Your staff profile was created. Contact your school administrator to arrange secure portal access.`
         })

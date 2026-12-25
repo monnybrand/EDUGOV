@@ -36,6 +36,7 @@ import {
 } from 'recharts';
 import { useApp } from '../../context/AppContext';
 import { SendSmsModal } from '../modals/SendSmsModal';
+import { hasEntitlement } from '../../lib/packages';
 
 export const StudentProfileScreen: React.FC = () => {
   const { 
@@ -177,13 +178,13 @@ export const StudentProfileScreen: React.FC = () => {
             {isEditing ? <Save className="w-4 h-4" /> : <Pencil className="w-4 h-4" />}
             <span>{isEditing ? t('Cancel Editing', 'Ghairi Uhariri') : t('Edit Student', 'Hariri Mwanafunzi')}</span>
           </button>
-          <button
+          {hasEntitlement(school.packageName, 'sms') && <button
             onClick={() => setShowSmsModal(true)}
             className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold shadow-xs flex items-center space-x-1.5 transition-colors"
           >
             <MessageSquare className="w-4 h-4 text-blue-600" />
             <span>{t("SMS Parent", "Tuma SMS")}</span>
-          </button>
+          </button>}
           <button
             id="btn-print-report-card"
             onClick={() => setActiveReportCardStudent(student)}

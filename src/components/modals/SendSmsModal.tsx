@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Send, PhoneCall, CheckCircle2, MessageSquare } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Student } from '../../types';
+import { apiFetch } from '../../lib/api';
 
 interface SendSmsModalProps {
   student: Student | null;
@@ -10,7 +11,7 @@ interface SendSmsModalProps {
 }
 
 export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onClose }) => {
-  const { t, school, addNotification } = useApp();
+  const { t, school, currentUser, addNotification } = useApp();
   const [template, setTemplate] = useState<'attendance' | 'fees' | 'academic' | 'custom'>('attendance');
   const [customText, setCustomText] = useState('');
   const [sending, setSending] = useState(false);
@@ -31,10 +32,11 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
 
     setSending(true);
     try {
-      const response = await fetch('/api/sms/send', {
+      const response = await apiFetch('/api/sms/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          schoolId: currentUser?.schoolId,
           message,
           contacts: student.guardianPhone
         })

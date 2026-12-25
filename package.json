@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:storage": "tsx --test tests/database.test.ts"
+    "test:storage": "tsx --test tests/database.test.ts",
+    "test:packages": "tsx --test tests/packages.test.ts",
+    "test": "npm run test:storage && npm run test:packages"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

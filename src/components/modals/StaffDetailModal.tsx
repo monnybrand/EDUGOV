@@ -33,6 +33,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { TeacherStaff, StaffMember } from '../../types';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
+import { apiFetch } from '../../lib/api';
 
 interface StaffDetailModalProps {
   staffMember: TeacherStaff | StaffMember | null;
@@ -52,7 +53,7 @@ const AVATAR_PRESETS = [
 ];
 
 export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember, isOpen, onClose }) => {
-  const { t, school, updateStaff, deleteStaff, navigateTo, addNotification, loginWithEmail } = useApp();
+  const { t, school, currentUser, updateStaff, deleteStaff, navigateTo, addNotification, loginWithEmail } = useApp();
   const [activeTab, setActiveTab] = useState<'profile' | 'teaching' | 'schedule' | 'account' | 'message'>('profile');
   const [isEditing, setIsEditing] = useState(false);
   const [showPhotoPicker, setShowPhotoPicker] = useState(false);
@@ -192,10 +193,10 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
     if (!formData.phone || !smsText.trim()) return;
     setSmsSending(true);
     try {
-      const response = await fetch('/api/sms/send', {
+      const response = await apiFetch('/api/sms/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contacts: formData.phone, message: smsText.trim() })
+        body: JSON.stringify({ schoolId: currentUser?.schoolId, contacts: formData.phone, message: smsText.trim() })
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'SMS could not be sent.');

@@ -3,6 +3,7 @@ import { Building2, DollarSign, Users, ShieldCheck, Plus, CheckCircle2, Trending
 import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
+import { PACKAGE_ENTITLEMENTS } from '../../lib/packages';
 
 type OwnerSchool = {
   id: string;
@@ -37,19 +38,43 @@ const defaultPackagePlans = [
     name: 'Starter',
     monthlyFee: 50000,
     description: 'For small schools starting digital management',
-    features: ['Student directory', 'Fee tracking', 'Basic reporting', '1 admin account']
+    features: [
+      'Student directory',
+      'Fee tracking + manual payments',
+      'Basic reporting',
+      '1 admin seat',
+      '50 staff seats',
+      'No attendance or exam marks',
+      'No SMS or online payments',
+      'No advanced reporting'
+    ]
   },
   {
     name: 'Growth',
     monthlyFee: 95000,
     description: 'For growing schools with multiple departments',
-    features: ['Everything in Starter', 'Attendance + marks', 'SMS alerts', '3 admin seats', 'Online payments']
+    features: [
+      'Everything in Starter',
+      'Attendance + exam marks',
+      'SMS alerts (500/month)',
+      '3 admin seats',
+      '200 staff seats',
+      'Online payments',
+      'Advanced reporting'
+    ]
   },
   {
     name: 'Enterprise',
     monthlyFee: 180000,
     description: 'Full school operations and governance suite',
-    features: ['Everything in Growth', 'Custom onboarding', 'Dedicated support', 'Unlimited modules', 'Online payments']
+    features: [
+      'Everything in Growth',
+      'Unlimited SMS',
+      'Unlimited admin seats',
+      'Unlimited staff seats',
+      'Custom onboarding',
+      'Dedicated support'
+    ]
   }
 ];
 
@@ -387,6 +412,22 @@ export const SystemOwnerScreen: React.FC = () => {
       contactEmail: form.contactEmail.trim()
     };
 
+    if (supabase) {
+      void supabase.from('schools').upsert({
+        id: newSchool.id,
+        profile: {
+          name: newSchool.name,
+          region: newSchool.region,
+          packageName: newSchool.packageName,
+          monthlyFee: newSchool.monthlyFee,
+          billingCycle: newSchool.billingCycle,
+          status: newSchool.status,
+          headOfSchool: newSchool.contactName,
+          headEmail: newSchool.contactEmail
+        },
+        updated_at: new Date().toISOString()
+      });
+    }
     setSchools(prev => [newSchool, ...prev]);
     setShowForm(false);
     setForm({

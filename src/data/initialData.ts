@@ -10,6 +10,7 @@ export const INITIAL_NOTIFICATIONS: NotificationItem[] = [];
 export const INITIAL_SCHOOL: SchoolInfo = {
   id: 'school-unconfigured',
   name: '',
+  packageName: 'Starter',
   regNumber: '',
   examinationCentreNo: '',
   region: '',
