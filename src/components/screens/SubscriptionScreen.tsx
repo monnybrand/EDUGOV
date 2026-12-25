@@ -35,6 +35,8 @@ export const SubscriptionScreen: React.FC = () => {
   const [isConfigured, setIsConfigured] = useState(false);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [isStartingPayment, setIsStartingPayment] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<'unverified' | 'testing' | 'verified' | 'failed'>('unverified');
+  const [connectionMessage, setConnectionMessage] = useState('');
 
   useEffect(() => {
     const schoolId = currentUser?.schoolId;
@@ -182,6 +184,8 @@ export const SubscriptionScreen: React.FC = () => {
       if (!response.ok) throw new Error('Configuration failed');
       setApiKey('');
       setIsConfigured(true);
+      setConnectionStatus('unverified');
+      setConnectionMessage('Saved. Test the connection to verify live API authentication.');
       addNotification({
         title: 'ClickPesa configured',
         message: 'Online fee payments are ready for this school.',
@@ -195,6 +199,36 @@ export const SubscriptionScreen: React.FC = () => {
       });
     } finally {
       setIsSavingConfig(false);
+    }
+  };
+
+  const testPaymentConnection = async () => {
+    if (!currentUser?.schoolId) return;
+    setConnectionStatus('testing');
+    setConnectionMessage('Testing payment provider credentials...');
+    try {
+      const response = await apiFetch('/api/payments/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ schoolId: currentUser.schoolId })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (data.verified) {
+        setConnectionStatus('verified');
+        setConnectionMessage(data.message || 'Payment gateway connection verified.');
+        addNotification({ title: 'Connection verified', message: data.message || 'The gateway accepted the saved credentials.', type: 'success' });
+      } else if (response.status === 202) {
+        setConnectionStatus('unverified');
+        setConnectionMessage(data.message || 'Credentials saved, but live verification is unavailable.');
+        addNotification({ title: 'Saved but not live-tested', message: data.message || 'Live verification endpoint is not configured.', type: 'warning' });
+      } else {
+        setConnectionStatus('failed');
+        setConnectionMessage(data.message || 'Payment gateway credentials could not be verified.');
+        addNotification({ title: 'Connection failed', message: data.message || 'The gateway rejected the credentials.', type: 'error' });
+      }
+    } catch (error) {
+      setConnectionStatus('failed');
+      setConnectionMessage(error instanceof Error ? error.message : 'The payment gateway could not be reached.');
     }
   };
 
@@ -331,6 +365,28 @@ export const SubscriptionScreen: React.FC = () => {
                 <button type="button" onClick={saveClickPesaConfig} disabled={isSavingConfig} className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-600 text-emerald-700 text-xs font-bold hover:bg-emerald-50 disabled:opacity-60">
                   <CheckCircle2 className="w-4 h-4" /> {isSavingConfig ? 'Saving securely...' : isConfigured ? 'ClickPesa configured' : 'Save ClickPesa setup'}
                 </button>
+                {isConfigured && (
+                  <button
+                    type="button"
+                    onClick={testPaymentConnection}
+                    disabled={connectionStatus === 'testing'}
+                    className="mt-2 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    {connectionStatus === 'testing' ? 'Testing connection...' : 'Test Payment Connection'}
+                  </button>
+                )}
+                {connectionMessage && (
+                  <div className={`mt-2 p-2.5 rounded-xl border text-[11px] ${
+                    connectionStatus === 'verified'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : connectionStatus === 'failed'
+                        ? 'bg-red-50 border-red-200 text-red-800'
+                        : 'bg-amber-50 border-amber-200 text-amber-800'
+                  }`}>
+                    <strong>{connectionStatus === 'verified' ? 'Verified:' : connectionStatus === 'failed' ? 'Failed:' : 'Status:'}</strong>{' '}
+                    {connectionMessage}
+                  </div>
+                )}
               </>
             ) : (
               <p className="mt-1 text-[11px] text-amber-700">Online payments are not included in Starter. Choose Growth or Enterprise to enable ClickPesa fee collection.</p>

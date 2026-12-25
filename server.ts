@@ -322,6 +322,78 @@ app.get('/api/payments/configured/:schoolId', async (request: Request, response:
   response.json({ configured: Boolean(paymentConfig?.active || getPaymentConfig(schoolId)) });
 });
 
+app.post('/api/payments/test', async (request: Request, response: Response) => {
+  const membership = await authenticatedSchoolMembership(request);
+  if (!membership) {
+    response.status(403).json({ error: 'Only an authorized administrator or bursar can test payment configuration.' });
+    return;
+  }
+
+  const configured = await loadSchoolPaymentConfig(membership.client, membership.schoolId);
+  if (!configured) {
+    response.status(409).json({ error: 'Payment provider is not configured for this school.' });
+    return;
+  }
+
+  const encryptedSecret = configured.apiKey;
+  const decryptedSecret = decryptSecret(encryptedSecret);
+  const separatorIndex = decryptedSecret.indexOf(':');
+  const provider = separatorIndex >= 0 ? decryptedSecret.slice(0, separatorIndex) : configured.provider;
+  const apiKey = separatorIndex >= 0 ? decryptedSecret.slice(separatorIndex + 1) : decryptedSecret;
+
+  if (!configured.merchantId || !apiKey) {
+    response.status(400).json({ error: 'Payment merchant ID or API key is incomplete.' });
+    return;
+  }
+
+  const testUrl = process.env.CLICKPESA_TEST_URL;
+  if (provider !== 'clickpesa' || !testUrl) {
+    response.status(202).json({
+      verified: false,
+      provider,
+      status: 'saved',
+      message: provider === 'clickpesa'
+        ? 'Credentials are saved. Set CLICKPESA_TEST_URL to verify live API authentication.'
+        : 'Credentials are saved. Live verification is not implemented for this provider.'
+    });
+    return;
+  }
+
+  try {
+    const testResponse = await fetch(testUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+        'X-Client-Id': process.env.CLICKPESA_CLIENT_ID || ''
+      },
+      body: JSON.stringify({ merchant_id: configured.merchantId })
+    });
+    if (!testResponse.ok) {
+      response.status(502).json({
+        verified: false,
+        provider,
+        status: 'failed',
+        message: 'The payment gateway rejected the saved credentials.'
+      });
+      return;
+    }
+    response.json({
+      verified: true,
+      provider,
+      status: 'verified',
+      message: 'Payment gateway connection verified.'
+    });
+  } catch {
+    response.status(502).json({
+      verified: false,
+      provider,
+      status: 'failed',
+      message: 'The payment gateway could not be reached.'
+    });
+  }
+});
+
 app.get('/api/payments/history/:schoolId', (request: Request, response: Response) => {
   const schoolId = request.params.schoolId.trim();
   const history = listSubscriptionPayments(schoolId);
