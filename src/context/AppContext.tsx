@@ -223,6 +223,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     if (!databaseLoaded) return;
+    if (supabase && currentUser?.schoolId) return;
     fetch('/api/data', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -245,7 +246,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setDatabaseStatus('connected');
       })
       .catch(() => setDatabaseStatus('unavailable'));
-  }, [databaseLoaded, school, students, staff, feeStructure, invoices, transactions, attendanceRecords, examRecords, notifications, auditLogs]);
+  }, [databaseLoaded, currentUser?.schoolId, school, students, staff, feeStructure, invoices, transactions, attendanceRecords, examRecords, notifications, auditLogs]);
 
   const selectedStudent = students.find(s => s.id === selectedStudentId) || students[0];
 

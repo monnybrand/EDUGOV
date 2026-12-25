@@ -351,7 +351,32 @@ app.get('/api/data', async (request: Request, response: Response) => {
     response.status(401).json({ error: 'Sign in to access school data.' });
     return;
   }
-  response.json({ snapshot: loadDataSnapshot() });
+  const schoolId = typeof request.query.schoolId === 'string' ? request.query.schoolId.trim() : '';
+  if (!schoolId) {
+    response.status(400).json({ error: 'schoolId is required.' });
+    return;
+  }
+  const client = adminSupabaseClient();
+  if (!client) {
+    response.status(503).json({ error: 'Supabase is not configured.' });
+    return;
+  }
+  const { data: membership, error } = await client
+    .from('school_members')
+    .select('role')
+    .eq('auth_user_id', user.id)
+    .eq('school_id', schoolId)
+    .maybeSingle();
+  if (error || !membership) {
+    response.status(403).json({ error: 'You do not belong to this school.' });
+    return;
+  }
+  const snapshot = loadDataSnapshot();
+  if (!snapshot || snapshot.school.id !== schoolId) {
+    response.status(404).json({ error: 'No school data is available for this account.' });
+    return;
+  }
+  response.json({ snapshot });
 });
 
 app.put('/api/data', async (request: Request, response: Response) => {
@@ -695,11 +720,26 @@ app.get('/api/subscriptions/reminders', async (request, response) => {
   response.json({ reminders: listSubscriptionPayments().filter(payment => payment.status === 'pending').map(payment => ({ ...payment, reminder: 'Payment is pending confirmation.' })) });
 });
 
-app.get('/api/payments/receipt/:paymentId', (request: Request, response: Response) => {
+app.get('/api/payments/receipt/:paymentId', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to view a payment receipt.' });
+    return;
+  }
   const payment = getSubscriptionPayment(request.params.paymentId);
   if (!payment || payment.status !== 'paid') {
     response.status(404).json({ error: 'A paid payment receipt was not found.' });
     return;
+  }
+  if (user.user_metadata?.role !== 'system_owner') {
+    const membership = await authenticatedSchoolMembership({
+      ...request,
+      body: { schoolId: payment.schoolId }
+    } as Request, ['owner', 'admin', 'bursar']);
+    if (!membership) {
+      response.status(403).json({ error: 'You do not belong to this payment school.' });
+      return;
+    }
   }
   response.json({ receipt: { receiptNumber: `SIMS-${payment.id.slice(-8).toUpperCase()}`, ...payment } });
 });
@@ -1115,6 +1155,10 @@ app.post('/api/sms/send', async (request: Request, response: Response) => {
     response.status(401).json({ error: 'Sign in to a school account before sending SMS.' });
     return;
   }
+  if (!['owner', 'admin', 'bursar', 'receptionist'].includes(membership.role)) {
+    response.status(403).json({ error: 'Teachers cannot send school SMS messages.' });
+    return;
+  }
 
   const { data: school } = await membership.client
     .from('schools')
@@ -1198,6 +1242,19 @@ app.post('/api/sms/send', async (request: Request, response: Response) => {
 });
 
 app.get('/api/sms/stats/:batchId', async (request: Request, response: Response) => {
+  const schoolId = typeof request.query.schoolId === 'string' ? request.query.schoolId.trim() : '';
+  if (!schoolId) {
+    response.status(400).json({ error: 'schoolId is required.' });
+    return;
+  }
+  const membership = await authenticatedSchoolMembership({
+    ...request,
+    body: { schoolId }
+  } as Request, ['owner', 'admin', 'bursar', 'receptionist']);
+  if (!membership) {
+    response.status(403).json({ error: 'You are not authorized to view SMS statistics.' });
+    return;
+  }
   if (!mesejiApiKey) {
     response.status(503).json({ error: 'SMS provider is not configured on the server.' });
     return;
