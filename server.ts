@@ -549,9 +549,28 @@ app.get('/api/payments/receipt/:paymentId', (request: Request, response: Respons
   response.json({ receipt: { receiptNumber: `SIMS-${payment.id.slice(-8).toUpperCase()}`, ...payment } });
 });
 
-app.get('/api/owner/backup', (_request, response) => {
-  response.setHeader('Content-Disposition', `attachment; filename=sims-backup-${new Date().toISOString().slice(0, 10)}.json`);
-  response.json(createDatabaseBackup());
+app.get('/api/owner/backup', async (request, response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to download a backup.' });
+    return;
+  }
+  if (user.user_metadata?.role !== 'system_owner') {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
+
+  const backup = createDatabaseBackup();
+  const filename = `sims-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  response.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  response.setHeader('Content-Type', 'application/json');
+  response.json({
+    formatVersion: backup.formatVersion,
+    createdAt: backup.createdAt,
+    generatedBy: 'system-owner',
+    snapshots: backup.snapshots,
+    subscriptionPayments: backup.subscriptionPayments
+  });
 });
 
 app.post('/api/owner/restore', (request, response) => {

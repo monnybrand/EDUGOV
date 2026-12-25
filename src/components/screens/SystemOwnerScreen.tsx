@@ -260,12 +260,34 @@ export const SystemOwnerScreen: React.FC = () => {
     addAuditLog(nextStatus === 'Suspended' ? 'School suspended' : 'School restored', `${school.name} was ${nextStatus === 'Suspended' ? 'suspended' : 'restored'}.`);
     addNotification({ title: nextStatus === 'Suspended' ? 'School suspended' : 'School restored', message: `${school.name} access is now ${nextStatus === 'Suspended' ? 'paused' : 'active'}.`, type: nextStatus === 'Suspended' ? 'warning' : 'success' });
   };
-  const downloadBackup = () => {
-    const link = document.createElement('a');
-    link.href = '/api/owner/backup';
-    link.download = `sims-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    addAuditLog('Platform backup exported', 'Owner downloaded a platform backup.');
+  const downloadBackup = async () => {
+    try {
+      const response = await apiFetch('/api/owner/backup');
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || 'Backup could not be downloaded.');
+      }
+      const backup = await response.json();
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const disposition = response.headers.get('content-disposition') || '';
+      const filenameMatch = disposition.match(/filename="?([^";]+)"?/i);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filenameMatch?.[1] || `sims-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      addNotification({ title: 'Backup downloaded', message: 'The platform backup was downloaded successfully.', type: 'success' });
+      addAuditLog('Platform backup exported', 'Owner downloaded a platform backup.');
+    } catch (error) {
+      addNotification({
+        title: 'Backup failed',
+        message: error instanceof Error ? error.message : 'The backup could not be downloaded.',
+        type: 'error'
+      });
+    }
   };
   const annualPrice = (monthlyFee: number) => Math.round(monthlyFee * 12 * 0.9);
 
