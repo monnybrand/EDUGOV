@@ -56,6 +56,8 @@ const defaultPackagePlans = [
 export const SystemOwnerScreen: React.FC = () => {
   const { addNotification, auditLogs, addAuditLog, logout } = useApp();
   const [schools, setSchools] = useState<OwnerSchool[]>([]);
+  const [schoolsLoading, setSchoolsLoading] = useState(true);
+  const [schoolsError, setSchoolsError] = useState('');
   const [packagePlans, setPackagePlans] = useState(defaultPackagePlans);
   const [editingPlan, setEditingPlan] = useState<string | null>(null);
   const [editingFee, setEditingFee] = useState('');
@@ -100,10 +102,20 @@ export const SystemOwnerScreen: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    setSchoolsLoading(true);
+    setSchoolsError('');
     apiFetch('/api/system-owner/schools')
-      .then(response => response.ok ? response.json() : Promise.reject(new Error('Registered schools unavailable')))
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Registered schools unavailable');
+        return data;
+      })
       .then(data => setSchools(Array.isArray(data.schools) ? data.schools : []))
-      .catch(() => setSchools([]));
+      .catch(error => {
+        setSchools([]);
+        setSchoolsError(error instanceof Error ? error.message : 'Registered schools unavailable');
+      })
+      .finally(() => setSchoolsLoading(false));
   }, []);
 
   const paymentTotals = useMemo(() => ({
@@ -636,6 +648,15 @@ export const SystemOwnerScreen: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
+                {schoolsLoading && (
+                  <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">Loading registered schools...</td></tr>
+                )}
+                {!schoolsLoading && schoolsError && (
+                  <tr><td colSpan={6} className="px-4 py-8 text-center text-red-700">{schoolsError}</td></tr>
+                )}
+                {!schoolsLoading && !schoolsError && visibleSchools.length === 0 && (
+                  <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">No schools have been registered yet.</td></tr>
+                )}
                 {visibleSchools.map((school) => (
                   <tr key={school.id} className="border-t border-slate-200 hover:bg-slate-50/80">
                     <td className="px-4 py-3">
