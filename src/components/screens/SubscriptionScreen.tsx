@@ -28,15 +28,8 @@ export const SubscriptionScreen: React.FC = () => {
   const { currentUser, addNotification, addAuditLog } = useApp();
   const [selectedPackage, setSelectedPackage] = useState<keyof typeof packagePrices>('Growth');
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
-  const [merchantId, setMerchantId] = useState('');
-  const [apiKey, setApiKey] = useState('');
-  const [provider, setProvider] = useState<'clickpesa' | 'azampay' | 'selcom' | 'manual'>('clickpesa');
-  const [isSavingConfig, setIsSavingConfig] = useState(false);
-  const [isConfigured, setIsConfigured] = useState(false);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [isStartingPayment, setIsStartingPayment] = useState(false);
-  const [connectionStatus, setConnectionStatus] = useState<'unverified' | 'testing' | 'verified' | 'failed'>('unverified');
-  const [connectionMessage, setConnectionMessage] = useState('');
 
   useEffect(() => {
     const schoolId = currentUser?.schoolId;
@@ -47,14 +40,6 @@ export const SubscriptionScreen: React.FC = () => {
       .catch(() => setPayments([]));
   }, [currentUser?.schoolId]);
 
-  useEffect(() => {
-    const schoolId = currentUser?.schoolId;
-    if (!schoolId) return;
-    apiFetch(`/api/payments/configured/${encodeURIComponent(schoolId)}`)
-      .then(response => response.ok ? response.json() : Promise.reject(new Error('Configuration unavailable')))
-      .then(data => setIsConfigured(Boolean(data.configured)))
-      .catch(() => setIsConfigured(false));
-  }, [currentUser?.schoolId]);
 
   useEffect(() => {
     fetch('/api/subscriptions/reminders')
@@ -109,14 +94,6 @@ export const SubscriptionScreen: React.FC = () => {
       return;
     }
 
-    if (!isConfigured) {
-      addNotification({
-        title: 'Configure ClickPesa first',
-        message: 'Add the school merchant ID and API key before starting online payments.',
-        type: 'warning'
-      });
-      return;
-    }
 
     setIsStartingPayment(true);
     try {
@@ -147,88 +124,6 @@ export const SubscriptionScreen: React.FC = () => {
       });
     } finally {
       setIsStartingPayment(false);
-    }
-  };
-
-  const saveClickPesaConfig = async () => {
-    if (!onlinePaymentsIncluded) {
-      addNotification({
-        title: 'Package upgrade required',
-        message: 'ClickPesa online payments are included with Growth and Enterprise.',
-        type: 'warning'
-      });
-      return;
-    }
-
-    if (!merchantId.trim() || !apiKey.trim()) {
-      addNotification({
-        title: 'Incomplete ClickPesa setup',
-        message: 'Enter both the school merchant ID and API key.',
-        type: 'warning'
-      });
-      return;
-    }
-
-    setIsSavingConfig(true);
-    try {
-      const response = await apiFetch('/api/payments/configure', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          schoolId: currentUser?.schoolId,
-          merchantId: merchantId.trim(),
-          apiKey: apiKey.trim(),
-          provider
-        })
-      });
-      if (!response.ok) throw new Error('Configuration failed');
-      setApiKey('');
-      setIsConfigured(true);
-      setConnectionStatus('unverified');
-      setConnectionMessage('Saved. Test the connection to verify live API authentication.');
-      addNotification({
-        title: 'ClickPesa configured',
-        message: 'Online fee payments are ready for this school.',
-        type: 'success'
-      });
-    } catch {
-      addNotification({
-        title: 'ClickPesa setup unavailable',
-        message: 'Start the SIMS backend server and try again.',
-        type: 'warning'
-      });
-    } finally {
-      setIsSavingConfig(false);
-    }
-  };
-
-  const testPaymentConnection = async () => {
-    if (!currentUser?.schoolId) return;
-    setConnectionStatus('testing');
-    setConnectionMessage('Testing payment provider credentials...');
-    try {
-      const response = await apiFetch('/api/payments/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ schoolId: currentUser.schoolId })
-      });
-      const data = await response.json().catch(() => ({}));
-      if (data.verified) {
-        setConnectionStatus('verified');
-        setConnectionMessage(data.message || 'Payment gateway connection verified.');
-        addNotification({ title: 'Connection verified', message: data.message || 'The gateway accepted the saved credentials.', type: 'success' });
-      } else if (response.status === 202) {
-        setConnectionStatus('unverified');
-        setConnectionMessage(data.message || 'Credentials saved, but live verification is unavailable.');
-        addNotification({ title: 'Saved but not live-tested', message: data.message || 'Live verification endpoint is not configured.', type: 'warning' });
-      } else {
-        setConnectionStatus('failed');
-        setConnectionMessage(data.message || 'Payment gateway credentials could not be verified.');
-        addNotification({ title: 'Connection failed', message: data.message || 'The gateway rejected the credentials.', type: 'error' });
-      }
-    } catch (error) {
-      setConnectionStatus('failed');
-      setConnectionMessage(error instanceof Error ? error.message : 'The payment gateway could not be reached.');
     }
   };
 
@@ -328,70 +223,9 @@ export const SubscriptionScreen: React.FC = () => {
             <MessageSquare className="w-4 h-4" /> Request payment instructions
           </button>
           <button type="button" onClick={payWithClickPesa} disabled={isStartingPayment} className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-60">
-            <CreditCard className="w-4 h-4" /> Pay Now
+            <CreditCard className="w-4 h-4" /> Pay System Subscription
             <ArrowRight className="w-4 h-4" />
           </button>
-          <div className="mt-5 pt-5 border-t border-slate-200">
-            <h3 className="text-sm font-bold text-slate-900">Online fee payments</h3>
-            {onlinePaymentsIncluded ? (
-              <>
-                <p className="mt-1 text-[11px] text-slate-500">Add the payment provider credentials for this school only.</p>
-                <label className="block mt-3 text-[11px] font-semibold text-slate-700">Payment provider</label>
-                <select
-                  value={provider}
-                  onChange={(event) => setProvider(event.target.value as typeof provider)}
-                  className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 text-xs focus:border-emerald-500 focus:outline-none"
-                >
-                  <option value="clickpesa">ClickPesa</option>
-                  <option value="azampay">AzamPay</option>
-                  <option value="selcom">Selcom</option>
-                  <option value="manual">Manual / Offline</option>
-                </select>
-                <label className="block mt-3 text-[11px] font-semibold text-slate-700">Merchant ID</label>
-                <input
-                  value={merchantId}
-                  onChange={(e) => setMerchantId(e.target.value)}
-                  placeholder="ClickPesa merchant ID"
-                  className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 text-xs focus:border-emerald-500 focus:outline-none"
-                />
-                <label className="block mt-3 text-[11px] font-semibold text-slate-700">API key</label>
-                <input
-                  type="password"
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder="Paste API key; it is sent only to SIMS server"
-                  className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 text-xs focus:border-emerald-500 focus:outline-none"
-                />
-                <button type="button" onClick={saveClickPesaConfig} disabled={isSavingConfig} className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-600 text-emerald-700 text-xs font-bold hover:bg-emerald-50 disabled:opacity-60">
-                  <CheckCircle2 className="w-4 h-4" /> {isSavingConfig ? 'Saving securely...' : isConfigured ? 'ClickPesa configured' : 'Save ClickPesa setup'}
-                </button>
-                {isConfigured && (
-                  <button
-                    type="button"
-                    onClick={testPaymentConnection}
-                    disabled={connectionStatus === 'testing'}
-                    className="mt-2 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-50 disabled:opacity-60"
-                  >
-                    {connectionStatus === 'testing' ? 'Testing connection...' : 'Test Payment Connection'}
-                  </button>
-                )}
-                {connectionMessage && (
-                  <div className={`mt-2 p-2.5 rounded-xl border text-[11px] ${
-                    connectionStatus === 'verified'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                      : connectionStatus === 'failed'
-                        ? 'bg-red-50 border-red-200 text-red-800'
-                        : 'bg-amber-50 border-amber-200 text-amber-800'
-                  }`}>
-                    <strong>{connectionStatus === 'verified' ? 'Verified:' : connectionStatus === 'failed' ? 'Failed:' : 'Status:'}</strong>{' '}
-                    {connectionMessage}
-                  </div>
-                )}
-              </>
-            ) : (
-              <p className="mt-1 text-[11px] text-amber-700">Online payments are not included in Starter. Choose Growth or Enterprise to enable ClickPesa fee collection.</p>
-            )}
-          </div>
         </section>
 
         <section className="bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-sm text-white">

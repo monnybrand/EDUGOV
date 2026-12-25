@@ -107,6 +107,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
         { id: 'dashboard', label: '3. Admin Dashboard', labelSw: '3. Dashibodi Kuu', icon: LayoutDashboard },
         { id: 'subscription', label: '4. SIMS Subscription', labelSw: '4. Usajili wa SIMS', icon: CreditCard },
         { id: 'school_setup', label: '5. School & Academic Settings', labelSw: '5. Mipangilio ya Shule na Taaluma', icon: School },
+        { id: 'payment_settings', label: '5. Payment Gateway Settings', labelSw: '5. Mipangilio ya Malipo', icon: CreditCard },
         { id: 'student_directory', label: '4. Student Directory', labelSw: '4. Orodha ya Wanafunzi', icon: Users },
         { id: 'student_profile', label: `5. Student Profile: ${selectedStudent ? selectedStudent.firstName : 'Amina'}`, labelSw: `5. Wasifu: ${selectedStudent ? selectedStudent.firstName : 'Amina'}`, icon: UserCheck, studentSpecific: true },
         { id: 'register_student', label: '6. Register New Student', labelSw: '6. Sajili Mwanafunzi Mpya', icon: UserPlus }

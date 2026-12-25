@@ -499,7 +499,8 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
   const packageName = typeof request.body?.packageName === 'string' ? request.body.packageName.trim() : '';
   const billingCycle = request.body?.billingCycle === 'yearly' ? 'yearly' : 'monthly';
   const amount = Number(request.body?.amount);
-  const storedConfig = await loadSchoolPaymentConfig(membership.client, schoolId);
+  const platformMerchantId = process.env.CLICKPESA_MERCHANT_ID;
+  const platformApiKey = process.env.CLICKPESA_API_KEY;
 
   if (schoolId !== membership.schoolId) {
     response.status(403).json({ error: 'Payment belongs to another school.' });
@@ -511,8 +512,8 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
     return;
   }
 
-  if (!storedConfig) {
-    response.status(409).json({ error: 'Configure ClickPesa for this school before starting checkout.' });
+  if (!platformMerchantId || !platformApiKey) {
+    response.status(409).json({ error: 'Platform subscription payment provider is not configured.' });
     return;
   }
 
@@ -539,23 +540,15 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
   }
 
   try {
-    const secretValue = decryptSecret(storedConfig.apiKey);
-    const separatorIndex = secretValue.indexOf(':');
-    const provider = separatorIndex >= 0 ? secretValue.slice(0, separatorIndex) : 'clickpesa';
-    const apiKey = separatorIndex >= 0 ? secretValue.slice(separatorIndex + 1) : secretValue;
-    if (provider !== 'clickpesa') {
-      response.status(409).json({ error: 'The selected provider does not support this checkout yet.' });
-      return;
-    }
     const providerResponse = await fetch(checkoutUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
+        'Authorization': `Bearer ${platformApiKey}`,
         'X-Client-Id': process.env.CLICKPESA_CLIENT_ID || ''
       },
       body: JSON.stringify({
-        merchant_id: storedConfig.merchantId,
+        merchant_id: platformMerchantId,
         amount: payment.amount,
         currency: payment.currency,
         reference: payment.id,

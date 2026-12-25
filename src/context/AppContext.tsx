@@ -80,6 +80,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
     'school_registration',
     'system_owner',
     'subscription',
+    'payment_settings',
     'school_setup',
     'dashboard',
     'student_directory',
@@ -98,6 +99,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
   owner: [
     'login',
     'subscription',
+    'payment_settings',
     'school_setup',
     'school_registration',
     'dashboard',
@@ -125,6 +127,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
   ],
   bursar: [
     'login',
+    'payment_settings',
     'finance_overview',
     'fee_structure',
     'invoicing_payments',

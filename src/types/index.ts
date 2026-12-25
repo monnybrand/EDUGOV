@@ -3,6 +3,7 @@ export type ScreenId =
   | 'school_registration'
   | 'system_owner'
   | 'subscription'
+  | 'payment_settings'
   | 'school_setup'
   | 'dashboard'
   | 'student_directory'
