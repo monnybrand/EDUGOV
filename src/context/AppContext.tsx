@@ -25,6 +25,7 @@ import {
 } from '../data/initialData';
 import { supabase } from '../lib/supabase';
 import { hasEntitlement, normalizePackageName } from '../lib/packages';
+import { ROLE_PERMISSIONS as SHARED_ROLE_PERMISSIONS, ROLE_DEFAULT_SCREENS as SHARED_ROLE_DEFAULT_SCREENS } from '../lib/roles';
 
 const legacyDemoStorageKeys = [
   'sims-demo-school-v1',
@@ -55,133 +56,8 @@ if (typeof window !== 'undefined') {
   }
 }
 
-export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
-  system_owner: [
-    'login',
-    'system_owner',
-    'subscription',
-    'school_registration',
-    'school_setup',
-    'dashboard',
-    'student_directory',
-    'student_profile',
-    'register_student',
-    'academic_performance',
-    'exam_marks_entry',
-    'attendance_tracking',
-    'finance_overview',
-    'fee_structure',
-    'invoicing_payments',
-    'invoicing',
-    'ministry_reporting',
-    'staff_management',
-    'security_audit'
-  ],
-  admin: [
-    'login',
-    'school_registration',
-    'system_owner',
-    'subscription',
-    'payment_settings',
-    'school_setup',
-    'dashboard',
-    'student_directory',
-    'student_profile',
-    'register_student',
-    'academic_performance',
-    'exam_marks_entry',
-    'attendance_tracking',
-    'finance_overview',
-    'fee_structure',
-    'invoicing_payments',
-    'invoicing',
-    'ministry_reporting',
-    'staff_management',
-    'security_audit'
-  ],
-  owner: [
-    'login',
-    'subscription',
-    'payment_settings',
-    'school_setup',
-    'school_registration',
-    'dashboard',
-    'student_directory',
-    'student_profile',
-    'register_student',
-    'academic_performance',
-    'exam_marks_entry',
-    'attendance_tracking',
-    'finance_overview',
-    'subscription',
-    'fee_structure',
-    'invoicing_payments',
-    'invoicing',
-    'ministry_reporting',
-    'staff_management',
-    'security_audit'
-  ],
-  teacher: [
-    'login',
-    'exam_marks_entry',
-    'attendance_tracking',
-    'academic_performance',
-    'student_directory',
-    'student_profile'
-  ],
-  bursar: [
-    'login',
-    'payment_settings',
-    'finance_overview',
-    'fee_structure',
-    'invoicing_payments',
-    'invoicing',
-    'student_directory',
-    'student_profile'
-  ],
-  receptionist: [
-    'login',
-    'subscription',
-    'student_directory',
-    'student_profile',
-    'register_student',
-    'attendance_tracking'
-  ],
-  inspector: [
-    'login',
-    'ministry_reporting',
-    'academic_performance',
-    'attendance_tracking',
-    'student_directory',
-    'student_profile'
-  ],
-  parent: [
-    'login',
-    'student_profile',
-    'academic_performance',
-    'invoicing_payments',
-    'attendance_tracking'
-  ],
-  student: [
-    'login',
-    'student_profile',
-    'academic_performance',
-    'invoicing_payments',
-    'attendance_tracking'
-  ]
-};
-
-export const ROLE_DEFAULT_SCREENS: Record<UserRole, ScreenId> = {
-  admin: 'dashboard',
-  owner: 'dashboard',
-  system_owner: 'system_owner',
-  teacher: 'exam_marks_entry',
-  bursar: 'finance_overview',
-  receptionist: 'student_directory',
-  inspector: 'ministry_reporting',
-  parent: 'student_profile',
-  student: 'student_profile'
-};
+export const ROLE_PERMISSIONS = SHARED_ROLE_PERMISSIONS;
+export const ROLE_DEFAULT_SCREENS = SHARED_ROLE_DEFAULT_SCREENS;
 
 interface AppContextType {
   // Navigation & User
@@ -503,9 +379,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const role = candidateRole as UserRole;
-    const roleTitle = role === 'owner' || role === 'admin'
+    const customRoleName = typeof data.user.user_metadata?.custom_role_name === 'string'
+      ? data.user.user_metadata.custom_role_name.trim()
+      : '';
+    const roleTitle = customRoleName || (role === 'owner' || role === 'admin'
       ? 'School Administrator'
-      : role;
+      : role);
     const { data: school } = await supabase
       .from('schools')
       .select('profile')

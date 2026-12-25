@@ -18,6 +18,7 @@ import {
   updateSubscriptionPayment
 } from './database/database';
 import { getPackageEntitlements, normalizePackageName } from './src/lib/packages';
+import { normalizeSchoolSystemRole } from './src/lib/roles';
 
 const app = express();
 const port = Number(process.env.PORT || process.env.API_PORT || 8787);
@@ -239,6 +240,9 @@ app.post('/api/staff/accounts', async (request, response) => {
   const password = typeof request.body?.password === 'string' ? request.body.password : '';
   const fullName = typeof request.body?.fullName === 'string' ? request.body.fullName.trim() : '';
   const role = typeof request.body?.role === 'string' ? request.body.role.trim() : '';
+  const customRoleName = typeof request.body?.customRoleName === 'string'
+    ? request.body.customRoleName.trim()
+    : '';
 
   if (!schoolId || !email || password.length < 8 || !fullName || !role) {
     response.status(400).json({ error: 'School, name, email, password, and role are required.' });
@@ -246,11 +250,11 @@ app.post('/api/staff/accounts', async (request, response) => {
   }
 
   const allowedRoles = ['admin', 'teacher', 'bursar', 'receptionist'];
-  if (!allowedRoles.includes(role)) {
+  const normalizedRole = normalizeSchoolSystemRole(role);
+  if (!normalizedRole || !allowedRoles.includes(normalizedRole)) {
     response.status(400).json({ error: 'Invalid staff system role.' });
     return;
   }
-
   const adminClient = createClient(supabaseUrl, supabaseSecretKey, {
     auth: { autoRefreshToken: false, persistSession: false }
   });
@@ -289,13 +293,13 @@ app.post('/api/staff/accounts', async (request, response) => {
   const adminSeatCount = (members || []).filter(member => adminRoles.has(member.role)).length;
   const staffSeatCount = (members || []).filter(member => staffRoles.has(member.role)).length;
 
-  if (role === 'admin' && packageEntitlements.adminSeats !== null && adminSeatCount >= packageEntitlements.adminSeats) {
+  if (normalizedRole === 'admin' && packageEntitlements.adminSeats !== null && adminSeatCount >= packageEntitlements.adminSeats) {
     response.status(403).json({
       error: `${packageName} permits ${packageEntitlements.adminSeats} admin seat${packageEntitlements.adminSeats === 1 ? '' : 's'}; the seat limit is reached.`
     });
     return;
   }
-  if (staffRoles.has(role) && packageEntitlements.staffSeats !== null && staffSeatCount >= packageEntitlements.staffSeats) {
+  if (staffRoles.has(normalizedRole) && packageEntitlements.staffSeats !== null && staffSeatCount >= packageEntitlements.staffSeats) {
     response.status(403).json({
       error: `${packageName} permits ${packageEntitlements.staffSeats} staff seats; the seat limit is reached.`
     });
@@ -306,7 +310,12 @@ app.post('/api/staff/accounts', async (request, response) => {
     email,
     password,
     email_confirm: true,
-    user_metadata: { role, full_name: fullName }
+    user_metadata: {
+      role: normalizedRole,
+      full_name: fullName,
+      custom_role_name: customRoleName || null,
+      school_system_role: normalizedRole
+    }
   });
 
   if (createError || !created.user) {
@@ -320,7 +329,7 @@ app.post('/api/staff/accounts', async (request, response) => {
 
   const { error: linkError } = await adminClient
     .from('school_members')
-    .insert({ school_id: schoolId, auth_user_id: created.user.id, role });
+    .insert({ school_id: schoolId, auth_user_id: created.user.id, role: normalizedRole });
 
   if (linkError) {
     await adminClient.auth.admin.deleteUser(created.user.id);
@@ -331,15 +340,42 @@ app.post('/api/staff/accounts', async (request, response) => {
   response.status(201).json({
     authUserId: created.user.id,
     email,
-    role
+    role: normalizedRole,
+    customRoleName: customRoleName || null
   });
 });
 
-app.get('/api/data', (_request: Request, response: Response) => {
+app.get('/api/data', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to access school data.' });
+    return;
+  }
   response.json({ snapshot: loadDataSnapshot() });
 });
 
-app.put('/api/data', (request: Request, response: Response) => {
+app.put('/api/data', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to update school data.' });
+    return;
+  }
+  const adminClient = adminSupabaseClient();
+  const schoolId = typeof request.body?.school?.id === 'string' ? request.body.school.id : '';
+  if (!adminClient || !schoolId) {
+    response.status(403).json({ error: 'A valid school account is required.' });
+    return;
+  }
+  const { data: membership, error } = await adminClient
+    .from('school_members')
+    .select('role')
+    .eq('auth_user_id', user.id)
+    .eq('school_id', schoolId)
+    .maybeSingle();
+  if (error || !membership || !['owner', 'admin'].includes(membership.role)) {
+    response.status(403).json({ error: 'You do not belong to this school.' });
+    return;
+  }
   try {
     saveDataSnapshot(request.body);
     response.status(204).send();
@@ -487,13 +523,23 @@ app.post('/api/payments/test', async (request: Request, response: Response) => {
   }
 });
 
-app.get('/api/payments/history/:schoolId', (request: Request, response: Response) => {
+app.get('/api/payments/history/:schoolId', async (request: Request, response: Response) => {
   const schoolId = request.params.schoolId.trim();
+  const membership = await authenticatedSchoolMembership({ ...request, body: { schoolId } } as Request, ['owner', 'admin', 'bursar']);
+  if (!membership) {
+    response.status(403).json({ error: 'Only an authorized owner, administrator, or bursar can view payment history.' });
+    return;
+  }
   const history = listSubscriptionPayments(schoolId);
   response.json({ payments: history });
 });
 
-app.get('/api/payments/overview', (_request: Request, response: Response) => {
+app.get('/api/payments/overview', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user || user.user_metadata?.role !== 'system_owner') {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
   const payments = listSubscriptionPayments();
   response.json({
     payments,
@@ -640,7 +686,12 @@ app.post('/api/auth/password-reset/complete', (request: Request, response: Respo
   response.status(204).send();
 });
 
-app.get('/api/subscriptions/reminders', (_request, response) => {
+app.get('/api/subscriptions/reminders', async (request, response) => {
+  const user = await authenticatedUser(request);
+  if (!user || user.user_metadata?.role !== 'system_owner') {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
   response.json({ reminders: listSubscriptionPayments().filter(payment => payment.status === 'pending').map(payment => ({ ...payment, reminder: 'Payment is pending confirmation.' })) });
 });
 
@@ -677,7 +728,12 @@ app.get('/api/owner/backup', async (request, response) => {
   });
 });
 
-app.post('/api/owner/restore', (request, response) => {
+app.post('/api/owner/restore', async (request, response) => {
+  const user = await authenticatedUser(request);
+  if (!user || user.user_metadata?.role !== 'system_owner') {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
   if (request.body?.confirm !== 'RESTORE') {
     response.status(400).json({ error: 'Set confirm to RESTORE to replace local data.' });
     return;

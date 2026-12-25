@@ -154,7 +154,8 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
           fullName: formData.fullName.trim(),
           email: formData.email.trim(),
           password: formData.password,
-          role: systemRole
+          role: systemRole,
+          customRoleName: formData.role === 'Custom Role' ? formData.customRoleName.trim() : undefined
         })
       });
       const result = await response.json().catch(() => ({}));
@@ -190,11 +191,11 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
       status: formData.status,
       username: formData.email.trim(),
       accountStatus: 'Active',
-      accessPermissions: formData.role === 'Accountant'
+      accessPermissions: systemRole === 'bursar'
         ? ['dashboard', 'finance', 'invoicing', 'fees', 'reports']
-        : formData.role === 'Receptionist'
+        : systemRole === 'receptionist'
         ? ['dashboard', 'students', 'student_register', 'attendance', 'sms']
-        : formData.role === 'Head of School'
+        : systemRole === 'admin'
         ? ['dashboard', 'students', 'academics', 'finance', 'staff', 'reports', 'settings']
         : ['dashboard', 'academics', 'marks_entry', 'attendance']
     };

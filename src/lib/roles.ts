@@ -1,0 +1,67 @@
+import type { ScreenId, UserRole } from '../types';
+
+export type SchoolSystemRole = 'admin' | 'teacher' | 'bursar' | 'receptionist';
+export type ManagedSystemRole = SchoolSystemRole | 'owner';
+
+export const SCHOOL_SYSTEM_ROLES: readonly SchoolSystemRole[] =
+  ['admin', 'teacher', 'bursar', 'receptionist'];
+
+export const CUSTOM_ROLE_SYSTEM_ROLES = SCHOOL_SYSTEM_ROLES;
+
+export const normalizeSchoolSystemRole = (value: unknown): SchoolSystemRole | null => {
+  return typeof value === 'string' && SCHOOL_SYSTEM_ROLES.includes(value.trim().toLowerCase() as SchoolSystemRole)
+    ? value.trim().toLowerCase() as SchoolSystemRole
+    : null;
+};
+
+export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
+  system_owner: [
+    'system_owner', 'subscription', 'school_registration', 'school_setup',
+    'dashboard', 'student_directory', 'student_profile', 'register_student',
+    'academic_performance', 'exam_marks_entry', 'attendance_tracking',
+    'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments',
+    'ministry_reporting', 'payment_settings', 'staff_management', 'security_audit'
+  ],
+  owner: [
+    'subscription', 'payment_settings', 'school_setup', 'dashboard',
+    'student_directory', 'student_profile', 'register_student',
+    'academic_performance', 'exam_marks_entry', 'attendance_tracking',
+    'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments',
+    'ministry_reporting', 'staff_management', 'security_audit'
+  ],
+  admin: [
+    'subscription', 'payment_settings', 'school_setup', 'dashboard',
+    'student_directory', 'student_profile', 'register_student',
+    'academic_performance', 'exam_marks_entry', 'attendance_tracking',
+    'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments',
+    'ministry_reporting', 'staff_management', 'security_audit'
+  ],
+  teacher: [
+    'dashboard', 'student_directory', 'student_profile',
+    'academic_performance', 'exam_marks_entry', 'attendance_tracking'
+  ],
+  bursar: [
+    'dashboard', 'payment_settings', 'student_directory', 'student_profile',
+    'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments'
+  ],
+  receptionist: [
+    'dashboard', 'student_directory', 'student_profile',
+    'register_student', 'attendance_tracking'
+  ],
+  inspector: ['dashboard', 'ministry_reporting', 'academic_performance', 'attendance_tracking', 'student_directory', 'student_profile'],
+  parent: ['dashboard', 'student_profile', 'academic_performance', 'invoicing_payments', 'attendance_tracking'],
+  student: ['dashboard', 'student_profile', 'academic_performance', 'invoicing_payments', 'attendance_tracking']
+};
+
+export const ROLE_DEFAULT_SCREENS: Record<UserRole, ScreenId> = {
+  system_owner: 'system_owner',
+  owner: 'dashboard',
+  admin: 'dashboard',
+  teacher: 'exam_marks_entry',
+  bursar: 'finance_overview',
+  receptionist: 'student_directory',
+  inspector: 'ministry_reporting',
+  parent: 'student_profile',
+  student: 'student_profile'
+};
+
