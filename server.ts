@@ -198,6 +198,79 @@ app.get('/health', (_request, response) => {
   response.json({ ok: true, storage: supabaseUrl ? 'supabase-pending-cutover' : 'sqlite', providerConfigured: Boolean(mesejiApiKey) });
 });
 
+app.put('/api/library/write', async (request: Request, response: Response) => {
+  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'librarian']);
+  if (!membership) {
+    response.status(403).json({ error: 'Only an owner, administrator, or librarian can manage library records.' });
+    return;
+  }
+
+  const collection = request.body?.collection;
+  if (!['libraryBooks', 'libraryLoans'].includes(collection)) {
+    response.status(400).json({ error: 'A valid library collection is required.' });
+    return;
+  }
+
+  if (typeof request.body?.deleteId === 'string' && collection === 'libraryBooks') {
+    const { error } = await membership.client
+      .from('school_records')
+      .delete()
+      .eq('school_id', membership.schoolId)
+      .eq('collection', 'libraryBooks')
+      .eq('record_id', request.body.deleteId);
+    if (error) {
+      response.status(502).json({ error: 'The library book could not be deleted.' });
+      return;
+    }
+    response.status(204).send();
+    return;
+  }
+
+  const record = request.body?.record;
+  const recordId = typeof record?.id === 'string' ? record.id : '';
+  if (!recordId) {
+    response.status(400).json({ error: 'A library record id is required.' });
+    return;
+  }
+
+  if (collection === 'libraryBooks') {
+    if (typeof record.title !== 'string' || !record.title.trim()
+      || typeof record.author !== 'string' || !record.author.trim()
+      || !Number.isInteger(record.totalCopies)
+      || record.totalCopies < 0
+      || !Number.isInteger(record.availableCopies)
+      || record.availableCopies < 0
+      || record.availableCopies > record.totalCopies) {
+      response.status(400).json({ error: 'The library book information is invalid.' });
+      return;
+    }
+  }
+
+  if (collection === 'libraryLoans') {
+    if (typeof record.bookId !== 'string' || !record.bookId
+      || typeof record.studentId !== 'string' || !record.studentId
+      || typeof record.dueAt !== 'string' || !record.dueAt) {
+      response.status(400).json({ error: 'The library loan information is invalid.' });
+      return;
+    }
+  }
+
+  const { error } = await membership.client
+    .from('school_records')
+    .upsert({
+      school_id: membership.schoolId,
+      collection,
+      record_id: recordId,
+      payload: record,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'school_id,collection,record_id' });
+  if (error) {
+    response.status(502).json({ error: 'The library record could not be saved.' });
+    return;
+  }
+  response.status(204).send();
+});
+
 app.put('/api/teacher/academic-write', async (request: Request, response: Response) => {
   const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'teacher']);
   if (!membership) {

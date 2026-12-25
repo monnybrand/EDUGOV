@@ -1018,8 +1018,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const saveLibraryBook = (book: LibraryBook) => {
+    if (currentUser?.role !== 'owner' && currentUser?.role !== 'admin' && currentUser?.role !== 'librarian') {
+      addAuditLog('Library write blocked', `Unauthorized book update attempt for ${book.title}.`);
+      return;
+    }
     setLibraryBooks(prev => [book, ...prev.filter(existing => existing.id !== book.id)]);
     if (supabase && currentUser?.schoolId) {
+      void apiFetch('/api/library/write', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolId: currentUser.schoolId,
+          collection: 'libraryBooks',
+          record: book
+        })
+      }).catch(() => undefined);
       void supabase.from('school_records').upsert({
         school_id: currentUser.schoolId,
         collection: 'libraryBooks',
@@ -1031,8 +1044,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteLibraryBook = (id: string) => {
+    if (currentUser?.role !== 'owner' && currentUser?.role !== 'admin' && currentUser?.role !== 'librarian') return;
     setLibraryBooks(prev => prev.filter(book => book.id !== id));
     if (supabase && currentUser?.schoolId) {
+      void apiFetch('/api/library/write', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolId: currentUser.schoolId,
+          collection: 'libraryBooks',
+          deleteId: id
+        })
+      }).catch(() => undefined);
       void supabase.from('school_records')
         .delete()
         .eq('school_id', currentUser.schoolId)
@@ -1042,8 +1065,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const saveLibraryLoan = (loan: LibraryLoan) => {
+    if (currentUser?.role !== 'owner' && currentUser?.role !== 'admin' && currentUser?.role !== 'librarian') {
+      addAuditLog('Library loan blocked', `Unauthorized loan update attempt for ${loan.studentName}.`);
+      return;
+    }
     setLibraryLoans(prev => [loan, ...prev.filter(existing => existing.id !== loan.id)]);
     if (supabase && currentUser?.schoolId) {
+      void apiFetch('/api/library/write', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolId: currentUser.schoolId,
+          collection: 'libraryLoans',
+          record: loan
+        })
+      }).catch(() => undefined);
       void supabase.from('school_records').upsert({
         school_id: currentUser.schoolId,
         collection: 'libraryLoans',
