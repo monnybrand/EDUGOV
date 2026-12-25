@@ -25,6 +25,7 @@ import { InvoicingScreen } from './components/screens/InvoicingScreen';
 import { MinistryReportingScreen } from './components/screens/MinistryReportingScreen';
 import { StaffManagementScreen } from './components/screens/StaffManagementScreen';
 import { PaymentSettingsScreen } from './components/screens/PaymentSettingsScreen';
+import { SecurityAuditScreen } from './components/screens/SecurityAuditScreen';
 import { ReceiptModal } from './components/modals/ReceiptModal';
 import { ReportCardModal } from './components/modals/ReportCardModal';
 import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
@@ -95,6 +96,8 @@ const AppContent: React.FC = () => {
         return <SubscriptionScreen />;
       case 'payment_settings':
         return <PaymentSettingsScreen />;
+      case 'security_audit':
+        return <SecurityAuditScreen />;
       case 'school_setup':
         return <SchoolSetupScreen />;
       case 'dashboard':

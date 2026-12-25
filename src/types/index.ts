@@ -17,7 +17,8 @@ export type ScreenId =
   | 'invoicing'
   | 'invoicing_payments'
   | 'ministry_reporting'
-  | 'staff_management';
+  | 'staff_management'
+  | 'security_audit';
 
 export type UserRole =
   | 'admin'

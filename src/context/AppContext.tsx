@@ -74,7 +74,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
     'invoicing_payments',
     'invoicing',
     'ministry_reporting',
-    'staff_management'
+    'staff_management',
+    'security_audit'
   ],
   admin: [
     'login',
@@ -95,7 +96,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
     'invoicing_payments',
     'invoicing',
     'ministry_reporting',
-    'staff_management'
+    'staff_management',
+    'security_audit'
   ],
   owner: [
     'login',
@@ -116,7 +118,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
     'invoicing_payments',
     'invoicing',
     'ministry_reporting',
-    'staff_management'
+    'staff_management',
+    'security_audit'
   ],
   teacher: [
     'login',
@@ -455,6 +458,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         avatar: data.user.user_metadata?.avatar_url || ''
       });
       setActiveScreen('system_owner');
+      setAuditLogs(prev => [{
+        id: `audit_${Date.now()}`,
+        action: 'Login',
+        details: 'System owner signed in',
+        actor: data.user.email || email.trim(),
+        time: new Date().toLocaleString()
+      }, ...prev].slice(0, 500));
       return { success: true, targetScreen: 'system_owner', role };
     }
 
@@ -539,6 +549,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setFeeStructure(feeRecords.map(record => record.payload).filter(Boolean));
     }
 
+    const { data: auditRecords } = await supabase
+      .from('school_records')
+      .select('payload')
+      .eq('school_id', membership.school_id)
+      .eq('collection', 'auditLogs')
+      .order('updated_at', { ascending: false });
+    if (auditRecords?.length) {
+      setAuditLogs(auditRecords.map(record => record.payload).filter(Boolean));
+    }
+
     const { data: invoiceRecords } = await supabase
       .from('school_records')
       .select('payload')
@@ -569,6 +589,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       schoolName
     });
     setActiveScreen(targetScreen);
+    setAuditLogs(prev => [{
+      id: `audit_${Date.now()}`,
+      action: 'Login',
+      details: `Signed in to ${schoolName} as ${role}`,
+      actor: data.user.email || email.trim(),
+      time: new Date().toLocaleString()
+    }, ...prev].slice(0, 500));
     return { success: true, targetScreen, role };
   };
 
@@ -669,6 +696,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logout = () => {
+    if (currentUser) {
+      setAuditLogs(prev => [{
+        id: `audit_${Date.now()}`,
+        action: 'Logout',
+        details: 'User signed out',
+        actor: currentUser.email,
+        time: new Date().toLocaleString()
+      }, ...prev].slice(0, 500));
+    }
     void supabase?.auth.signOut();
     setCurrentUser(null);
     setActiveScreen('login');
@@ -978,13 +1014,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addAuditLog = (action: string, details: string) => {
-    setAuditLogs(prev => [{
+    const entry: AuditLogEntry = {
       id: `audit_${Date.now()}`,
       action,
       details,
       actor: currentUser?.email || 'system',
       time: new Date().toLocaleString()
-    }, ...prev].slice(0, 100));
+    };
+    setAuditLogs(prev => [entry, ...prev].slice(0, 500));
+    if (supabase && currentUser?.schoolId) {
+      void supabase
+        .from('school_records')
+        .upsert({
+          school_id: currentUser.schoolId,
+          collection: 'auditLogs',
+          record_id: entry.id,
+          payload: entry,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'school_id,collection,record_id' });
+    }
   };
 
   return (

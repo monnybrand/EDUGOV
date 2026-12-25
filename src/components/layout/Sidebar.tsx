@@ -136,7 +136,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
       titleSw: "Uongozi na Watumishi",
       items: [
         { id: 'ministry_reporting', label: '13. Regulatory Reporting', labelSw: '13. Ripoti za Udhibiti', icon: ShieldCheck },
-        { id: 'staff_management', label: '14. Teachers & Staff', labelSw: '14. Walimu & Wafanyakazi', icon: Briefcase }
+        { id: 'staff_management', label: '14. Teachers & Staff', labelSw: '14. Walimu & Wafanyakazi', icon: Briefcase },
+        { id: 'security_audit', label: '15. Security & Audit', labelSw: '15. Usalama na Ukaguzi', icon: ShieldCheck }
       ]
     }
   ];
