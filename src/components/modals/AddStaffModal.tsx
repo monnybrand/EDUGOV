@@ -48,6 +48,8 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
     tscNumber: '',
     gender: '' as '' | 'Female' | 'Male',
     role: '',
+    customRoleName: '',
+    customSystemRole: 'teacher' as 'admin' | 'teacher' | 'bursar' | 'receptionist',
     systemRole: '',
     qualification: '',
     specialization: '',
@@ -116,6 +118,10 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
       addNotification({ title: 'Required staff details missing', message: 'Enter the staff name, TSC/staff ID, role, gender, phone, and email.', type: 'warning' });
       return;
     }
+    if (formData.role === 'Custom Role' && !formData.customRoleName.trim()) {
+      addNotification({ title: 'Custom role name required', message: 'Enter the name of the custom role.', type: 'warning' });
+      return;
+    }
 
     if (!currentUser?.schoolId) {
       addNotification({ title: 'School account required', message: 'Sign in as a school owner or administrator before creating staff credentials.', type: 'warning' });
@@ -128,7 +134,9 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
       'Head of School': 'admin',
       'ICT Administrator': 'admin'
     };
-    const systemRole = roleMap[formData.role] || 'teacher';
+    const systemRole = formData.role === 'Custom Role'
+      ? formData.customSystemRole
+      : roleMap[formData.role] || 'teacher';
 
     if (formData.password.length < 8) {
       addNotification({ title: 'Password required', message: 'Create a staff password with at least 8 characters.', type: 'warning' });
@@ -169,8 +177,8 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
       fullName: formData.fullName.trim(),
       tscNumber: formData.tscNumber.trim(),
       gender: formData.gender,
-      role: formData.role,
-      systemRole: formData.role,
+      role: formData.role === 'Custom Role' ? formData.customRoleName.trim() : formData.role,
+      systemRole: systemRole,
       qualification: formData.qualification,
       specialization: formData.specialization.trim(),
       teachingSubjects: subjectsArray,
@@ -195,7 +203,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
 
     addNotification({
       title: t("Staff Profile Added", "Taarifa za Mtumishi Zimeongezwa"),
-      message: `${formData.fullName} has been added as ${formData.role}. The staff login account is active.`,
+      message: `${formData.fullName} has been added as ${formData.role === 'Custom Role' ? formData.customRoleName : formData.role}. The staff login account is active.`,
       type: 'success'
     });
 
@@ -358,8 +366,43 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
                     <option value="Head of Department">Head of Department (Mkuu wa Idara)</option>
                     <option value="Senior Teacher">Senior Teacher</option>
                     <option value="ICT Administrator">ICT Administrator (Msimamizi wa Mifumo)</option>
+                    <option value="Custom Role">Custom Role (Wadhifa Mbadala)</option>
                   </select>
                 </div>
+
+                {formData.role === 'Custom Role' && (
+                  <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 p-3 rounded-xl border border-emerald-200 bg-emerald-50/50">
+                    <div>
+                      <label className="block text-slate-700 font-bold mb-1">
+                        {t("Custom Role Name", "Jina la Wadhifa Mbadala")} *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={formData.customRoleName}
+                        onChange={event => setFormData(prev => ({ ...prev, customRoleName: event.target.value }))}
+                        placeholder="e.g. Librarian, Transport Officer"
+                        className="w-full p-2.5 bg-white border border-slate-300 rounded-xl font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-700 font-bold mb-1">
+                        {t("System Permission Level", "Kiwango cha Ruhusa")}
+                      </label>
+                      <select
+                        value={formData.customSystemRole}
+                        onChange={event => setFormData(prev => ({ ...prev, customSystemRole: event.target.value as 'admin' | 'teacher' | 'bursar' | 'receptionist' }))}
+                        className="w-full p-2.5 bg-white border border-slate-300 rounded-xl font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
+                      >
+                        <option value="teacher">Teacher / Academic access</option>
+                        <option value="bursar">Bursar / Finance access</option>
+                        <option value="receptionist">Receptionist / Student registration access</option>
+                        <option value="admin">Administrator / Full school access</option>
+                      </select>
+                      <p className="mt-1 text-[10px] text-slate-500">Custom name is descriptive. Permissions use the selected system level.</p>
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-slate-700 font-bold mb-1">
