@@ -13,10 +13,11 @@ import {
   HeartPulse
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { getTeacherAssignmentScope, matchesAssignedClass } from '../../lib/teacherAssignments';
 import { apiFetch } from '../../lib/api';
 
 export const AttendanceTrackingScreen: React.FC = () => {
-  const { students, school, currentUser, attendanceRecords, t, addNotification, markAttendance } = useApp();
+  const { students, staff, school, currentUser, attendanceRecords, t, addNotification, markAttendance } = useApp();
 
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10));
   const [selectedClass, setSelectedClass] = useState('');
@@ -27,8 +28,14 @@ export const AttendanceTrackingScreen: React.FC = () => {
   const [smsDispatched, setSmsDispatched] = useState(false);
 
   const classMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
-  const classOptions = Array.from(new Set(students.map(student => `${student.classLevel} ${student.stream}`.trim())));
-  const selectedClassStudents = selectedClass ? students.filter(student =>
+  const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
+  const visibleStudents = currentUser?.role === 'teacher'
+    ? students.filter(student => matchesAssignedClass(student, assignmentScope.assignedClasses))
+    : students;
+  const classOptions = Array.from(new Set(
+    visibleStudents.map(student => `${student.classLevel} ${student.stream}`.trim())
+  ));
+  const selectedClassStudents = selectedClass ? visibleStudents.filter(student =>
     (!classMatch?.[1] || student.classLevel === classMatch[1]) &&
     (!classMatch?.[2] || student.stream === classMatch[2])
   ) : [];

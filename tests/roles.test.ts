@@ -6,6 +6,8 @@ import {
   ROLE_PERMISSIONS,
   ROLE_DEFAULT_SCREENS
 } from '../src/lib/roles.ts';
+import { matchesAssignedClass, matchesTeachingSubject } from '../src/lib/teacherAssignments.ts';
+import type { Student } from '../src/types/index.ts';
 
 test('custom roles only map to the four school staff roles', () => {
   assert.deepEqual([...CUSTOM_ROLE_SYSTEM_ROLES], ['admin', 'teacher', 'bursar', 'receptionist']);
@@ -26,4 +28,16 @@ test('school role menus use least-privilege module restrictions', () => {
   assert.equal(ROLE_PERMISSIONS.receptionist.includes('register_student'), true);
   assert.equal(ROLE_PERMISSIONS.receptionist.includes('staff_management'), false);
   assert.equal(ROLE_DEFAULT_SCREENS.receptionist, 'student_directory');
+});
+
+test('teacher assignment matching is restricted to class and subject', () => {
+  const student = {
+    classLevel: 'Form 1',
+    stream: 'A'
+  } as Student;
+  assert.equal(matchesAssignedClass(student, ['Form 1 A']), true);
+  assert.equal(matchesAssignedClass(student, ['Form 1 B']), false);
+  assert.equal(matchesAssignedClass(student, ['Form 2 A']), false);
+  assert.equal(matchesTeachingSubject('English Language', ['English']), true);
+  assert.equal(matchesTeachingSubject('Mathematics', ['English']), false);
 });

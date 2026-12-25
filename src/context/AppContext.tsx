@@ -24,8 +24,10 @@ import {
   INITIAL_NOTIFICATIONS 
 } from '../data/initialData';
 import { supabase } from '../lib/supabase';
+import { apiFetch } from '../lib/api';
 import { hasEntitlement, normalizePackageName } from '../lib/packages';
 import { ROLE_PERMISSIONS as SHARED_ROLE_PERMISSIONS, ROLE_DEFAULT_SCREENS as SHARED_ROLE_DEFAULT_SCREENS } from '../lib/roles';
+import { getTeacherAssignmentScope, matchesAssignedClass, matchesTeachingSubject } from '../lib/teacherAssignments';
 
 const legacyDemoStorageKeys = [
   'sims-demo-school-v1',
@@ -819,14 +821,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const markAttendance = (newRecords: AttendanceRecord[]) => {
+    const scopedRecords = currentUser?.role === 'teacher'
+      ? newRecords.filter(record => {
+          const student = students.find(item => item.id === record.studentId);
+          const scope = getTeacherAssignmentScope(currentUser, staff);
+          return student && matchesAssignedClass(student, scope.assignedClasses);
+        })
+      : newRecords;
     setAttendanceRecords(prev => {
       const recordsById = new Map(prev.map(record => [record.id, record]));
-      newRecords.forEach(record => recordsById.set(record.id, record));
+      scopedRecords.forEach(record => recordsById.set(record.id, record));
       return Array.from(recordsById.values());
     });
+    if (supabase && currentUser?.schoolId) {
+      void Promise.all(scopedRecords.map(record =>
+        currentUser.role === 'teacher'
+          ? apiFetch('/api/teacher/academic-write', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                schoolId: currentUser.schoolId,
+                collection: 'attendanceRecords',
+                record
+              })
+            })
+          : supabase
+              .from('school_records')
+              .upsert({
+                school_id: currentUser.schoolId!,
+                collection: 'attendanceRecords',
+                record_id: record.id,
+                payload: record,
+                updated_at: new Date().toISOString()
+              }, { onConflict: 'school_id,collection,record_id' })
+      ));
+    }
   };
 
   const saveExamRecord = (record: ExamRecord) => {
+    if (currentUser?.role === 'teacher') {
+      const scope = getTeacherAssignmentScope(currentUser, staff);
+      const student = students.find(item => item.id === record.studentId);
+      if (!student
+        || !matchesAssignedClass(student, scope.assignedClasses)
+        || !matchesTeachingSubject(record.subjectName, scope.teachingSubjects)) {
+        addAuditLog('Restricted exam edit blocked', `Unauthorized class or subject edit blocked for ${record.studentName}.`);
+        addNotification({
+          title: 'Edit restricted',
+          message: 'You can only edit marks for your assigned classes and subjects.',
+          type: 'warning'
+        });
+        return;
+      }
+    }
     setExamRecords(prev => {
       const idx = prev.findIndex(r => r.id === record.id);
       if (idx >= 0) {
@@ -836,6 +883,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return [record, ...prev];
     });
+
+    if (supabase && currentUser?.schoolId) {
+      if (currentUser.role === 'teacher') {
+        void apiFetch('/api/teacher/academic-write', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            schoolId: currentUser.schoolId,
+            collection: 'examRecords',
+            record
+          })
+        });
+      } else {
+        void supabase
+          .from('school_records')
+          .upsert({
+            school_id: currentUser.schoolId,
+            collection: 'examRecords',
+            record_id: record.id,
+            payload: record,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'school_id,collection,record_id' });
+      }
+    }
 
     if (record.status === 'Published') {
       setStudents(prev => prev.map(student => {

@@ -12,6 +12,7 @@ import {
   Download
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { getTeacherAssignmentScope, matchesAssignedClass, matchesTeachingSubject } from '../../lib/teacherAssignments';
 
 interface MarkRow {
   studentId: string;
@@ -39,6 +40,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
   const teacherAssignment = currentUser?.role === 'teacher'
     ? staff.find(member => member.email.toLowerCase() === currentUser.email.toLowerCase())
     : undefined;
+  const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
 
   useEffect(() => {
     const preferredClass = teacherAssignment?.classTeacherClasses?.[0] || teacherAssignment?.assignedClasses?.[0];
@@ -48,13 +50,20 @@ export const ExamMarksEntryScreen: React.FC = () => {
   }, [teacherAssignment, selectedClass]);
   const allClasses: string[] = Array.from(new Set<string>(students.map(student => `${student.classLevel} ${student.stream}`.trim())));
   const allSubjects: string[] = Array.from(new Set<string>(students.flatMap(student => student.subjects.map(subject => `${subject.subjectName} (${subject.subjectCode})`))));
-  const assignedClasses = teacherAssignment?.assignedClasses?.length ? teacherAssignment.assignedClasses : allClasses;
-  const teacherSubjects = teacherAssignment?.teachingSubjects?.length ? teacherAssignment.teachingSubjects : allSubjects;
-  const classTeacherSelected = Boolean(teacherAssignment?.classTeacherClasses?.includes(selectedClass));
-  const subjectOptions = currentUser?.role === 'teacher' && !classTeacherSelected
-    ? allSubjects.filter(subject => teacherSubjects.some(assigned => subject.toLowerCase().startsWith(assigned.toLowerCase())))
+  const assignedClasses = currentUser?.role === 'teacher'
+    ? assignmentScope.assignedClasses
+    : allClasses;
+  const teacherSubjects = currentUser?.role === 'teacher'
+    ? assignmentScope.teachingSubjects
     : allSubjects;
-  const canEditSubject = Boolean(selectedSubject) && (currentUser?.role !== 'teacher' || teacherSubjects.some(assigned => selectedSubject.toLowerCase().startsWith(assigned.toLowerCase())));
+  const classTeacherSelected = Boolean(teacherAssignment?.classTeacherClasses?.includes(selectedClass));
+  const subjectOptions = currentUser?.role === 'teacher'
+    ? allSubjects.filter(subject => matchesTeachingSubject(subject, teacherSubjects))
+    : allSubjects;
+  const canEditSubject = Boolean(selectedSubject) && (
+    currentUser?.role !== 'teacher'
+    || matchesTeachingSubject(selectedSubject, teacherSubjects)
+  );
 
   const calculateGrade = (total: number): { grade: 'A' | 'B' | 'C' | 'D' | 'F'; points: number } => {
     if (total >= 75) return { grade: 'A', points: 1 };
@@ -80,6 +89,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
     const stream = classMatch?.[2];
 
     return students
+      .filter(student => currentUser?.role !== 'teacher' || matchesAssignedClass(student, assignmentScope.assignedClasses))
       .filter(student => !classLevel || student.classLevel === classLevel)
       .filter(student => !stream || !student.stream || student.stream === stream)
       .map(student => {
@@ -164,7 +174,10 @@ export const ExamMarksEntryScreen: React.FC = () => {
   };
 
   const persistMarks = (status: 'Draft' | 'Published') => {
-    if (!canEditSubject) return;
+    if (!canEditSubject || (currentUser?.role === 'teacher' && !marksData.every(row =>
+      students.find(student => student.id === row.studentId &&
+        matchesAssignedClass(student, assignmentScope.assignedClasses))
+    ))) return;
     const now = new Date().toISOString();
     const classMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
     marksData.forEach(row => saveExamRecord({

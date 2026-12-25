@@ -198,6 +198,86 @@ app.get('/health', (_request, response) => {
   response.json({ ok: true, storage: supabaseUrl ? 'supabase-pending-cutover' : 'sqlite', providerConfigured: Boolean(mesejiApiKey) });
 });
 
+app.put('/api/teacher/academic-write', async (request: Request, response: Response) => {
+  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'teacher']);
+  if (!membership) {
+    response.status(403).json({ error: 'You do not belong to this school with permission to write academic records.' });
+    return;
+  }
+
+  const collection = request.body?.collection;
+  const record = request.body?.record;
+  if (!['attendanceRecords', 'examRecords'].includes(collection) || !record || typeof record !== 'object') {
+    response.status(400).json({ error: 'A valid attendance or exam record is required.' });
+    return;
+  }
+
+  if (membership.role === 'teacher') {
+    const { data: staffRecords } = await membership.client
+      .from('school_records')
+      .select('payload')
+      .eq('school_id', membership.schoolId)
+      .eq('collection', 'staff');
+    const staffMember = (staffRecords || [])
+      .map(row => row.payload)
+      .find(payload => typeof payload?.email === 'string'
+        && payload.email.trim().toLowerCase() === membership.user.email?.trim().toLowerCase());
+    if (!staffMember) {
+      response.status(403).json({ error: 'No teacher assignment record was found for this account.' });
+      return;
+    }
+
+    const assignedClasses = Array.isArray(staffMember.assignedClasses)
+      ? staffMember.assignedClasses.map((value: unknown) => String(value).trim()).filter(Boolean)
+      : [];
+    const teachingSubjects = Array.isArray(staffMember.teachingSubjects)
+      ? staffMember.teachingSubjects.map((value: unknown) => String(value).trim()).filter(Boolean)
+      : [];
+    const fullClass = `${record.classLevel || ''} ${record.stream || ''}`.trim();
+    const classAllowed = assignedClasses.some((assigned: string) =>
+      assigned === record.classLevel
+      || assigned === fullClass
+      || assigned === record.stream
+    );
+    if (!classAllowed) {
+      response.status(403).json({ error: 'This class is not assigned to the teacher.' });
+      return;
+    }
+
+    if (collection === 'examRecords') {
+      const subjectName = typeof record.subjectName === 'string' ? record.subjectName : '';
+      const subjectAllowed = teachingSubjects.some((subject: string) =>
+        subjectName.toLowerCase().startsWith(subject.toLowerCase())
+      );
+      if (!subjectAllowed) {
+        response.status(403).json({ error: 'This subject is not assigned to the teacher.' });
+        return;
+      }
+    }
+  }
+
+  const recordId = typeof record.id === 'string' ? record.id : '';
+  if (!recordId) {
+    response.status(400).json({ error: 'Record id is required.' });
+    return;
+  }
+
+  const { error } = await membership.client
+    .from('school_records')
+    .upsert({
+      school_id: membership.schoolId,
+      collection,
+      record_id: recordId,
+      payload: record,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'school_id,collection,record_id' });
+  if (error) {
+    response.status(502).json({ error: 'The academic record could not be saved.' });
+    return;
+  }
+  response.status(204).send();
+});
+
 app.post('/api/images/direct-upload', async (request, response) => {
   if (!cloudflareAccountId || !cloudflareImagesToken) {
     response.status(503).json({ error: 'Cloudflare Images is not configured.' });
