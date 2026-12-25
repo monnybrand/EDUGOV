@@ -219,6 +219,7 @@ export const SystemOwnerScreen: React.FC = () => {
               monthlyFee,
               billingCycle: schoolEdit.billingCycle,
               status: schoolEdit.status,
+              subscriptionStatus: schoolEdit.status === 'Suspended' ? 'Suspended' : 'Active',
               headOfSchool: schoolEdit.contactName.trim(),
               headEmail: schoolEdit.contactEmail.trim(),
               assistantName: schoolEdit.assistantName.trim(),

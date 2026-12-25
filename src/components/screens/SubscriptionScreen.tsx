@@ -51,13 +51,13 @@ export const SubscriptionScreen: React.FC = () => {
       .catch(() => undefined);
   }, [addNotification]);
 
-  const packageName = normalizePackageName(school.packageName);
-  const currentMonthlyPrice = packagePrices[packageName];
+  const currentPackageName = normalizePackageName(school.packageName);
+  const packageName = selectedPackage;
+  const currentMonthlyPrice = packagePrices[currentPackageName];
   const monthlyPrice = packagePrices[selectedPackage];
   const amountDue = billingCycle === 'yearly'
     ? Math.round(monthlyPrice * 12 * 0.9)
     : monthlyPrice;
-  const onlinePaymentsIncluded = selectedPackage !== 'Starter';
   const [trialEndsOn] = useState(() => {
     const key = `sims-trial-start-${currentUser?.schoolId || 'unassigned'}`;
     const savedStart = window.localStorage.getItem(key);
@@ -86,17 +86,6 @@ export const SubscriptionScreen: React.FC = () => {
   };
 
   const payWithClickPesa = async () => {
-    if (!onlinePaymentsIncluded) {
-      addNotification({
-        title: 'Online payments require Growth or Enterprise',
-        message: 'Upgrade the school package to enable ClickPesa fee payments.',
-        type: 'warning'
-      });
-      addAuditLog('Subscription payment requested', `${packageName} ${billingCycle} - TZS ${amountDue.toLocaleString()}.`);
-      return;
-    }
-
-
     setIsStartingPayment(true);
     try {
       const response = await apiFetch('/api/payments/checkout', {

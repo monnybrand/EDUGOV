@@ -133,6 +133,47 @@ const loadSchoolPackageEntitlements = async (client: SupabaseClient<any, any, an
   return { packageName, entitlements: getPackageEntitlements(packageName) };
 };
 
+const activateSchoolSubscription = async (
+  client: SupabaseClient<any, any, any>,
+  schoolId: string,
+  payment: SubscriptionPayment
+) => {
+  const { data: schoolRow } = await client
+    .from('schools')
+    .select('profile')
+    .eq('id', schoolId)
+    .maybeSingle();
+  const profile = schoolRow?.profile && typeof schoolRow.profile === 'object'
+    ? schoolRow.profile as Record<string, unknown>
+    : {};
+  const now = new Date();
+  const existingEnd = typeof profile.subscriptionEndsAt === 'string'
+    ? new Date(profile.subscriptionEndsAt)
+    : null;
+  const start = existingEnd && existingEnd > now ? existingEnd : now;
+  const end = new Date(start);
+  if (payment.billingCycle === 'yearly') {
+    end.setFullYear(end.getFullYear() + 1);
+  } else {
+    end.setMonth(end.getMonth() + 1);
+  }
+
+  await client
+    .from('schools')
+    .update({
+      profile: {
+        ...profile,
+        packageName: normalizePackageName(payment.packageName),
+        billingCycle: payment.billingCycle,
+        subscriptionStatus: 'Active',
+        subscriptionActivatedAt: now.toISOString(),
+        subscriptionEndsAt: end.toISOString()
+      },
+      updated_at: now.toISOString()
+    })
+    .eq('id', schoolId);
+};
+
 const isRateLimited = (ip: string) => {
   const now = Date.now();
   const recentRequests = (requestLog.get(ip) || []).filter(timestamp => now - timestamp < 60_000);
@@ -543,7 +584,16 @@ app.get('/api/system-owner/schools', async (request: Request, response: Response
   response.json({ schools });
 });
 
-app.post('/api/payments/confirm', (request: Request, response: Response) => {
+app.post('/api/payments/confirm', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to confirm a payment.' });
+    return;
+  }
+  if (user.user_metadata?.role !== 'system_owner') {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
   const paymentId = typeof request.body?.paymentId === 'string' ? request.body.paymentId.trim() : '';
   const payment = getSubscriptionPayment(paymentId);
   if (!payment) {
@@ -554,6 +604,8 @@ app.post('/api/payments/confirm', (request: Request, response: Response) => {
   payment.paidAt = new Date().toISOString();
   payment.providerReference = 'manual-owner-confirmation';
   updateSubscriptionPayment(payment);
+  const client = adminSupabaseClient();
+  if (client) await activateSchoolSubscription(client, payment.schoolId, payment);
   response.json({ payment });
 });
 
@@ -989,6 +1041,10 @@ app.post('/api/payments/webhook', async (request: Request, response: Response) =
     payment.status = 'failed';
   }
   updateSubscriptionPayment(payment);
+  if (payment.status === 'paid') {
+    const client = adminSupabaseClient();
+    if (client) await activateSchoolSubscription(client, payment.schoolId, payment);
+  }
   response.status(204).send();
 });
 
