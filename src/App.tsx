@@ -26,6 +26,7 @@ import { MinistryReportingScreen } from './components/screens/MinistryReportingS
 import { StaffManagementScreen } from './components/screens/StaffManagementScreen';
 import { PaymentSettingsScreen } from './components/screens/PaymentSettingsScreen';
 import { SecurityAuditScreen } from './components/screens/SecurityAuditScreen';
+import { LibraryScreen } from './components/screens/LibraryScreen';
 import { ReceiptModal } from './components/modals/ReceiptModal';
 import { ReportCardModal } from './components/modals/ReportCardModal';
 import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
@@ -125,6 +126,8 @@ const AppContent: React.FC = () => {
         return <MinistryReportingScreen />;
       case 'staff_management':
         return <StaffManagementScreen />;
+      case 'library':
+        return <LibraryScreen />;
       default:
         return <DashboardScreen />;
     }

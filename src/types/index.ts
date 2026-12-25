@@ -18,6 +18,7 @@ export type ScreenId =
   | 'invoicing_payments'
   | 'ministry_reporting'
   | 'staff_management'
+  | 'library'
   | 'security_audit';
 
 export type UserRole =
@@ -27,6 +28,7 @@ export type UserRole =
   | 'teacher'
   | 'bursar'
   | 'receptionist'
+  | 'librarian'
   | 'inspector'
   | 'parent'
   | 'student';
@@ -207,6 +209,34 @@ export interface AttendanceRecord {
   reason?: string;
   smsSentToParent: boolean;
   markedBy: string;
+}
+
+export interface LibraryBook {
+  id: string;
+  title: string;
+  author: string;
+  isbn?: string;
+  category: string;
+  totalCopies: number;
+  availableCopies: number;
+  shelfLocation: string;
+  status: 'Available' | 'Limited' | 'Unavailable';
+  addedAt: string;
+}
+
+export interface LibraryLoan {
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  studentId: string;
+  studentName: string;
+  admissionNumber: string;
+  issuedAt: string;
+  dueAt: string;
+  returnedAt?: string;
+  fineTzs: number;
+  status: 'Borrowed' | 'Overdue' | 'Returned';
+  issuedBy: string;
 }
 
 export interface FeeItem {

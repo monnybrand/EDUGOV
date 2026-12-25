@@ -1,10 +1,10 @@
 import type { ScreenId, UserRole } from '../types';
 
-export type SchoolSystemRole = 'admin' | 'teacher' | 'bursar' | 'receptionist';
+export type SchoolSystemRole = 'admin' | 'teacher' | 'bursar' | 'receptionist' | 'librarian';
 export type ManagedSystemRole = SchoolSystemRole | 'owner';
 
 export const SCHOOL_SYSTEM_ROLES: readonly SchoolSystemRole[] =
-  ['admin', 'teacher', 'bursar', 'receptionist'];
+  ['admin', 'teacher', 'bursar', 'receptionist', 'librarian'];
 
 export const CUSTOM_ROLE_SYSTEM_ROLES = SCHOOL_SYSTEM_ROLES;
 
@@ -20,21 +20,24 @@ export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
     'dashboard', 'student_directory', 'student_profile', 'register_student',
     'academic_performance', 'exam_marks_entry', 'attendance_tracking',
     'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments',
-    'ministry_reporting', 'payment_settings', 'staff_management', 'security_audit'
+    'ministry_reporting', 'payment_settings', 'staff_management', 'security_audit', 'library'
   ],
   owner: [
     'subscription', 'payment_settings', 'school_setup', 'dashboard',
     'student_directory', 'student_profile', 'register_student',
     'academic_performance', 'exam_marks_entry', 'attendance_tracking',
     'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments',
-    'ministry_reporting', 'staff_management', 'security_audit'
+    'ministry_reporting', 'staff_management', 'security_audit', 'library'
   ],
   admin: [
     'subscription', 'payment_settings', 'school_setup', 'dashboard',
     'student_directory', 'student_profile', 'register_student',
     'academic_performance', 'exam_marks_entry', 'attendance_tracking',
     'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments',
-    'ministry_reporting', 'staff_management', 'security_audit'
+    'ministry_reporting', 'staff_management', 'security_audit', 'library'
+  ],
+  librarian: [
+    'dashboard', 'library', 'student_directory', 'student_profile'
   ],
   teacher: [
     'dashboard', 'student_directory', 'student_profile',
@@ -60,6 +63,7 @@ export const ROLE_DEFAULT_SCREENS: Record<UserRole, ScreenId> = {
   teacher: 'exam_marks_entry',
   bursar: 'finance_overview',
   receptionist: 'student_directory',
+  librarian: 'library',
   inspector: 'ministry_reporting',
   parent: 'student_profile',
   student: 'student_profile'

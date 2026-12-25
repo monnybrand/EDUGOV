@@ -329,7 +329,7 @@ app.post('/api/staff/accounts', async (request, response) => {
     return;
   }
 
-  const allowedRoles = ['admin', 'teacher', 'bursar', 'receptionist'];
+  const allowedRoles = ['admin', 'teacher', 'bursar', 'receptionist', 'librarian'];
   const normalizedRole = normalizeSchoolSystemRole(role);
   if (!normalizedRole || !allowedRoles.includes(normalizedRole)) {
     response.status(400).json({ error: 'Invalid staff system role.' });
@@ -369,7 +369,7 @@ app.post('/api/staff/accounts', async (request, response) => {
   }
 
   const adminRoles = new Set(['owner', 'admin']);
-  const staffRoles = new Set(['teacher', 'bursar', 'receptionist']);
+  const staffRoles = new Set(['teacher', 'bursar', 'receptionist', 'librarian']);
   const adminSeatCount = (members || []).filter(member => adminRoles.has(member.role)).length;
   const staffSeatCount = (members || []).filter(member => staffRoles.has(member.role)).length;
 

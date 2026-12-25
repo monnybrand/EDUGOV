@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS school_records (
   school_id TEXT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
   collection TEXT NOT NULL CHECK (collection IN (
     'students', 'staff', 'feeStructure', 'invoices', 'transactions',
-    'attendanceRecords', 'examRecords', 'users', 'notifications', 'auditLogs'
+    'attendanceRecords', 'examRecords', 'libraryBooks', 'libraryLoans', 'users', 'notifications', 'auditLogs'
   )),
   record_id TEXT NOT NULL,
   payload_json TEXT NOT NULL CHECK (json_valid(payload_json)),

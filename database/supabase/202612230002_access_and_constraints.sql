@@ -3,7 +3,7 @@
 
 alter table public.school_members
   add constraint school_members_role_check
-  check (role in ('owner', 'admin', 'teacher', 'bursar', 'receptionist'));
+  check (role in ('owner', 'admin', 'teacher', 'bursar', 'receptionist', 'librarian'));
 
 create index if not exists school_members_auth_user_idx
   on public.school_members (auth_user_id);
@@ -65,7 +65,7 @@ begin
   if not public.is_school_admin(p_school_id) then
     raise exception 'Only a school owner or admin can provision staff';
   end if;
-  if p_role not in ('admin', 'teacher', 'bursar', 'receptionist') then
+  if p_role not in ('admin', 'teacher', 'bursar', 'receptionist', 'librarian') then
     raise exception 'Invalid staff role';
   end if;
 

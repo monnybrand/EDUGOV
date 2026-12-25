@@ -25,6 +25,7 @@ export const StudentDirectoryScreen: React.FC = () => {
     navigateTo, 
     setSelectedStudentId, 
     setActiveReportCardStudent, 
+    currentUser,
     t 
   } = useApp();
   const smsEnabled = hasEntitlement(school.packageName, 'sms');
@@ -88,14 +89,14 @@ export const StudentDirectoryScreen: React.FC = () => {
             <Download className="w-4 h-4 text-slate-500" />
             <span>{t("Export CSV", "Pakua CSV")}</span>
           </button>
-          <button
+          {currentUser?.role !== 'librarian' && <button
             id="btn-register-student-cta"
             onClick={() => navigateTo('register_student')}
             className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5"
           >
             <UserPlus className="w-4 h-4" />
             <span>{t("Register New Student", "Sajili Mwanafunzi Mpya")}</span>
-          </button>
+          </button>}
         </div>
       </div>
 

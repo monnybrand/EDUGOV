@@ -11,7 +11,7 @@ const storage = await import('../database/database.ts');
 const snapshot = (schoolId: string, admissionNumber: string) => ({
   school: { id: schoolId, classLevels: ['Form 1'], name: schoolId },
   students: [{ id: `${schoolId}-student`, admissionNumber, firstName: 'Asha', middleName: '', lastName: 'Moshi', gender: 'Female', dob: '2012-01-02', classLevel: 'Form 1', stream: 'A', category: 'Day Scholar', dateEnrolled: '2026-01-10', totalFeesInvoiced: 0, totalFeesPaid: 0, balanceDue: 0 }],
-  staff: [], feeStructure: [], invoices: [], transactions: [], attendanceRecords: [], examRecords: [], users: [], notifications: [], auditLogs: []
+  staff: [], feeStructure: [], invoices: [], transactions: [], attendanceRecords: [], examRecords: [], libraryBooks: [], libraryLoans: [], users: [], notifications: [], auditLogs: []
 });
 
 test('backup restore round-trip preserves separate schools', () => {

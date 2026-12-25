@@ -20,6 +20,7 @@ import {
   X,
   CreditCard
   ,School
+  ,BookOpen
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ScreenId } from '../../types';
@@ -111,6 +112,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
         { id: 'student_directory', label: '4. Student Directory', labelSw: '4. Orodha ya Wanafunzi', icon: Users },
         { id: 'student_profile', label: `5. Student Profile: ${selectedStudent ? selectedStudent.firstName : 'Amina'}`, labelSw: `5. Wasifu: ${selectedStudent ? selectedStudent.firstName : 'Amina'}`, icon: UserCheck, studentSpecific: true },
         { id: 'register_student', label: '6. Register New Student', labelSw: '6. Sajili Mwanafunzi Mpya', icon: UserPlus }
+        ,{ id: 'library', label: 'Library', labelSw: 'Maktaba', icon: BookOpen }
       ]
     },
     {
@@ -168,6 +170,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
         return { label: 'Accounts & GePG (Fedha)', color: 'bg-amber-950/80 text-amber-300 border-amber-800' };
       case 'receptionist':
         return { label: 'Admissions & Desk', color: 'bg-blue-950/80 text-blue-300 border-blue-800' };
+      case 'librarian':
+        return { label: 'Library Services', color: 'bg-teal-950/80 text-teal-300 border-teal-800' };
       case 'inspector':
         return { label: 'MoEST Quality Assurer', color: 'bg-teal-950/80 text-teal-300 border-teal-800' };
       case 'parent':

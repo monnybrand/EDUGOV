@@ -49,7 +49,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
     gender: '' as '' | 'Female' | 'Male',
     role: '',
     customRoleName: '',
-    customSystemRole: 'teacher' as 'admin' | 'teacher' | 'bursar' | 'receptionist',
+    customSystemRole: 'teacher' as 'admin' | 'teacher' | 'bursar' | 'receptionist' | 'librarian',
     systemRole: '',
     qualification: '',
     specialization: '',
@@ -128,9 +128,10 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
       return;
     }
 
-    const roleMap: Record<string, 'admin' | 'teacher' | 'bursar' | 'receptionist'> = {
+    const roleMap: Record<string, 'admin' | 'teacher' | 'bursar' | 'receptionist' | 'librarian'> = {
       'Accountant': 'bursar',
       'Receptionist': 'receptionist',
+      'Librarian': 'librarian',
       'Head of School': 'admin',
       'ICT Administrator': 'admin'
     };
@@ -195,6 +196,8 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
         ? ['dashboard', 'finance', 'invoicing', 'fees', 'reports']
         : systemRole === 'receptionist'
         ? ['dashboard', 'students', 'student_register', 'attendance', 'sms']
+        : systemRole === 'librarian'
+        ? ['dashboard', 'library', 'students']
         : systemRole === 'admin'
         ? ['dashboard', 'students', 'academics', 'finance', 'staff', 'reports', 'settings']
         : ['dashboard', 'academics', 'marks_entry', 'attendance']
@@ -229,7 +232,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
     onClose();
   };
 
-  const isAcademicTeacher = !['Accountant', 'Receptionist', 'Driver / Logistics', 'Security / Ward'].includes(formData.role);
+  const isAcademicTeacher = !['Accountant', 'Receptionist', 'Librarian', 'Driver / Logistics', 'Security / Ward'].includes(formData.role);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-xs overflow-y-auto">
@@ -361,6 +364,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
                     <option value="Teacher">Teacher (Mwalimu wa Somo)</option>
                     <option value="Accountant">Accountant / Bursar (Mhasibu / Fedha)</option>
                     <option value="Receptionist">Receptionist / Front Desk (Mapokezi / Mawasiliano)</option>
+                    <option value="Librarian">Librarian / Maktaba</option>
                     <option value="Head of School">Head of School / Principal (Mkuu wa Shule)</option>
                     <option value="Academic Master">Academic Master (Mkuu wa Taaluma)</option>
                     <option value="Discipline Master">Discipline Master (Mkuu wa Nidhamu)</option>
@@ -392,12 +396,13 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
                       </label>
                       <select
                         value={formData.customSystemRole}
-                        onChange={event => setFormData(prev => ({ ...prev, customSystemRole: event.target.value as 'admin' | 'teacher' | 'bursar' | 'receptionist' }))}
+                        onChange={event => setFormData(prev => ({ ...prev, customSystemRole: event.target.value as 'admin' | 'teacher' | 'bursar' | 'receptionist' | 'librarian' }))}
                         className="w-full p-2.5 bg-white border border-slate-300 rounded-xl font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
                       >
                         <option value="teacher">Teacher / Academic access</option>
                         <option value="bursar">Bursar / Finance access</option>
                         <option value="receptionist">Receptionist / Student registration access</option>
+                        <option value="librarian">Librarian / Library and student directory access</option>
                         <option value="admin">Administrator / Full school access</option>
                       </select>
                       <p className="mt-1 text-[10px] text-slate-500">Custom name is descriptive. Permissions use the selected system level.</p>

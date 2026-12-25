@@ -9,10 +9,11 @@ import {
 import { matchesAssignedClass, matchesTeachingSubject } from '../src/lib/teacherAssignments.ts';
 import type { Student } from '../src/types/index.ts';
 
-test('custom roles only map to the four school staff roles', () => {
-  assert.deepEqual([...CUSTOM_ROLE_SYSTEM_ROLES], ['admin', 'teacher', 'bursar', 'receptionist']);
+test('custom roles map to five unique school staff roles', () => {
+  assert.deepEqual([...CUSTOM_ROLE_SYSTEM_ROLES], ['admin', 'teacher', 'bursar', 'receptionist', 'librarian']);
   assert.equal(normalizeSchoolSystemRole('Teacher'), 'teacher');
   assert.equal(normalizeSchoolSystemRole('bursar'), 'bursar');
+  assert.equal(normalizeSchoolSystemRole('librarian'), 'librarian');
   assert.equal(normalizeSchoolSystemRole('owner'), null);
   assert.equal(normalizeSchoolSystemRole('system_owner'), null);
 });
@@ -28,6 +29,13 @@ test('school role menus use least-privilege module restrictions', () => {
   assert.equal(ROLE_PERMISSIONS.receptionist.includes('register_student'), true);
   assert.equal(ROLE_PERMISSIONS.receptionist.includes('staff_management'), false);
   assert.equal(ROLE_DEFAULT_SCREENS.receptionist, 'student_directory');
+  assert.equal(ROLE_PERMISSIONS.librarian.includes('library'), true);
+  assert.equal(ROLE_PERMISSIONS.librarian.includes('student_directory'), true);
+  assert.equal(ROLE_PERMISSIONS.librarian.includes('staff_management'), false);
+  assert.equal(ROLE_PERMISSIONS.librarian.includes('finance_overview'), false);
+  assert.equal(ROLE_PERMISSIONS.teacher.includes('library'), false);
+  assert.equal(ROLE_PERMISSIONS.owner.includes('library'), true);
+  assert.equal(ROLE_PERMISSIONS.admin.includes('library'), true);
 });
 
 test('teacher assignment matching is restricted to class and subject', () => {

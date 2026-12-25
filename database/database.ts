@@ -24,6 +24,8 @@ const collections = [
   'transactions',
   'attendanceRecords',
   'examRecords',
+  'libraryBooks',
+  'libraryLoans',
   'users',
   'notifications',
   'auditLogs'
@@ -169,6 +171,22 @@ const validateDataSnapshot = (snapshot: DataSnapshot): void => {
           throw new Error(`Exam record ${record.id} must satisfy CA /30 + final exam /70 = total /100.`);
         }
       }
+      if (collection === 'libraryBooks') {
+        if (typeof record.title !== 'string' || !record.title.trim() || typeof record.author !== 'string' || !record.author.trim()) {
+          throw new Error(`Library book ${record.id} requires a title and author.`);
+        }
+        if (!Number.isInteger(record.totalCopies) || Number(record.totalCopies) < 0 || !Number.isInteger(record.availableCopies) || Number(record.availableCopies) < 0 || Number(record.availableCopies) > Number(record.totalCopies)) {
+          throw new Error(`Library book ${record.id} has invalid copy totals.`);
+        }
+      }
+      if (collection === 'libraryLoans') {
+        if (typeof record.bookId !== 'string' || !record.bookId.trim() || typeof record.studentId !== 'string' || !record.studentId.trim()) {
+          throw new Error(`Library loan ${record.id} requires a book and student.`);
+        }
+        if (!isIsoDate(record.issuedAt) || !isIsoDate(record.dueAt) || !isNonNegativeAmount(record.fineTzs)) {
+          throw new Error(`Library loan ${record.id} has invalid dates or fine.`);
+        }
+      }
       JSON.stringify(record);
     });
   });
@@ -182,6 +200,11 @@ const validateDataSnapshot = (snapshot: DataSnapshot): void => {
   referencesStudent('transactions');
   referencesStudent('attendanceRecords');
   referencesStudent('examRecords');
+  const bookIds = new Set(snapshot.libraryBooks.map(record => record.id));
+  snapshot.libraryLoans.forEach(record => {
+    if (!bookIds.has(String(record.bookId))) throw new Error(`Library loan ${record.id} references an unknown book.`);
+    if (!studentIds.has(String(record.studentId))) throw new Error(`Library loan ${record.id} references an unknown student.`);
+  });
 };
 
 const writeSnapshot = (snapshot: DataSnapshot, now: string): void => {

@@ -12,7 +12,9 @@ import {
   NotificationItem, 
   Language,
   AttendanceRecord,
-  ExamRecord
+  ExamRecord,
+  LibraryBook,
+  LibraryLoan
   ,AuditLogEntry
 } from '../types';
 import { 
@@ -115,6 +117,13 @@ interface AppContextType {
   examRecords: ExamRecord[];
   saveExamRecord: (record: ExamRecord) => void;
 
+  // Library
+  libraryBooks: LibraryBook[];
+  libraryLoans: LibraryLoan[];
+  saveLibraryBook: (book: LibraryBook) => void;
+  deleteLibraryBook: (id: string) => void;
+  saveLibraryLoan: (loan: LibraryLoan) => void;
+
   // Notifications
   notifications: NotificationItem[];
   markNotificationRead: (id: string) => void;
@@ -149,6 +158,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [examRecords, setExamRecords] = useState<ExamRecord[]>([]);
+  const [libraryBooks, setLibraryBooks] = useState<LibraryBook[]>([]);
+  const [libraryLoans, setLibraryLoans] = useState<LibraryLoan[]>([]);
   const [activeReceipt, setActiveReceipt] = useState<PaymentTransaction | null>(null);
   const [activeReportCardStudent, setActiveReportCardStudent] = useState<Student | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
@@ -181,6 +192,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             transactions: readLocal<PaymentTransaction[]>('sims-local-transactions-v1', []),
             attendanceRecords: readLocal<AttendanceRecord[]>('sims-local-attendance-v1', []),
             examRecords: readLocal<ExamRecord[]>('sims-local-exams-v1', []),
+            libraryBooks: [],
+            libraryLoans: [],
             users: [],
             notifications: [],
             auditLogs: []
@@ -209,6 +222,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setInvoices(snapshot.invoices || []);
           setAttendanceRecords(snapshot.attendanceRecords || []);
           setExamRecords(snapshot.examRecords || []);
+          setLibraryBooks(snapshot.libraryBooks || []);
+          setLibraryLoans(snapshot.libraryLoans || []);
           setNotifications(snapshot.notifications || []);
           setAuditLogs(snapshot.auditLogs || []);
         }
@@ -238,6 +253,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         transactions,
         attendanceRecords,
         examRecords,
+        libraryBooks,
+        libraryLoans,
         users: [],
         notifications,
         auditLogs
@@ -248,7 +265,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setDatabaseStatus('connected');
       })
       .catch(() => setDatabaseStatus('unavailable'));
-  }, [databaseLoaded, currentUser?.schoolId, school, students, staff, feeStructure, invoices, transactions, attendanceRecords, examRecords, notifications, auditLogs]);
+  }, [databaseLoaded, currentUser?.schoolId, school, students, staff, feeStructure, invoices, transactions, attendanceRecords, examRecords, libraryBooks, libraryLoans, notifications, auditLogs]);
 
   const selectedStudent = students.find(s => s.id === selectedStudentId) || students[0];
 
@@ -376,7 +393,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const membership = memberships[0];
     const candidateRole = membership.role;
-    if (!['owner', 'admin', 'teacher', 'bursar', 'receptionist'].includes(candidateRole)) {
+    if (!['owner', 'admin', 'teacher', 'bursar', 'receptionist', 'librarian'].includes(candidateRole)) {
       await supabase.auth.signOut();
       return { success: false, targetScreen: 'login', role: 'teacher' };
     }
@@ -387,7 +404,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : '';
     const roleTitle = customRoleName || (role === 'owner' || role === 'admin'
       ? 'School Administrator'
-      : role);
+      : role === 'librarian'
+        ? 'Librarian'
+        : role);
     const { data: school } = await supabase
       .from('schools')
       .select('profile')
@@ -458,6 +477,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (transactionRecords?.length) {
       setTransactions(transactionRecords.map(record => record.payload).filter(Boolean));
     }
+    const { data: libraryBookRecords } = await supabase
+      .from('school_records')
+      .select('payload')
+      .eq('school_id', membership.school_id)
+      .eq('collection', 'libraryBooks');
+    if (libraryBookRecords?.length) setLibraryBooks(libraryBookRecords.map(record => record.payload).filter(Boolean));
+    const { data: libraryLoanRecords } = await supabase
+      .from('school_records')
+      .select('payload')
+      .eq('school_id', membership.school_id)
+      .eq('collection', 'libraryLoans');
+    if (libraryLoanRecords?.length) setLibraryLoans(libraryLoanRecords.map(record => record.payload).filter(Boolean));
     const targetScreen = getDefaultScreenForRole(role);
     setCurrentUser({
       id: data.user.id,
@@ -986,6 +1017,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const saveLibraryBook = (book: LibraryBook) => {
+    setLibraryBooks(prev => [book, ...prev.filter(existing => existing.id !== book.id)]);
+    if (supabase && currentUser?.schoolId) {
+      void supabase.from('school_records').upsert({
+        school_id: currentUser.schoolId,
+        collection: 'libraryBooks',
+        record_id: book.id,
+        payload: book,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'school_id,collection,record_id' });
+    }
+  };
+
+  const deleteLibraryBook = (id: string) => {
+    setLibraryBooks(prev => prev.filter(book => book.id !== id));
+    if (supabase && currentUser?.schoolId) {
+      void supabase.from('school_records')
+        .delete()
+        .eq('school_id', currentUser.schoolId)
+        .eq('collection', 'libraryBooks')
+        .eq('record_id', id);
+    }
+  };
+
+  const saveLibraryLoan = (loan: LibraryLoan) => {
+    setLibraryLoans(prev => [loan, ...prev.filter(existing => existing.id !== loan.id)]);
+    if (supabase && currentUser?.schoolId) {
+      void supabase.from('school_records').upsert({
+        school_id: currentUser.schoolId,
+        collection: 'libraryLoans',
+        record_id: loan.id,
+        payload: loan,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'school_id,collection,record_id' });
+    }
+  };
+
   return (
     <AppContext.Provider value={{
       activeScreen,
@@ -1027,6 +1095,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       markAttendance,
       examRecords,
       saveExamRecord,
+      libraryBooks,
+      libraryLoans,
+      saveLibraryBook,
+      deleteLibraryBook,
+      saveLibraryLoan,
       notifications,
       markNotificationRead,
       dismissNotification,
