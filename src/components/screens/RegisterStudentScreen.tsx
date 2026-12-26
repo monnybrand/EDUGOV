@@ -18,6 +18,8 @@ import { Student } from '../../types';
 import { supabase } from '../../lib/supabase';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
 import { assignStudentToClass } from '../../lib/classAssignment';
+import { apiFetch } from '../../lib/api';
+import { generateTemporaryPassword } from '../../lib/studentPortal';
 
 export const RegisterStudentScreen: React.FC = () => {
   const { addStudent, navigateTo, school, students, feeStructure, currentUser, t, addNotification } = useApp();
@@ -25,6 +27,8 @@ export const RegisterStudentScreen: React.FC = () => {
   const [step, setStep] = useState<number>(1);
   const [avatarUrl, setAvatarUrl] = useState<string>('');
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [createPortalAccount, setCreatePortalAccount] = useState(true);
+  const [temporaryPassword, setTemporaryPassword] = useState(generateTemporaryPassword);
 
   const handlePassportUpload = async (file: File) => {
     setIsUploadingPhoto(true);
@@ -176,6 +180,44 @@ export const RegisterStudentScreen: React.FC = () => {
           type: 'error'
         });
         return;
+      }
+
+      if (createPortalAccount) {
+        try {
+          const response = await apiFetch('/api/student-portal/accounts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              schoolId: currentUser.schoolId,
+              studentId: created.id,
+              temporaryPassword
+            })
+          });
+          const portal = await response.json().catch(() => null) as {
+            portalUsername?: string;
+            temporaryPassword?: string;
+            error?: string;
+          } | null;
+          if (!response.ok || !portal?.portalUsername) {
+            addNotification({
+              title: 'Student portal activation failed',
+              message: portal?.error || 'The student was saved, but its shared account could not be activated.',
+              type: 'error'
+            });
+          } else {
+            addNotification({
+              title: 'Student & guardian account activated',
+              message: `Portal username: ${portal.portalUsername} • Temporary password: ${portal.temporaryPassword} • Give these credentials to the guardian and student; password change is required on first login.`,
+              type: 'success'
+            });
+          }
+        } catch (error) {
+          addNotification({
+            title: 'Student portal activation failed',
+            message: error instanceof Error ? error.message : 'The account could not be activated.',
+            type: 'error'
+          });
+        }
       }
     }
 
@@ -526,6 +568,40 @@ export const RegisterStudentScreen: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900 border-b border-slate-200 pb-2">
                 {t("Step 3: Guardian Details & GePG Invoicing", "Hatua ya 3: Mzazi na Ankara ya GePG")}
               </h3>
+
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-3">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={createPortalAccount}
+                    onChange={event => setCreatePortalAccount(event.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded text-emerald-600"
+                  />
+                  <span>
+                    <strong className="block text-emerald-900">
+                      {t("Create / activate shared student & guardian account", "Unda / wezesha akaunti ya mwanafunzi na mzazi")}
+                    </strong>
+                    <span className="block text-slate-600">
+                      {t("One surname-based portal username is assigned for both the student and guardian. The guardian phone is contact information only and is never used as the password.", "Jina moja la portal linalotokana na ukoo hutumika kwa mwanafunzi na mzazi. Simu ya mzazi ni mawasiliano pekee, si nenosiri.")}
+                    </span>
+                  </span>
+                </label>
+                {createPortalAccount && (
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      {t("Administrator-assigned temporary password", "Nenosiri la muda lililopewa na msimamizi")} *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={12}
+                      value={temporaryPassword}
+                      onChange={event => setTemporaryPassword(event.target.value)}
+                      className="w-full p-2.5 bg-white border border-emerald-300 rounded-lg font-mono text-slate-900"
+                    />
+                  </div>
+                )}
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>

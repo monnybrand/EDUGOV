@@ -71,7 +71,7 @@ interface AppContextType {
   databaseStatus: 'connecting' | 'connected' | 'unavailable';
   enterLocalWorkspace: () => void;
   setCurrentUser: (user: User | null) => void;
-  loginWithEmail: (email: string, password?: string) => Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string }>;
+  loginWithEmail: (email: string, password?: string) => Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean }>;
   signUpSchoolOwner: (fullName: string, email: string, password: string, schoolName: string) => Promise<{ success: boolean; needsEmailConfirmation: boolean; error?: string }>;
   logout: () => void;
   language: Language;
@@ -328,9 +328,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const loginWithEmail = async (email: string, password?: string): Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string }> => {
+  const loginWithEmail = async (email: string, password?: string): Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean }> => {
     if (!supabase || !password) return { success: false, targetScreen: 'login', role: 'teacher', error: 'Supabase is not configured or the password is missing.' };
-    const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+
+    let authData: Awaited<ReturnType<typeof supabase.auth.signInWithPassword>>['data'] | null = null;
+    let authError: Awaited<ReturnType<typeof supabase.auth.signInWithPassword>>['error'] = null;
+    let portalSession: { mustChangePassword?: boolean; schoolId?: string; studentId?: string } | null = null;
+
+    if (!email.trim().includes('@')) {
+      const response = await apiFetch('/api/auth/portal/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ portalUsername: email.trim(), password })
+      });
+      const result = await response.json().catch(() => null) as {
+        accessToken?: string;
+        refreshToken?: string;
+        expiresAt?: number;
+        user?: any;
+        mustChangePassword?: boolean;
+        schoolId?: string;
+        studentId?: string;
+        error?: string;
+      } | null;
+      if (!response.ok || !result?.accessToken || !result.refreshToken) {
+        return { success: false, targetScreen: 'login', role: 'student', error: result?.error || 'The portal username or password is incorrect.' };
+      }
+      const sessionResult = await supabase.auth.setSession({
+        access_token: result.accessToken,
+        refresh_token: result.refreshToken
+      });
+      authError = sessionResult.error;
+      authData = sessionResult.data;
+      portalSession = result;
+    } else {
+      const result = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      authData = result.data;
+      authError = result.error;
+    }
+    const data = authData;
+    const error = authError;
     if (error || !data.user) {
       const message = error?.message?.toLowerCase() || '';
       if (message.includes('email not confirmed')) {
@@ -393,7 +430,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const membership = memberships[0];
     const candidateRole = membership.role;
-    if (!['owner', 'admin', 'teacher', 'bursar', 'receptionist', 'librarian'].includes(candidateRole)) {
+    if (!['owner', 'admin', 'teacher', 'bursar', 'receptionist', 'librarian', 'student', 'parent'].includes(candidateRole)) {
       await supabase.auth.signOut();
       return { success: false, targetScreen: 'login', role: 'teacher' };
     }
@@ -406,6 +443,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? 'School Administrator'
       : role === 'librarian'
         ? 'Librarian'
+        : role === 'student'
+          ? 'Student / Guardian'
+          : role === 'parent'
+            ? 'Parent / Guardian'
         : role);
     const { data: school } = await supabase
       .from('schools')
@@ -499,9 +540,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       roleTitle,
       avatar: data.user.user_metadata?.avatar_url || '',
       schoolId: membership.school_id,
-      schoolName
+      schoolName,
+      studentId: portalSession?.studentId || (typeof data.user.user_metadata?.student_id === 'string'
+        ? data.user.user_metadata.student_id
+        : undefined)
     });
-    setActiveScreen(targetScreen);
+    const mustChangePassword = portalSession?.mustChangePassword
+      ?? data.user.user_metadata?.must_change_password === true;
+    setActiveScreen(mustChangePassword ? 'login' : targetScreen);
     setAuditLogs(prev => [{
       id: `audit_${Date.now()}`,
       action: 'Login',
@@ -509,7 +555,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       actor: data.user.email || email.trim(),
       time: new Date().toLocaleString()
     }, ...prev].slice(0, 500));
-    return { success: true, targetScreen, role };
+    return {
+      success: true,
+      targetScreen,
+      role,
+      mustChangePassword
+    };
   };
 
   const signUpSchoolOwner = async (

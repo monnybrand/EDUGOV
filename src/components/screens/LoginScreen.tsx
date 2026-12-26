@@ -15,6 +15,7 @@ import {
   UserCheck
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { apiFetch } from '../../lib/api';
 
 export const LoginScreen: React.FC = () => {
   const { loginWithEmail, signUpSchoolOwner, navigateTo, t, addNotification } = useApp();
@@ -27,9 +28,45 @@ export const LoginScreen: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPasswordReset, setIsPasswordReset] = useState(false);
   const [isCreatingSchoolAccount, setIsCreatingSchoolAccount] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+
+  const handleChangePassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (newPassword.length < 12) {
+      addNotification({ title: t('Password too short', 'Nenosiri ni fupi'), message: t('Use at least 12 characters.', 'Tumia herufi angalau 12.'), type: 'warning' });
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      addNotification({ title: t('Passwords do not match', 'Nenosiri hazifanani'), message: t('Re-enter the new password.', 'Weka tena nenosiri jipya.'), type: 'warning' });
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const response = await apiFetch('/api/auth/portal/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ newPassword })
+      });
+      const result = await response.json().catch(() => null) as { success?: boolean; error?: string } | null;
+      if (!response.ok || !result?.success) {
+        addNotification({ title: t('Password change failed', 'Kubadilisha nenosiri kumeshindikana'), message: result?.error || t('Could not update the password.', 'Haikuwezekana kubadilisha nenosiri.'), type: 'error' });
+        return;
+      }
+      setMustChangePassword(false);
+      setPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      addNotification({ title: t('Password updated', 'Nenosiri limesasishwa'), message: t('You may continue using the student/guardian portal.', 'Unaweza kuendelea kutumia mfumo wa mwanafunzi/mzazi.'), type: 'success' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mustChangePassword) return;
     if (!email.trim()) return;
 
     setIsSubmitting(true);
@@ -78,6 +115,15 @@ export const LoginScreen: React.FC = () => {
       const result = await loginWithEmail(email, password);
 
       if (result.success) {
+        if (result.mustChangePassword) {
+          setMustChangePassword(true);
+          addNotification({
+            title: t('Change temporary password', 'Badilisha nenosiri la muda'),
+            message: t('For security, choose a new password before continuing.', 'Kwa usalama, chagua nenosiri jipya kabla ya kuendelea.'),
+            type: 'warning'
+          });
+          return;
+        }
         const targetTitle = 
           result.role === 'parent' ? 'Parent & Guardian Portal' :
           result.role === 'student' ? 'Student / Child Portal' :
@@ -131,6 +177,39 @@ export const LoginScreen: React.FC = () => {
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/40 space-y-5">
           
           <form onSubmit={handleSubmit} className="space-y-4">
+            {mustChangePassword && (
+              <div className="space-y-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
+                <h2 className="text-sm font-bold text-amber-200">
+                  {t('Set a new portal password', 'Weka nenosiri jipya')}
+                </h2>
+                <input
+                  type="password"
+                  required
+                  minLength={12}
+                  value={newPassword}
+                  onChange={event => setNewPassword(event.target.value)}
+                  placeholder={t('New password (12+ characters)', 'Nenosiri jipya (herufi 12+)')}
+                  className="w-full px-4 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={12}
+                  value={confirmNewPassword}
+                  onChange={event => setConfirmNewPassword(event.target.value)}
+                  placeholder={t('Confirm new password', 'Thibitisha nenosiri jipya')}
+                  className="w-full px-4 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleChangePassword}
+                  disabled={isSubmitting}
+                  className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold"
+                >
+                  {t('Change Password', 'Badilisha Nenosiri')}
+                </button>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-950 p-1">
               <button
                 type="button"
@@ -178,7 +257,7 @@ export const LoginScreen: React.FC = () => {
             {/* Username / Email / Admission No Field */}
             <div className="space-y-1.5">
               <label htmlFor="input-login-email" className="block text-xs font-semibold text-slate-200">
-                {t("Email address", "Barua pepe")}
+                {t("Email address or student/guardian portal username", "Barua pepe au jina la portal")}
               </label>
               <div className="relative">
                 <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />

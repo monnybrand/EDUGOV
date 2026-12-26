@@ -47,3 +47,24 @@ before using a production backup.
 The payload column is a transitional transport format. Normalize students,
 invoices/transactions, and attendance into relational tables before building
 cross-school reporting or high-volume operational reporting.
+
+
+Automated Supabase backup scheduling and restore verification
+Staff account ban/deactivate in Supabase without profile deletion
+Password reset/offboarding action from the administrator UI
+Parent/guardian consent fields during admission
+Uniform audit coverage for every exam, attendance, fee, and staff mutation
+AES-GCM or external secret-vault encryption instead of the current secret-encryption implementation
+
+## Shared student/guardian portal
+
+Apply `202612260002_student_portal.sql` after the earlier migrations. It adds
+`student_portal_accounts`, allows `student` and `parent` membership roles, and
+restricts portal-read access to the mapped student and appropriate fee/
+attendance/exam records. Passwords are held only by Supabase Auth and never in
+the mapping or JSON record tables.
+
+Administrators, owners, and receptionists can activate an account from student
+registration. The server generates or accepts a temporary password and a
+school-scoped surname/admission fallback username. The account must change that
+password before continuing. The guardian phone remains contact data only.

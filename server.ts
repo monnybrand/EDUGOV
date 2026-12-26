@@ -19,6 +19,7 @@ import {
 } from './database/database';
 import { getPackageEntitlements, normalizePackageName } from './src/lib/packages';
 import { normalizeSchoolSystemRole } from './src/lib/roles';
+import { buildPortalUsername, normalizePortalText } from './src/lib/studentPortal';
 
 const app = express();
 const port = Number(process.env.PORT || process.env.API_PORT || 8787);
@@ -496,6 +497,251 @@ app.post('/api/staff/accounts', async (request, response) => {
     role: normalizedRole,
     customRoleName: customRoleName || null
   });
+});
+
+app.post('/api/student-portal/accounts', async (request, response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in before creating a student portal account.' });
+    return;
+  }
+  if (!supabaseUrl || !supabaseSecretKey) {
+    response.status(503).json({ error: 'Server authentication provider is not configured.' });
+    return;
+  }
+
+  const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
+  const studentId = typeof request.body?.studentId === 'string' ? request.body.studentId.trim() : '';
+  const assignedPassword = typeof request.body?.temporaryPassword === 'string'
+    ? request.body.temporaryPassword
+    : '';
+
+  if (!schoolId || !studentId) {
+    response.status(400).json({ error: 'School and student identifiers are required.' });
+    return;
+  }
+  if (assignedPassword && (assignedPassword.length < 12 || assignedPassword.length > 128)) {
+    response.status(400).json({ error: 'Temporary passwords must contain 12 to 128 characters.' });
+    return;
+  }
+
+  const adminClient = createClient(supabaseUrl, supabaseSecretKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+  const { data: membership, error: membershipError } = await adminClient
+    .from('school_members')
+    .select('role')
+    .eq('school_id', schoolId)
+    .eq('auth_user_id', user.id)
+    .maybeSingle();
+  if (membershipError || !membership || !['owner', 'admin', 'receptionist'].includes(membership.role)) {
+    response.status(403).json({ error: 'Only a school owner, administrator, or receptionist can activate student portal accounts.' });
+    return;
+  }
+
+  const { data: studentRecord, error: studentError } = await adminClient
+    .from('school_records')
+    .select('payload')
+    .eq('school_id', schoolId)
+    .eq('collection', 'students')
+    .eq('record_id', studentId)
+    .maybeSingle();
+  if (studentError || !studentRecord?.payload) {
+    response.status(404).json({ error: 'Registered student not found in this school.' });
+    return;
+  }
+  const student = studentRecord.payload as Record<string, unknown>;
+  const surname = typeof student.lastName === 'string' ? student.lastName : '';
+  const admissionNumber = typeof student.admissionNumber === 'string' ? student.admissionNumber : '';
+  const firstName = typeof student.firstName === 'string' ? student.firstName : '';
+
+  const { data: existing } = await adminClient
+    .from('student_portal_accounts')
+    .select('auth_user_id, portal_username, internal_email')
+    .eq('school_id', schoolId)
+    .eq('student_id', studentId)
+    .maybeSingle();
+
+  const nonce = crypto.randomBytes(4).toString('hex').toUpperCase();
+  const portalUsername = existing?.portal_username || buildPortalUsername(surname, admissionNumber, schoolId, nonce);
+  const internalEmail = existing?.internal_email || `${normalizePortalText(`${schoolId}-${portalUsername}`)}@portal.edugov.local`;
+  const temporaryPassword = assignedPassword || `Portal-${crypto.randomBytes(12).toString('base64url')}-9`;
+
+  let authUserId = existing?.auth_user_id as string | undefined;
+  if (authUserId) {
+    const { error: passwordError } = await adminClient.auth.admin.updateUserById(authUserId, {
+      password: temporaryPassword,
+      email_confirm: true,
+      user_metadata: {
+        role: 'student',
+        portal_shared_role: 'student_parent',
+        full_name: `${firstName} ${surname}`.trim(),
+        school_id: schoolId,
+        student_id: studentId,
+        must_change_password: true
+      }
+    });
+    if (passwordError) {
+      response.status(400).json({ error: passwordError.message || 'Could not activate the existing portal account.' });
+      return;
+    }
+  } else {
+    const { data: created, error: createError } = await adminClient.auth.admin.createUser({
+      email: internalEmail,
+      password: temporaryPassword,
+      email_confirm: true,
+      user_metadata: {
+        role: 'student',
+        portal_shared_role: 'student_parent',
+        full_name: `${firstName} ${surname}`.trim(),
+        school_id: schoolId,
+        student_id: studentId,
+        must_change_password: true
+      }
+    });
+    if (createError || !created.user) {
+      response.status(createError?.status === 429 ? 429 : 400).json({
+        error: createError?.message || 'Could not create the student/guardian account.'
+      });
+      return;
+    }
+    authUserId = created.user.id;
+  }
+
+  const { error: membershipWriteError } = await adminClient
+    .from('school_members')
+    .upsert(
+      { school_id: schoolId, auth_user_id: authUserId, role: 'student' },
+      { onConflict: 'school_id,auth_user_id' }
+    );
+  if (membershipWriteError) {
+    if (!existing) await adminClient.auth.admin.deleteUser(authUserId);
+    response.status(400).json({ error: 'The portal account was created but could not be linked to the school.' });
+    return;
+  }
+
+  const { error: mappingError } = await adminClient
+    .from('student_portal_accounts')
+    .upsert({
+      school_id: schoolId,
+      student_id: studentId,
+      auth_user_id: authUserId,
+      portal_username: portalUsername,
+      internal_email: internalEmail,
+      status: 'active',
+      must_change_password: true,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'school_id,student_id' });
+  if (mappingError) {
+    if (!existing) await adminClient.auth.admin.deleteUser(authUserId);
+    response.status(400).json({ error: 'The account was created but could not be mapped to the student.' });
+    return;
+  }
+
+  response.status(201).json({
+    authUserId,
+    portalUsername,
+    temporaryPassword,
+    mustChangePassword: true,
+    role: 'student',
+    sharedRoles: ['student', 'parent']
+  });
+});
+
+app.post('/api/auth/portal/login', async (request, response) => {
+  if (!supabaseUrl || !supabasePublishableKey || !supabaseSecretKey) {
+    response.status(503).json({ error: 'Portal authentication is not configured.' });
+    return;
+  }
+  const portalUsername = typeof request.body?.portalUsername === 'string'
+    ? normalizePortalText(request.body.portalUsername)
+    : '';
+  const password = typeof request.body?.password === 'string' ? request.body.password : '';
+  if (!portalUsername || !password) {
+    response.status(400).json({ error: 'Portal username and password are required.' });
+    return;
+  }
+
+  const adminClient = createClient(supabaseUrl, supabaseSecretKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+  const { data: mapping, error: mappingError } = await adminClient
+    .from('student_portal_accounts')
+    .select('school_id, student_id, internal_email, status, must_change_password')
+    .eq('portal_username', portalUsername)
+    .eq('status', 'active')
+    .maybeSingle();
+  if (mappingError || !mapping) {
+    response.status(401).json({ error: 'The portal username or password is incorrect.' });
+    return;
+  }
+
+  const authClient = createClient(supabaseUrl, supabasePublishableKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+  const { data, error } = await authClient.auth.signInWithPassword({
+    email: mapping.internal_email,
+    password
+  });
+  if (error || !data.session || !data.user) {
+    response.status(401).json({ error: 'The portal username or password is incorrect.' });
+    return;
+  }
+
+  response.json({
+    accessToken: data.session.access_token,
+    refreshToken: data.session.refresh_token,
+    expiresAt: data.session.expires_at,
+    user: data.user,
+    schoolId: mapping.school_id,
+    studentId: mapping.student_id,
+    mustChangePassword: mapping.must_change_password,
+    role: 'student',
+    sharedRoles: ['student', 'parent']
+  });
+});
+
+app.post('/api/auth/portal/change-password', async (request, response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in before changing the portal password.' });
+    return;
+  }
+  if (!supabaseUrl || !supabaseSecretKey) {
+    response.status(503).json({ error: 'Portal authentication is not configured.' });
+    return;
+  }
+  const newPassword = typeof request.body?.newPassword === 'string' ? request.body.newPassword : '';
+  if (newPassword.length < 12 || newPassword.length > 128) {
+    response.status(400).json({ error: 'Choose a password containing 12 to 128 characters.' });
+    return;
+  }
+  const adminClient = createClient(supabaseUrl, supabaseSecretKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+  const { data: mapping, error: mappingError } = await adminClient
+    .from('student_portal_accounts')
+    .select('auth_user_id')
+    .eq('auth_user_id', user.id)
+    .eq('status', 'active')
+    .maybeSingle();
+  if (mappingError || !mapping) {
+    response.status(403).json({ error: 'Only a student/guardian portal account can change this password.' });
+    return;
+  }
+  const { error: passwordError } = await adminClient.auth.admin.updateUserById(user.id, {
+    password: newPassword,
+    user_metadata: { ...user.user_metadata, must_change_password: false }
+  });
+  if (passwordError) {
+    response.status(400).json({ error: passwordError.message || 'Could not change the password.' });
+    return;
+  }
+  await adminClient
+    .from('student_portal_accounts')
+    .update({ must_change_password: false, updated_at: new Date().toISOString() })
+    .eq('auth_user_id', user.id);
+  response.json({ success: true });
 });
 
 app.get('/api/data', async (request: Request, response: Response) => {
