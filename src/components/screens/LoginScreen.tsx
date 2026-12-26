@@ -112,7 +112,19 @@ export const LoginScreen: React.FC = () => {
         return;
       }
 
-      const result = await loginWithEmail(email, password);
+      let result;
+      try {
+        result = await loginWithEmail(email, password);
+      } catch (error) {
+        addNotification({
+          title: t('Sign-in service unavailable', 'Huduma ya kuingia haipatikani'),
+          message: error instanceof Error
+            ? error.message
+            : t('Could not connect to the sign-in service. Check your connection and try again.', 'Imeshindikana kuunganisha huduma ya kuingia. Angalia mtandao kisha ujaribu tena.'),
+          type: 'error'
+        });
+        return;
+      }
 
       if (result.success) {
         if (result.mustChangePassword) {

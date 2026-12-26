@@ -424,16 +424,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .eq('auth_user_id', data.user.id)
       .limit(1);
 
-    if (membershipError || !memberships?.length) {
-      await supabase.auth.signOut();
-      return { success: false, targetScreen: 'login', role: 'teacher' };
+    if (membershipError) {
+      await supabase.auth.signOut({ scope: 'local' });
+      return {
+        success: false,
+        targetScreen: 'login',
+        role: 'teacher',
+        error: `Your account signed in, but school access could not be verified (${membershipError.code || 'request failed'}): ${membershipError.message}`
+      };
+    }
+    if (!memberships?.length) {
+      await supabase.auth.signOut({ scope: 'local' });
+      return {
+        success: false,
+        targetScreen: 'login',
+        role: 'teacher',
+        error: 'Your account is not linked to a school. Ask the school administrator to add your account.'
+      };
     }
 
     const membership = memberships[0];
     const candidateRole = membership.role;
     if (!['owner', 'admin', 'teacher', 'bursar', 'receptionist', 'librarian', 'student', 'parent'].includes(candidateRole)) {
-      await supabase.auth.signOut();
-      return { success: false, targetScreen: 'login', role: 'teacher' };
+      await supabase.auth.signOut({ scope: 'local' });
+      return {
+        success: false,
+        targetScreen: 'login',
+        role: 'teacher',
+        error: 'Your school account has an unsupported role. Ask the school administrator to check your access.'
+      };
     }
 
     const role = candidateRole as UserRole;
