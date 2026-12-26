@@ -62,4 +62,44 @@ test('platform gateway configuration is persisted separately from school payment
   assert.equal(storage.getPaymentConfig('platform-merchant'), undefined);
 });
 
+test('SMS quota reservations persist, enforce limits, and can be released', () => {
+  storage.saveDataSnapshot(snapshot('sms-school', 'SMS-001'));
+
+  assert.equal(storage.reserveLocalSchoolSmsQuota('sms-school', '2026-12', 3, 5), true);
+  assert.equal(storage.getLocalSchoolSmsUsage('sms-school', '2026-12'), 3);
+  assert.equal(storage.reserveLocalSchoolSmsQuota('sms-school', '2026-12', 3, 5), false);
+  storage.releaseLocalSchoolSmsQuota('sms-school', '2026-12', 1);
+  assert.equal(storage.reserveLocalSchoolSmsQuota('sms-school', '2026-12', 3, 5), true);
+  assert.equal(storage.getLocalSchoolSmsUsage('sms-school', '2026-12'), 5);
+  assert.equal(storage.reserveLocalSchoolSmsQuota('sms-school', '2026-12', 1, 5), false);
+  assert.equal(storage.reserveLocalSchoolSmsQuota('sms-school', '2027-01', 5, 5), true);
+});
+
+test('SMS history stores encrypted retry data and platform audit events durably', () => {
+  storage.saveDataSnapshot(snapshot('sms-history-school', 'SMS-002'));
+  const now = new Date().toISOString();
+  storage.createSmsMessageRecord({
+    id: 'sms-history-1',
+    school_id: 'sms-history-school',
+    recipient_count: 1,
+    status: 'failed',
+    encrypted_payload: 'gcm:ciphertext',
+    error_message: 'Provider rejected request.',
+    created_at: now,
+    updated_at: now
+  });
+  storage.createPlatformAuditEvent({
+    id: 'audit-test-1',
+    actor_user_id: 'owner-user',
+    actor_email: 'owner@example.test',
+    action: 'Payment gateway updated',
+    details: 'ClickPesa settings updated.',
+    created_at: now
+  });
+
+  assert.equal(storage.getSmsMessageRecord('sms-history-1')?.status, 'failed');
+  assert.equal(storage.listSmsMessageRecords('sms-history-school')[0].encrypted_payload, 'gcm:ciphertext');
+  assert.equal(storage.listPlatformAuditEvents()[0].actor_email, 'owner@example.test');
+});
+
 test.after(() => fs.rmSync(testDirectory, { recursive: true, force: true }));

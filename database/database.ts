@@ -31,6 +31,29 @@ export type PlatformGatewayConfig = {
   updated_at: string;
 };
 
+export type SmsMessageRecord = {
+  id: string;
+  school_id: string;
+  created_by?: string;
+  provider_batch_id?: string;
+  recipient_count: number;
+  status: 'queued' | 'sent' | 'delivered' | 'partial' | 'failed' | 'unknown';
+  encrypted_payload: string;
+  error_message?: string;
+  retry_of?: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PlatformAuditEvent = {
+  id: string;
+  actor_user_id?: string;
+  actor_email: string;
+  action: string;
+  details: string;
+  created_at: string;
+};
+
 const collections = [
   'students',
   'staff',
@@ -307,6 +330,117 @@ export const setPlatformGatewayConfig = (config: Omit<PlatformGatewayConfig, 'up
     new Date().toISOString()
   );
 };
+
+export const getLocalSchoolSmsUsage = (schoolId: string, usageMonth: string): number => {
+  const row = database.prepare(
+    'SELECT sent_count FROM school_sms_usage WHERE school_id = ? AND usage_month = ?'
+  ).get(schoolId, usageMonth) as { sent_count: number } | undefined;
+  return Number(row?.sent_count || 0);
+};
+
+export const reserveLocalSchoolSmsQuota = (
+  schoolId: string,
+  usageMonth: string,
+  recipients: number,
+  quota: number | null
+): boolean => {
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    const used = getLocalSchoolSmsUsage(schoolId, usageMonth);
+    if (quota !== null && used + recipients > quota) {
+      database.exec('ROLLBACK');
+      return false;
+    }
+    database.prepare(`
+      INSERT INTO school_sms_usage (school_id, usage_month, sent_count, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(school_id, usage_month) DO UPDATE SET
+        sent_count = school_sms_usage.sent_count + excluded.sent_count,
+        updated_at = excluded.updated_at
+    `).run(schoolId, usageMonth, recipients, new Date().toISOString());
+    database.exec('COMMIT');
+    return true;
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw error;
+  }
+};
+
+export const releaseLocalSchoolSmsQuota = (schoolId: string, usageMonth: string, recipients: number): void => {
+  database.prepare(`
+    UPDATE school_sms_usage
+    SET sent_count = MAX(0, sent_count - ?), updated_at = ?
+    WHERE school_id = ? AND usage_month = ?
+  `).run(recipients, new Date().toISOString(), schoolId, usageMonth);
+};
+
+export const createSmsMessageRecord = (record: SmsMessageRecord): void => {
+  database.prepare(`
+    INSERT INTO school_sms_messages (
+      id, school_id, created_by, provider_batch_id, recipient_count, status,
+      encrypted_payload, error_message, retry_of, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    record.id,
+    record.school_id,
+    record.created_by || null,
+    record.provider_batch_id || null,
+    record.recipient_count,
+    record.status,
+    record.encrypted_payload,
+    record.error_message || null,
+    record.retry_of || null,
+    record.created_at,
+    record.updated_at
+  );
+};
+
+export const getSmsMessageRecord = (messageId: string): SmsMessageRecord | undefined =>
+  database.prepare('SELECT * FROM school_sms_messages WHERE id = ?').get(messageId) as SmsMessageRecord | undefined;
+
+export const listSmsMessageRecords = (schoolId: string, limit = 50): SmsMessageRecord[] =>
+  database.prepare(`
+    SELECT * FROM school_sms_messages
+    WHERE school_id = ?
+    ORDER BY created_at DESC
+    LIMIT ?
+  `).all(schoolId, limit) as SmsMessageRecord[];
+
+export const updateSmsMessageRecord = (record: SmsMessageRecord): void => {
+  database.prepare(`
+    UPDATE school_sms_messages
+    SET provider_batch_id = ?, status = ?, error_message = ?, updated_at = ?
+    WHERE id = ? AND school_id = ?
+  `).run(
+    record.provider_batch_id || null,
+    record.status,
+    record.error_message || null,
+    record.updated_at,
+    record.id,
+    record.school_id
+  );
+};
+
+export const createPlatformAuditEvent = (event: PlatformAuditEvent): void => {
+  database.prepare(`
+    INSERT INTO platform_audit_events (id, actor_user_id, actor_email, action, details, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(
+    event.id,
+    event.actor_user_id || null,
+    event.actor_email,
+    event.action,
+    event.details,
+    event.created_at
+  );
+};
+
+export const listPlatformAuditEvents = (limit = 100): PlatformAuditEvent[] =>
+  database.prepare(`
+    SELECT * FROM platform_audit_events
+    ORDER BY created_at DESC
+    LIMIT ?
+  `).all(limit) as PlatformAuditEvent[];
 
 export const listSubscriptionPayments = (schoolId?: string): SubscriptionPayment[] => {
   const rows = schoolId

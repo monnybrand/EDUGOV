@@ -50,6 +50,14 @@ type GatewaySettings = {
   };
 };
 
+type PlatformAuditRow = {
+  id: string;
+  actor: string;
+  action: string;
+  details: string;
+  createdAt: string;
+};
+
 const defaultPackagePlans = [
   {
     name: 'Starter',
@@ -112,6 +120,7 @@ export const SystemOwnerScreen: React.FC = () => {
     supportTier: 'Priority'
   });
   const [ownerPayments, setOwnerPayments] = useState<OwnerPayment[]>([]);
+  const [platformAuditEvents, setPlatformAuditEvents] = useState<PlatformAuditRow[]>([]);
   const [gatewaySettings, setGatewaySettings] = useState<GatewaySettings | null>(null);
   const [gatewayLoading, setGatewayLoading] = useState(true);
   const [gatewayError, setGatewayError] = useState('');
@@ -128,6 +137,8 @@ export const SystemOwnerScreen: React.FC = () => {
     apiKey: '',
     senderId: ''
   });
+  const [gatewayTestPhone, setGatewayTestPhone] = useState('');
+  const [gatewayTesting, setGatewayTesting] = useState<'payment' | 'sms' | null>(null);
   const [editingSchoolId, setEditingSchoolId] = useState<string | null>(null);
     const [schoolQuery, setSchoolQuery] = useState('');
     const [schoolStatusFilter, setSchoolStatusFilter] = useState<'All' | OwnerSchool['status']>('All');
@@ -152,11 +163,28 @@ export const SystemOwnerScreen: React.FC = () => {
     status: 'Trial' as OwnerSchool['status']
   });
 
+  const refreshPlatformAudit = async () => {
+    const response = await apiFetch('/api/system-owner/audit');
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Platform audit trail unavailable.');
+    setPlatformAuditEvents(Array.isArray(data.events) ? data.events : []);
+  };
+
   useEffect(() => {
-    fetch('/api/payments/overview')
+    apiFetch('/api/payments/overview')
       .then(response => response.ok ? response.json() : Promise.reject(new Error('Overview unavailable')))
       .then(data => setOwnerPayments(data.payments || []))
       .catch(() => setOwnerPayments([]));
+  }, []);
+
+  useEffect(() => {
+    void refreshPlatformAudit().catch(error => {
+      addNotification({
+        title: 'Audit trail unavailable',
+        message: error instanceof Error ? error.message : 'The platform audit trail could not be loaded.',
+        type: 'warning'
+      });
+    });
   }, []);
 
   useEffect(() => {
@@ -220,18 +248,31 @@ export const SystemOwnerScreen: React.FC = () => {
   };
 
   const confirmPayment = async (paymentId: string) => {
-    const response = await fetch('/api/payments/confirm', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paymentId })
-    });
-    if (!response.ok) {
-      addNotification({ title: 'Payment confirmation failed', message: 'The payment could not be confirmed.', type: 'error' });
-      return;
+    try {
+      const response = await apiFetch('/api/payments/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paymentId })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'The payment could not be confirmed.');
+      setOwnerPayments(prev => prev.map(payment => payment.id === paymentId ? { ...payment, status: 'paid' } : payment));
+      addNotification({ title: 'Payment confirmed', message: 'The school payment is now marked as paid.', type: 'success' });
+      await refreshPlatformAudit().catch(() => {
+        addNotification({ title: 'Audit view needs refresh', message: 'The payment was confirmed, but the audit list could not be refreshed.', type: 'warning' });
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'The payment could not be confirmed.';
+      const auditFailedAfterConfirm = message.toLowerCase().includes('payment was confirmed');
+      if (auditFailedAfterConfirm) {
+        setOwnerPayments(prev => prev.map(payment => payment.id === paymentId ? { ...payment, status: 'paid' } : payment));
+      }
+      addNotification({
+        title: auditFailedAfterConfirm ? 'Payment confirmed; audit issue' : 'Payment confirmation failed',
+        message,
+        type: auditFailedAfterConfirm ? 'warning' : 'error'
+      });
     }
-    setOwnerPayments(prev => prev.map(payment => payment.id === paymentId ? { ...payment, status: 'paid' } : payment));
-    addAuditLog('Payment confirmed', `Payment ${paymentId} was confirmed by the system owner.`);
-    addNotification({ title: 'Payment confirmed', message: 'The school payment is now marked as paid.', type: 'success' });
   };
 
   const saveGateway = async (gateway: 'payment' | 'sms') => {
@@ -252,11 +293,16 @@ export const SystemOwnerScreen: React.FC = () => {
       } else {
         setSmsGatewayForm(previous => ({ ...previous, apiKey: '' }));
       }
-      addAuditLog(`${gateway === 'payment' ? 'Payment' : 'SMS'} gateway updated`, `The platform ${gateway} gateway settings were updated.`);
+      let auditWarning = data.auditWarning as string | undefined;
+      try {
+        await refreshPlatformAudit();
+      } catch {
+        auditWarning ||= 'Settings were saved, but the audit view could not be refreshed.';
+      }
       addNotification({
         title: `${gateway === 'payment' ? 'Payment' : 'SMS'} gateway saved`,
-        message: 'Credentials were encrypted and saved securely.',
-        type: 'success'
+        message: auditWarning || 'Credentials were encrypted and saved securely.',
+        type: auditWarning ? 'warning' : 'success'
       });
     } catch (error) {
       addNotification({
@@ -266,6 +312,39 @@ export const SystemOwnerScreen: React.FC = () => {
       });
     } finally {
       setGatewaySaving(null);
+    }
+  };
+
+  const testGateway = async (gateway: 'payment' | 'sms') => {
+    if (gateway === 'sms' && !gatewayTestPhone.trim()) {
+      addNotification({ title: 'Test phone required', message: 'Enter one Tanzania mobile number for the test SMS.', type: 'warning' });
+      return;
+    }
+    setGatewayTesting(gateway);
+    try {
+      const response = await apiFetch('/api/system-owner/gateways/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gateway, contact: gatewayTestPhone })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Gateway test failed.');
+      await refreshPlatformAudit().catch(() => {
+        addNotification({ title: 'Audit view needs refresh', message: 'The gateway test finished, but the audit list could not be refreshed.', type: 'warning' });
+      });
+      addNotification({
+        title: data.verified ? 'Gateway test successful' : 'Gateway test incomplete',
+        message: data.message || 'The gateway test finished.',
+        type: data.verified ? 'success' : 'warning'
+      });
+    } catch (error) {
+      addNotification({
+        title: 'Gateway test failed',
+        message: error instanceof Error ? error.message : 'The gateway test could not be completed.',
+        type: 'error'
+      });
+    } finally {
+      setGatewayTesting(null);
     }
   };
 
@@ -696,9 +775,15 @@ export const SystemOwnerScreen: React.FC = () => {
               <label className="block text-xs font-semibold text-slate-700">Webhook signing secret
                 <input type="password" autoComplete="new-password" value={paymentGatewayForm.webhookSecret} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, webhookSecret: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.payment.hasWebhookSecret ? 'Leave blank to keep the saved secret' : 'Optional webhook secret'} />
               </label>
-              <button type="button" onClick={() => void saveGateway('payment')} disabled={gatewaySaving !== null} className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white text-xs font-bold">
+              <button type="button" onClick={() => void saveGateway('payment')} disabled={gatewaySaving !== null || gatewayTesting !== null} className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white text-xs font-bold">
                 {gatewaySaving === 'payment' ? 'Saving securely...' : 'Save subscription gateway'}
               </button>
+              {gatewaySettings?.payment.configured && (
+                <button type="button" onClick={() => void testGateway('payment')} disabled={gatewayTesting !== null || gatewaySaving !== null} className="w-full py-2.5 rounded-xl border border-slate-300 text-slate-700 disabled:opacity-60 text-xs font-bold">
+                  {gatewayTesting === 'payment' ? 'Testing ClickPesa...' : 'Test ClickPesa connection'}
+                </button>
+              )}
+              {gatewaySettings?.payment.configured && <p className="text-[10px] text-slate-500">Live verification uses the optional server setting CLICKPESA_TEST_URL.</p>}
             </div>
 
             <div className="rounded-xl border border-slate-200 p-4 space-y-3">
@@ -720,18 +805,32 @@ export const SystemOwnerScreen: React.FC = () => {
               <label className="block text-xs font-semibold text-slate-700">API key
                 <input type="password" autoComplete="new-password" value={smsGatewayForm.apiKey} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, apiKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured ? 'Leave blank to keep the saved key' : 'Meseji API key'} />
               </label>
-              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-[10px] text-slate-600">SMS package quotas still apply to each school. Configure the provider here; schools can then send messages from their SMS tools.</div>
-              <button type="button" onClick={() => void saveGateway('sms')} disabled={gatewaySaving !== null} className="w-full py-2.5 rounded-xl bg-violet-700 hover:bg-violet-600 disabled:opacity-60 text-white text-xs font-bold">
+              <label className="block text-xs font-semibold text-slate-700">Test mobile number
+                <input type="tel" value={gatewayTestPhone} onChange={event => setGatewayTestPhone(event.target.value)} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="+255..." />
+              </label>
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-[10px] text-slate-600">SMS package quotas still apply to each school. Configure the provider here; schools can then send messages from their SMS tools. A test sends a real SMS and may incur charges.</div>
+              <button type="button" onClick={() => void saveGateway('sms')} disabled={gatewaySaving !== null || gatewayTesting !== null} className="w-full py-2.5 rounded-xl bg-violet-700 hover:bg-violet-600 disabled:opacity-60 text-white text-xs font-bold">
                 {gatewaySaving === 'sms' ? 'Saving securely...' : 'Save SMS gateway'}
               </button>
+              {gatewaySettings?.sms.configured && (
+                <button type="button" onClick={() => void testGateway('sms')} disabled={gatewayTesting !== null || gatewaySaving !== null} className="w-full py-2.5 rounded-xl border border-slate-300 text-slate-700 disabled:opacity-60 text-xs font-bold">
+                  {gatewayTesting === 'sms' ? 'Sending test SMS...' : 'Send test SMS'}
+                </button>
+              )}
             </div>
           </div>
         )}
       </section>
 
       <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-        <div className="flex items-center gap-2 mb-4"><ClipboardList className="w-5 h-5 text-indigo-600" /><div><h2 className="text-lg font-bold text-slate-900">Audit history</h2><p className="text-[11px] text-slate-500">Recent setup and payment administration actions</p></div></div>
-        {auditLogs.length === 0 ? <p className="text-xs text-slate-500">No audit events yet.</p> : <div className="space-y-2">{auditLogs.slice(0, 8).map(log => <div key={log.id} className="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs"><div><p className="font-bold text-slate-900">{log.action}</p><p className="text-slate-600">{log.details}</p></div><span className="text-[10px] text-slate-500 whitespace-nowrap">{log.time}</span></div>)}</div>}
+        <div className="flex items-center gap-2 mb-4"><ClipboardList className="w-5 h-5 text-indigo-600" /><div><h2 className="text-lg font-bold text-slate-900">Platform audit trail</h2><p className="text-[11px] text-slate-500">Durable records of gateway changes, gateway tests, and payment confirmations</p></div></div>
+        {platformAuditEvents.length === 0 ? <p className="text-xs text-slate-500">No platform audit events yet.</p> : <div className="space-y-2">{platformAuditEvents.slice(0, 12).map(event => <div key={event.id} className="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs"><div><p className="font-bold text-slate-900">{event.action}</p><p className="text-slate-600">{event.details}</p><p className="mt-1 text-[10px] text-slate-500">By {event.actor}</p></div><span className="text-[10px] text-slate-500 whitespace-nowrap">{new Date(event.createdAt).toLocaleString()}</span></div>)}</div>}
+        {auditLogs.length > 0 && (
+          <div className="mt-4 border-t border-slate-200 pt-3">
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">Other recent owner actions (current session)</p>
+            <div className="space-y-2">{auditLogs.slice(0, 8).map(log => <div key={log.id} className="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs"><div><p className="font-bold text-slate-900">{log.action}</p><p className="text-slate-600">{log.details}</p><p className="mt-1 text-[10px] text-slate-500">By {log.actor}</p></div><span className="text-[10px] text-slate-500 whitespace-nowrap">{log.time}</span></div>)}</div>
+          </div>
+        )}
       </section>
 
       {showForm && (

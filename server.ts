@@ -11,12 +11,16 @@ import {
   getPlatformGatewayConfig,
   getSubscriptionPayment,
   listSubscriptionPayments,
+  listPlatformAuditEvents,
   loadDataSnapshot,
   restoreDatabaseBackup,
   saveDataSnapshot,
+  createPlatformAuditEvent,
   setPaymentConfig,
   setPlatformGatewayConfig,
   PlatformGatewayConfig,
+  PlatformAuditEvent,
+  SmsMessageRecord,
   SubscriptionPayment,
   updateSubscriptionPayment
 } from './database/database';
@@ -36,7 +40,6 @@ const mesejiBaseUrl = 'https://meseji.co.tz/api/v1';
 const mesejiApiKey = process.env.MESEJI_API_KEY;
 const senderId = process.env.MESEJI_SENDER_ID || 'SCHOOL';
 const requestLog = new Map<string, number[]>();
-const smsUsageBySchoolAndMonth = new Map<string, number>();
 const encryptionKey = process.env.SIMS_ENCRYPTION_KEY || '';
 
 const encryptSecret = (value: string) => {
@@ -148,6 +151,214 @@ const normalizedHttpsUrl = (value: unknown, fieldName: string, optional = false)
     throw new Error(`${fieldName} must use HTTPS and cannot contain credentials.`);
   }
   return rawValue;
+};
+
+const recordPlatformAudit = async (
+  actor: { id?: string; email?: string } | null,
+  action: string,
+  details: string
+) => {
+  const event: PlatformAuditEvent = {
+    id: `audit_${crypto.randomUUID()}`,
+    actor_user_id: actor?.id,
+    actor_email: actor?.email || 'System',
+    action,
+    details,
+    created_at: new Date().toISOString()
+  };
+  const client = adminSupabaseClient();
+  if (!client) {
+    createPlatformAuditEvent(event);
+    return;
+  }
+  const { error } = await client.from('platform_audit_events').insert(event);
+  if (error) throw new Error('The action completed, but its platform audit event could not be saved.');
+};
+
+const auditEventResponse = (event: Record<string, unknown>) => ({
+  id: String(event.id),
+  actorUserId: typeof event.actor_user_id === 'string' ? event.actor_user_id : '',
+  actor: String(event.actor_email || 'System'),
+  action: String(event.action || ''),
+  details: String(event.details || ''),
+  createdAt: String(event.created_at || '')
+});
+
+const smsMessageResponse = (record: Record<string, unknown>) => ({
+  id: String(record.id),
+  createdBy: typeof record.created_by === 'string' ? record.created_by : '',
+  providerBatchId: typeof record.provider_batch_id === 'string' ? record.provider_batch_id : '',
+  recipientCount: Number(record.recipient_count),
+  status: String(record.status),
+  errorMessage: typeof record.error_message === 'string' ? record.error_message : '',
+  retryOf: typeof record.retry_of === 'string' ? record.retry_of : '',
+  createdAt: String(record.created_at)
+});
+
+const normalizeSmsStatus = (value: unknown, fallback: SmsMessageRecord['status'] = 'queued'): SmsMessageRecord['status'] => {
+  if (typeof value !== 'string') return fallback;
+  const status = value.toLowerCase();
+  if (status.includes('partial')) return 'partial';
+  if (status.includes('deliver')) return 'delivered';
+  if (status.includes('fail') || status.includes('reject')) return 'failed';
+  if (status.includes('sent')) return 'sent';
+  if (status.includes('queue') || status.includes('pending') || status.includes('process') || status.includes('success')) return 'queued';
+  return fallback;
+};
+
+const providerStatusFrom = (body: Record<string, unknown>): unknown => {
+  const nested = body.data && typeof body.data === 'object' ? body.data as Record<string, unknown> : {};
+  const result = body.result && typeof body.result === 'object' ? body.result as Record<string, unknown> : {};
+  return body.status ?? nested.status ?? result.status;
+};
+
+const reserveSmsQuota = async (
+  client: SupabaseClient<any, any, any>,
+  schoolId: string,
+  usageMonth: string,
+  recipients: number,
+  quota: number | null
+) => {
+  const { data, error } = await client.rpc('reserve_school_sms_quota', {
+    p_school_id: schoolId,
+    p_usage_month: usageMonth,
+    p_recipients: recipients,
+    p_quota: quota
+  });
+  if (error) throw new Error('SMS quota could not be reserved. Apply the SMS tracking migration and try again.');
+  return Number(data);
+};
+
+const releaseSmsQuota = async (
+  client: SupabaseClient<any, any, any>,
+  schoolId: string,
+  usageMonth: string,
+  recipients: number
+) => {
+  const { error } = await client.rpc('release_school_sms_quota', {
+    p_school_id: schoolId,
+    p_usage_month: usageMonth,
+    p_recipients: recipients
+  });
+  if (error) throw new Error('The failed SMS quota reservation could not be released.');
+};
+
+const sendTrackedSms = async (
+  client: SupabaseClient<any, any, any>,
+  schoolId: string,
+  actorId: string,
+  message: string,
+  contacts: string[],
+  apiKey: string,
+  smsSenderId: string,
+  monthlyQuota: number | null,
+  retryOf?: string
+) => {
+  const usageMonth = new Date().toISOString().slice(0, 7);
+  const usedCount = await reserveSmsQuota(client, schoolId, usageMonth, contacts.length, monthlyQuota);
+  if (usedCount < 0) {
+    const { data: usageRow, error } = await client
+      .from('school_sms_usage')
+      .select('sent_count')
+      .eq('school_id', schoolId)
+      .eq('usage_month', usageMonth)
+      .maybeSingle();
+    if (error) throw new Error('Current SMS quota usage could not be loaded.');
+    return {
+      statusCode: 403,
+      body: { error: `Monthly SMS quota reached (${Number(usageRow?.sent_count || 0)}/${monthlyQuota}). Upgrade for more messages.` }
+    };
+  }
+
+  const smsId = `sms_${crypto.randomUUID()}`;
+  const createdAt = new Date().toISOString();
+  const payload = encryptPlatformSecret(JSON.stringify({ message, contacts }));
+  const { error: insertError } = await client.from('school_sms_messages').insert({
+    id: smsId,
+    school_id: schoolId,
+    created_by: actorId,
+    recipient_count: contacts.length,
+    status: 'queued',
+    encrypted_payload: payload,
+    retry_of: retryOf || null,
+    created_at: createdAt,
+    updated_at: createdAt
+  });
+  if (insertError) {
+    await releaseSmsQuota(client, schoolId, usageMonth, contacts.length);
+    throw new Error('SMS history could not be saved. Apply the SMS tracking migration and try again.');
+  }
+
+  try {
+    const providerResponse = await fetch(`${mesejiBaseUrl}/sms/send`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey
+      },
+      body: JSON.stringify({
+        sender_id: smsSenderId,
+        message,
+        contacts: contacts.join(',')
+      })
+    });
+    const providerBody = await providerResponse.json().catch(() => ({})) as Record<string, unknown>;
+    const status = providerResponse.ok ? normalizeSmsStatus(providerStatusFrom(providerBody)) : 'failed';
+    const providerBatchId = typeof providerBody.batch_id === 'string' || typeof providerBody.batch_id === 'number'
+      ? String(providerBody.batch_id)
+      : '';
+    const providerRejected = !providerResponse.ok || status === 'failed';
+    const updateResult = await client
+      .from('school_sms_messages')
+      .update({
+        provider_batch_id: providerBatchId || null,
+        status,
+        error_message: providerRejected ? String(providerBody.message || providerBody.error || 'Meseji rejected the SMS request.') : null,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', smsId)
+      .eq('school_id', schoolId);
+    if (updateResult.error) throw new Error('SMS was submitted, but its delivery record could not be updated.');
+
+    if (providerRejected) {
+      if (providerResponse.status >= 400 && providerResponse.status < 500 || providerResponse.ok) {
+        await releaseSmsQuota(client, schoolId, usageMonth, contacts.length);
+      }
+      return {
+        statusCode: providerResponse.status >= 400 && providerResponse.status < 500 ? providerResponse.status : 502,
+        body: {
+          smsId,
+          status,
+          error: 'Meseji rejected the SMS request.',
+          details: providerBody.message || providerBody.error || undefined
+        }
+      };
+    }
+    return {
+      statusCode: 202,
+      body: {
+        smsId,
+        batchId: providerBatchId || undefined,
+        status,
+        totalRecipients: providerBody.total_recipients ?? contacts.length
+      }
+    };
+  } catch (error) {
+    const failure = error instanceof Error ? error.message : 'Meseji could not be reached.';
+    await client
+      .from('school_sms_messages')
+      .update({ status: 'failed', error_message: failure, updated_at: new Date().toISOString() })
+      .eq('id', smsId)
+      .eq('school_id', schoolId);
+    return { statusCode: 502, body: { smsId, status: 'failed', error: failure } };
+  }
+};
+
+const resolveSmsGateway = async () => {
+  const config = await loadPlatformGatewayConfig();
+  let apiKey = mesejiApiKey || '';
+  if (config?.sms_api_key_encrypted) apiKey = decryptPlatformSecret(config.sms_api_key_encrypted);
+  return { config, apiKey, senderId: config?.sms_sender_id || senderId };
 };
 
 app.use('/api/payments/webhook', express.raw({ type: 'application/json', limit: '16kb' }));
@@ -1181,11 +1392,152 @@ app.put('/api/system-owner/gateways', async (request: Request, response: Respons
       sms_api_base_url: next.sms_api_base_url
     };
     await savePlatformGatewayConfig(configToSave);
-    response.json({ settings: publicGatewaySettings({ ...configToSave, updated_at: new Date().toISOString() }) });
+    let auditWarning: string | undefined;
+    try {
+      await recordPlatformAudit(
+        { id: user.id, email: user.email },
+        body.payment ? 'Platform payment gateway updated' : 'Platform SMS gateway updated',
+        body.payment ? 'ClickPesa subscription gateway settings changed.' : 'Meseji school SMS gateway settings changed.'
+      );
+    } catch (error) {
+      auditWarning = error instanceof Error ? error.message : 'The platform audit event could not be saved.';
+    }
+    response.json({
+      settings: publicGatewaySettings({ ...configToSave, updated_at: new Date().toISOString() }),
+      auditWarning
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Gateway settings could not be saved.';
     response.status(message.includes('could not be loaded') || message.includes('could not be saved') ? 502 : 400).json({ error: message });
   }
+});
+
+app.post('/api/system-owner/gateways/test', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to test platform gateways.' });
+    return;
+  }
+  if (user.user_metadata?.role !== 'system_owner') {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
+  if (request.body?.gateway === 'sms' && isRateLimited(request.ip)) {
+    response.status(429).json({ error: 'Too many SMS test requests. Try again shortly.' });
+    return;
+  }
+  if (!['payment', 'sms'].includes(request.body?.gateway)) {
+    response.status(400).json({ error: 'Select a supported gateway to test.' });
+    return;
+  }
+
+  try {
+    const config = await loadPlatformGatewayConfig();
+    if (request.body.gateway === 'payment') {
+      const merchantId = config?.payment_merchant_id || process.env.CLICKPESA_MERCHANT_ID || '';
+      const apiKey = config?.payment_api_key_encrypted
+        ? decryptPlatformSecret(config.payment_api_key_encrypted)
+        : process.env.CLICKPESA_API_KEY || '';
+      if (!merchantId || !apiKey) {
+        response.status(409).json({ error: 'Save ClickPesa merchant credentials before testing.' });
+        return;
+      }
+      const testUrl = process.env.CLICKPESA_TEST_URL;
+      if (!testUrl) {
+        await recordPlatformAudit(
+          { id: user.id, email: user.email },
+          'ClickPesa connection test deferred',
+          'Credentials are saved; CLICKPESA_TEST_URL is not configured for live verification.'
+        );
+        response.status(202).json({
+          verified: false,
+          message: 'Credentials are present. Add CLICKPESA_TEST_URL on the server to verify authentication live.'
+        });
+        return;
+      }
+      const providerResponse = await fetch(testUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+          'X-Client-Id': config?.payment_client_id || process.env.CLICKPESA_CLIENT_ID || ''
+        },
+        body: JSON.stringify({ merchant_id: merchantId })
+      });
+      const verified = providerResponse.ok;
+      await recordPlatformAudit(
+        { id: user.id, email: user.email },
+        'ClickPesa connection tested',
+        verified ? 'ClickPesa accepted the connection test.' : 'ClickPesa rejected the connection test.'
+      );
+      response.status(verified ? 200 : 502).json({
+        verified,
+        message: verified ? 'ClickPesa connection verified.' : 'ClickPesa rejected the saved credentials.'
+      });
+      return;
+    }
+
+    const contact = normalizeContacts(request.body?.contact);
+    if (contact.length !== 1) {
+      response.status(400).json({ error: 'Enter one valid Tanzania mobile number for the test SMS.' });
+      return;
+    }
+    let apiKey = mesejiApiKey || '';
+    if (config?.sms_api_key_encrypted) apiKey = decryptPlatformSecret(config.sms_api_key_encrypted);
+    if (!apiKey) {
+      response.status(409).json({ error: 'Save Meseji credentials before sending a test SMS.' });
+      return;
+    }
+    const testResponse = await fetch(`${mesejiBaseUrl}/sms/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
+      body: JSON.stringify({
+        sender_id: config?.sms_sender_id || senderId,
+        message: 'EduGov gateway test. Your school SMS gateway is ready.',
+        contacts: contact.join(',')
+      })
+    });
+    const testBody = await testResponse.json().catch(() => ({})) as Record<string, unknown>;
+    const verified = testResponse.ok && normalizeSmsStatus(providerStatusFrom(testBody)) !== 'failed';
+    await recordPlatformAudit(
+      { id: user.id, email: user.email },
+      'Meseji test SMS sent',
+      `${verified ? 'Provider accepted' : 'Provider rejected'} an owner-initiated test SMS to one recipient.`
+    );
+    response.status(verified ? 202 : 502).json({
+      verified,
+      message: verified ? 'Meseji accepted the test SMS.' : String(testBody?.message || 'Meseji rejected the test SMS.')
+    });
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'Gateway test could not be completed.' });
+  }
+});
+
+app.get('/api/system-owner/audit', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to view the platform audit trail.' });
+    return;
+  }
+  if (user.user_metadata?.role !== 'system_owner') {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
+  const client = adminSupabaseClient();
+  if (!client) {
+    response.json({ events: listPlatformAuditEvents().map(event => auditEventResponse(event as unknown as Record<string, unknown>)) });
+    return;
+  }
+  const { data, error } = await client
+    .from('platform_audit_events')
+    .select('id, actor_user_id, actor_email, action, details, created_at')
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) {
+    response.status(502).json({ error: 'The platform audit trail could not be loaded.' });
+    return;
+  }
+  response.json({ events: (data || []).map(event => auditEventResponse(event)) });
 });
 
 app.get('/api/system-owner/schools', async (request: Request, response: Response) => {
@@ -1288,6 +1640,18 @@ app.post('/api/payments/confirm', async (request: Request, response: Response) =
   updateSubscriptionPayment(payment);
   const client = adminSupabaseClient();
   if (client) await activateSchoolSubscription(client, payment.schoolId, payment);
+  try {
+    await recordPlatformAudit(
+      { id: user.id, email: user.email },
+      'Subscription payment confirmed',
+      `${paymentId} for school ${payment.schoolId} (${payment.packageName}, TZS ${payment.amount.toLocaleString()}) was manually confirmed.`
+    );
+  } catch (error) {
+    response.status(502).json({
+      error: `Payment was confirmed, but its audit event could not be saved: ${error instanceof Error ? error.message : 'unknown audit error'}`
+    });
+    return;
+  }
   response.json({ payment });
 });
 
@@ -1772,6 +2136,7 @@ app.post('/api/payments/webhook', async (request: Request, response: Response) =
     return;
   }
 
+  const alreadyPaid = payment.status === 'paid';
   if (payload.status === 'paid' || payload.status === 'successful' || payload.status === 'success') {
     payment.status = 'paid';
     payment.paidAt = new Date().toISOString();
@@ -1783,6 +2148,18 @@ app.post('/api/payments/webhook', async (request: Request, response: Response) =
   if (payment.status === 'paid') {
     const client = adminSupabaseClient();
     if (client) await activateSchoolSubscription(client, payment.schoolId, payment);
+    if (!alreadyPaid) {
+      try {
+        await recordPlatformAudit(
+          { email: 'ClickPesa webhook' },
+          'Subscription payment confirmed',
+          `${payment.id} for school ${payment.schoolId} (${payment.packageName}, TZS ${payment.amount.toLocaleString()}) was confirmed by the gateway.`
+        );
+      } catch {
+        response.status(502).json({ error: 'Payment confirmation was applied, but the audit event could not be saved.' });
+        return;
+      }
+    }
   }
   response.status(204).send();
 });
@@ -1815,21 +2192,19 @@ app.post('/api/sms/send', async (request: Request, response: Response) => {
     return;
   }
 
-  let gatewayConfig: PlatformGatewayConfig | undefined;
-  try {
-    gatewayConfig = await loadPlatformGatewayConfig();
-  } catch (error) {
-    response.status(502).json({ error: error instanceof Error ? error.message : 'SMS gateway settings could not be loaded.' });
+  if (!encryptionKey) {
+    response.status(503).json({ error: 'Set SIMS_ENCRYPTION_KEY to enable encrypted SMS history and retries.' });
     return;
   }
-  let smsApiKey = mesejiApiKey || '';
+
+  let gateway: Awaited<ReturnType<typeof resolveSmsGateway>>;
   try {
-    if (gatewayConfig?.sms_api_key_encrypted) smsApiKey = decryptPlatformSecret(gatewayConfig.sms_api_key_encrypted);
+    gateway = await resolveSmsGateway();
   } catch (error) {
     response.status(503).json({ error: error instanceof Error ? error.message : 'SMS gateway credentials are unavailable.' });
     return;
   }
-  if (!smsApiKey) {
+  if (!gateway.apiKey) {
     response.status(503).json({ error: 'SMS gateway is not configured by the platform owner.' });
     return;
   }
@@ -1847,55 +2222,143 @@ app.post('/api/sms/send', async (request: Request, response: Response) => {
     return;
   }
 
-  if (packageEntitlements.smsQuota !== null) {
-    const month = new Date().toISOString().slice(0, 7);
-    const usageKey = `${membership.schoolId}:${month}`;
-    const used = smsUsageBySchoolAndMonth.get(usageKey) || 0;
-    if (used + contacts.length > packageEntitlements.smsQuota) {
-      response.status(403).json({
-        error: `Monthly SMS quota reached (${used}/${packageEntitlements.smsQuota}). Upgrade for more messages.`
-      });
-      return;
+  try {
+    const result = await sendTrackedSms(
+      membership.client,
+      membership.schoolId,
+      membership.user.id,
+      message,
+      contacts,
+      gateway.apiKey,
+      gateway.senderId,
+      packageEntitlements.smsQuota
+    );
+    response.status(result.statusCode).json(result.body);
+  } catch (error) {
+    response.status(502).json({
+      error: error instanceof Error ? error.message : 'SMS could not be recorded or sent.'
+    });
+  }
+});
+
+app.get('/api/sms/history/:schoolId', async (request: Request, response: Response) => {
+  const schoolId = request.params.schoolId.trim();
+  const membership = await authenticatedSchoolMembership({ ...request, body: { schoolId } } as Request, ['owner', 'admin', 'bursar', 'receptionist']);
+  if (!membership) {
+    response.status(403).json({ error: 'You are not authorized to view SMS history.' });
+    return;
+  }
+  const { data: school } = await membership.client
+    .from('schools')
+    .select('profile')
+    .eq('id', schoolId)
+    .maybeSingle();
+  const packageName = normalizePackageName((school?.profile as { packageName?: unknown } | null)?.packageName);
+  const packageEntitlements = getPackageEntitlements(packageName);
+  const usageMonth = new Date().toISOString().slice(0, 7);
+  const [messageResult, usageResult] = await Promise.all([
+    membership.client
+      .from('school_sms_messages')
+      .select('id, created_by, provider_batch_id, recipient_count, status, error_message, retry_of, created_at')
+      .eq('school_id', schoolId)
+      .order('created_at', { ascending: false })
+      .limit(50),
+    membership.client
+      .from('school_sms_usage')
+      .select('sent_count')
+      .eq('school_id', schoolId)
+      .eq('usage_month', usageMonth)
+      .maybeSingle()
+  ]);
+  if (messageResult.error || usageResult.error) {
+    response.status(502).json({ error: 'SMS history or quota usage could not be loaded.' });
+    return;
+  }
+  response.json({
+    messages: (messageResult.data || []).map(record => smsMessageResponse(record)),
+    usage: {
+      used: Number(usageResult.data?.sent_count || 0),
+      quota: packageEntitlements.smsQuota,
+      month: usageMonth
     }
+  });
+});
+
+app.post('/api/sms/retry/:smsId', async (request: Request, response: Response) => {
+  if (isRateLimited(request.ip)) {
+    response.status(429).json({ error: 'Too many SMS requests. Try again shortly.' });
+    return;
+  }
+  const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
+  const membership = await authenticatedSchoolMembership({ ...request, body: { schoolId } } as Request, ['owner', 'admin', 'bursar', 'receptionist']);
+  if (!membership) {
+    response.status(403).json({ error: 'You are not authorized to retry this SMS.' });
+    return;
+  }
+  if (!encryptionKey) {
+    response.status(503).json({ error: 'SIMS_ENCRYPTION_KEY is required to retry encrypted SMS.' });
+    return;
+  }
+  const { data: previous, error: previousError } = await membership.client
+    .from('school_sms_messages')
+    .select('id, status, encrypted_payload')
+    .eq('school_id', schoolId)
+    .eq('id', request.params.smsId)
+    .maybeSingle();
+  if (previousError) {
+    response.status(502).json({ error: 'The SMS record could not be loaded.' });
+    return;
+  }
+  if (!previous) {
+    response.status(404).json({ error: 'SMS record not found for this school.' });
+    return;
+  }
+  if (previous.status !== 'failed') {
+    response.status(409).json({ error: 'Only failed SMS batches can be retried.' });
+    return;
   }
 
   try {
-    const smsSenderId = gatewayConfig?.sms_sender_id || senderId;
-    const providerResponse = await fetch(`${mesejiBaseUrl}/sms/send`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': smsApiKey
-      },
-      body: JSON.stringify({
-        sender_id: smsSenderId,
-        message,
-        contacts: contacts.join(',')
-      })
-    });
-
-    const providerBody = await providerResponse.json().catch(() => ({}));
-    if (!providerResponse.ok) {
-      response.status(providerResponse.status >= 400 && providerResponse.status < 500 ? providerResponse.status : 502).json({
-        error: 'Meseji rejected the SMS request.',
-        details: providerBody?.message || providerBody?.error || undefined
-      });
+    const payload = JSON.parse(decryptPlatformSecret(previous.encrypted_payload)) as { message?: unknown; contacts?: unknown };
+    const message = typeof payload.message === 'string' ? payload.message : '';
+    const contacts = Array.isArray(payload.contacts) && payload.contacts.every(contact => typeof contact === 'string')
+      ? payload.contacts as string[]
+      : [];
+    if (!message || contacts.length === 0 || contacts.length > 100) {
+      response.status(409).json({ error: 'The saved retry details are invalid.' });
       return;
     }
 
-    if (packageEntitlements.smsQuota !== null) {
-      const month = new Date().toISOString().slice(0, 7);
-      const usageKey = `${membership.schoolId}:${month}`;
-      smsUsageBySchoolAndMonth.set(usageKey, (smsUsageBySchoolAndMonth.get(usageKey) || 0) + contacts.length);
+    const { data: school } = await membership.client
+      .from('schools')
+      .select('profile')
+      .eq('id', schoolId)
+      .maybeSingle();
+    const packageName = normalizePackageName((school?.profile as { packageName?: unknown } | null)?.packageName);
+    const packageEntitlements = getPackageEntitlements(packageName);
+    if (!packageEntitlements.entitlements.includes('sms')) {
+      response.status(403).json({ error: 'SMS is not included in the Starter package.' });
+      return;
     }
-
-    response.status(202).json({
-      batchId: providerBody?.batch_id,
-      status: providerBody?.status || 'queued',
-      totalRecipients: providerBody?.total_recipients ?? contacts.length
-    });
-  } catch {
-    response.status(502).json({ error: 'Meseji could not be reached.' });
+    const gateway = await resolveSmsGateway();
+    if (!gateway.apiKey) {
+      response.status(503).json({ error: 'SMS gateway is not configured by the platform owner.' });
+      return;
+    }
+    const result = await sendTrackedSms(
+      membership.client,
+      schoolId,
+      membership.user.id,
+      message,
+      contacts,
+      gateway.apiKey,
+      gateway.senderId,
+      packageEntitlements.smsQuota,
+      previous.id
+    );
+    response.status(result.statusCode).json(result.body);
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'The SMS retry could not be completed.' });
   }
 });
 
@@ -1913,24 +2376,52 @@ app.get('/api/sms/stats/:batchId', async (request: Request, response: Response) 
     response.status(403).json({ error: 'You are not authorized to view SMS statistics.' });
     return;
   }
-  if (!mesejiApiKey) {
-    response.status(503).json({ error: 'SMS provider is not configured on the server.' });
-    return;
-  }
-
   if (!/^[-_a-zA-Z0-9]+$/.test(request.params.batchId)) {
     response.status(400).json({ error: 'Invalid batch ID.' });
     return;
   }
 
   try {
+    const { data: smsRecord, error: smsRecordError } = await membership.client
+      .from('school_sms_messages')
+      .select('id, status')
+      .eq('school_id', schoolId)
+      .eq('provider_batch_id', request.params.batchId)
+      .maybeSingle();
+    if (smsRecordError) {
+      response.status(502).json({ error: 'The SMS delivery record could not be loaded.' });
+      return;
+    }
+    if (!smsRecord) {
+      response.status(404).json({ error: 'SMS batch not found for this school.' });
+      return;
+    }
+    const gateway = await resolveSmsGateway();
+    if (!gateway.apiKey) {
+      response.status(503).json({ error: 'SMS provider is not configured by the platform owner.' });
+      return;
+    }
     const providerResponse = await fetch(`${mesejiBaseUrl}/sms/stats/${encodeURIComponent(request.params.batchId)}`, {
-      headers: { 'x-api-key': mesejiApiKey }
+      headers: { 'x-api-key': gateway.apiKey }
     });
-    const providerBody = await providerResponse.json().catch(() => ({}));
-    response.status(providerResponse.ok ? 200 : 502).json(providerBody);
-  } catch {
-    response.status(502).json({ error: 'Meseji could not be reached.' });
+    const providerBody = await providerResponse.json().catch(() => ({})) as Record<string, unknown>;
+    if (!providerResponse.ok) {
+      response.status(502).json({ error: 'Meseji delivery status could not be loaded.' });
+      return;
+    }
+    const status = normalizeSmsStatus(providerStatusFrom(providerBody), smsRecord.status);
+    const { error: updateError } = await membership.client
+      .from('school_sms_messages')
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq('school_id', schoolId)
+      .eq('id', smsRecord.id);
+    if (updateError) {
+      response.status(502).json({ error: 'Delivery status was retrieved but could not be saved.' });
+      return;
+    }
+    response.json({ ...providerBody, smsId: smsRecord.id, status });
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'Meseji could not be reached.' });
   }
 });
 

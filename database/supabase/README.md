@@ -81,3 +81,13 @@ before persisting them, and never returns them to the browser.
 Only ClickPesa subscription checkout and Meseji SMS sending are integrated.
 School fee-payment gateway credentials remain separately configured by each
 school administrator.
+
+Apply `202612260004_sms_tracking_audit.sql` after the gateway migration to
+enable persistent school SMS usage/history and platform audit events. SMS
+payloads are encrypted with `SIMS_ENCRYPTION_KEY`; keep that server key stable
+so failed SMS jobs can be retried.
+
+The SMS test sends a real one-recipient message and may incur provider charges.
+Live ClickPesa credential verification additionally uses the optional
+`CLICKPESA_TEST_URL` server setting; without it, the owner page reports that
+credentials are present but cannot verify them live.
