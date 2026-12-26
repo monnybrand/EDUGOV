@@ -14,7 +14,8 @@
     "test:packages": "tsx --test tests/packages.test.ts",
     "test:roles": "tsx --test tests/roles.test.ts",
     "test:portal": "tsx --test src/lib/studentPortal.test.ts",
-    "test": "npm run test:storage && npm run test:packages && npm run test:roles && npm run test:portal"
+    "test:library": "tsx --test tests/library-search.test.ts",
+    "test": "npm run test:storage && npm run test:packages && npm run test:roles && npm run test:portal && npm run test:library"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

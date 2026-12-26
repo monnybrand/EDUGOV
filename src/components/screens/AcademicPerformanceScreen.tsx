@@ -25,11 +25,26 @@ import {
   Cell 
 } from 'recharts';
 import { useApp } from '../../context/AppContext';
+import { ROLE_PERMISSIONS } from '../../lib/roles';
 
 export const AcademicPerformanceScreen: React.FC = () => {
-  const { students, school, examRecords, navigateTo, setSelectedStudentId, t } = useApp();
+  const {
+    students,
+    school,
+    examRecords,
+    navigateTo,
+    setSelectedStudentId,
+    currentUser,
+    isScreenAllowed,
+    t
+  } = useApp();
   const [selectedForm, setSelectedForm] = useState<string>('');
   const [selectedExam, setSelectedExam] = useState<string>('');
+  const canEnterExamMarksByRole = currentUser
+    ? ROLE_PERMISSIONS[currentUser.role].includes('exam_marks_entry')
+    : false;
+  const canEnterExamMarks = canEnterExamMarksByRole
+    && isScreenAllowed('exam_marks_entry', currentUser?.role);
   const cohort = selectedForm ? students.filter(student => student.classLevel === selectedForm) : [];
   const selectedYear = Number(selectedExam.match(/20\d{2}/)?.[0] || new Date().getFullYear());
   const selectedExamKind = selectedExam.includes('Midterm') ? 'Midterm 1' : selectedExam.includes('Mock') ? 'Annual / Mock' : 'Terminal 1';
@@ -107,15 +122,32 @@ export const AcademicPerformanceScreen: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center space-x-2">
-          <button
-            onClick={() => navigateTo('exam_marks_entry')}
-            className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5"
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            <span>{t("Input Exam Marks", "Weka Alama")}</span>
-          </button>
-        </div>
+        {canEnterExamMarksByRole && (
+          <div className="flex flex-col items-start sm:items-end gap-1">
+            <button
+              type="button"
+              onClick={() => navigateTo('exam_marks_entry')}
+              disabled={!canEnterExamMarks}
+              aria-describedby={!canEnterExamMarks ? 'exam-marks-plan-notice' : undefined}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5 ${
+                canEnterExamMarks
+                  ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
+                  : 'bg-slate-200 text-slate-500 cursor-not-allowed shadow-none'
+              }`}
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>{t("Input Exam Marks", "Weka Alama")}</span>
+            </button>
+            {!canEnterExamMarks && (
+              <p id="exam-marks-plan-notice" className="text-[11px] text-slate-500">
+                {t(
+                  "Exam entry is available on Growth and Enterprise plans.",
+                  "Kuingiza alama kunapatikana kwenye vifurushi vya Growth na Enterprise."
+                )}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Filter Ribbon */}

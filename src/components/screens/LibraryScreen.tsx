@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { BookOpen, Search, Plus, RotateCcw, User, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { LibraryBook, LibraryLoan } from '../../types';
+import { searchLibraryStudents } from '../../lib/librarySearch';
 
 export const LibraryScreen: React.FC = () => {
   const {
@@ -14,6 +15,8 @@ export const LibraryScreen: React.FC = () => {
   const [bookForm, setBookForm] = useState({ title: '', author: '', isbn: '', category: 'General', totalCopies: '1', shelfLocation: '' });
   const [issueBookId, setIssueBookId] = useState('');
   const [issueStudentId, setIssueStudentId] = useState('');
+  const [issueStudentSearch, setIssueStudentSearch] = useState('');
+  const [selectedLibraryStudentId, setSelectedLibraryStudentId] = useState('');
   const [issueDueDate, setIssueDueDate] = useState(() => {
     const date = new Date();
     date.setDate(date.getDate() + 14);
@@ -33,11 +36,26 @@ export const LibraryScreen: React.FC = () => {
   const filteredBooks = libraryBooks.filter(book =>
     `${book.title} ${book.author} ${book.isbn || ''}`.toLowerCase().includes(search.toLowerCase())
   );
+  const studentSearchQuery = search.trim().toLowerCase();
   const filteredStudents = students.filter(student =>
-    `${student.firstName} ${student.middleName || ''} ${student.lastName} ${student.admissionNumber}`
-      .toLowerCase().includes(search.toLowerCase())
+    `${student.firstName} ${student.middleName || ''} ${student.lastName} ${student.admissionNumber} ${student.classLevel} ${student.stream}`
+      .toLowerCase().includes(studentSearchQuery)
   );
+  const studentSearchResults = studentSearchQuery ? filteredStudents.slice(0, 20) : [];
+  const selectedIssueStudent = students.find(student => student.id === issueStudentId);
+  const selectedLibraryStudent = students.find(student => student.id === selectedLibraryStudentId);
+  const issueStudentQuery = issueStudentSearch.trim().toLowerCase();
+  const matchingIssueStudents = searchLibraryStudents(students, issueStudentQuery);
   const canManage = currentUser?.role === 'owner' || currentUser?.role === 'admin' || currentUser?.role === 'librarian';
+  const selectedStudentLoans = selectedLibraryStudent
+    ? loansWithStatus.filter(loan => loan.studentId === selectedLibraryStudent.id)
+    : [];
+
+  const openIssueFormForStudent = (studentId: string) => {
+    setIssueStudentId(studentId);
+    setIssueStudentSearch('');
+    setTab('issues');
+  };
 
   const submitBook = (event: React.FormEvent) => {
     event.preventDefault();
@@ -87,6 +105,7 @@ export const LibraryScreen: React.FC = () => {
     });
     setIssueBookId('');
     setIssueStudentId('');
+    setIssueStudentSearch('');
   };
 
   const returnLoan = (loan: LibraryLoan) => {
@@ -161,10 +180,65 @@ export const LibraryScreen: React.FC = () => {
       {tab === 'issues' && (
         <div className="space-y-5">
           {canManage && <form onSubmit={issueBook} className="grid md:grid-cols-4 gap-3 p-4 bg-white border border-slate-200 rounded-2xl">
-            <select required value={issueBookId} onChange={e => setIssueBookId(e.target.value)} className="p-2.5 border rounded-lg text-sm"><option value="">Select available book</option>{availableBooks.map(book => <option key={book.id} value={book.id}>{book.title}</option>)}</select>
-            <select required value={issueStudentId} onChange={e => setIssueStudentId(e.target.value)} className="p-2.5 border rounded-lg text-sm"><option value="">Select student</option>{students.map(student => <option key={student.id} value={student.id}>{student.firstName} {student.lastName} • {student.admissionNumber}</option>)}</select>
+            <select required aria-label={t('Available book', 'Kitabu kinachopatikana')} value={issueBookId} onChange={e => setIssueBookId(e.target.value)} className="p-2.5 border rounded-lg text-sm"><option value="">Select available book</option>{availableBooks.map(book => <option key={book.id} value={book.id}>{book.title}</option>)}</select>
+            <div className="relative">
+              <label htmlFor="library-issue-student" className="sr-only">{t('Search student by name, admission number or class', 'Tafuta mwanafunzi kwa jina, namba ya usajili au darasa')}</label>
+              <input
+                id="library-issue-student"
+                type="search"
+                required
+                autoComplete="off"
+                value={selectedIssueStudent
+                  ? `${selectedIssueStudent.firstName} ${selectedIssueStudent.middleName || ''} ${selectedIssueStudent.lastName} • ${selectedIssueStudent.admissionNumber}`
+                  : issueStudentSearch}
+                onChange={event => {
+                  setIssueStudentId('');
+                  setIssueStudentSearch(event.target.value);
+                }}
+                placeholder={t('Search student by name or admission no.', 'Tafuta jina au namba ya usajili')}
+                className="w-full p-2.5 border rounded-lg text-sm"
+              />
+              {selectedIssueStudent && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIssueStudentId('');
+                    setIssueStudentSearch('');
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 text-[11px] font-semibold text-emerald-700 bg-white"
+                >
+                  {t('Change', 'Badilisha')}
+                </button>
+              )}
+              {!selectedIssueStudent && issueStudentQuery && (
+                <div className="absolute z-20 mt-1 w-full max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+                  {matchingIssueStudents.length ? matchingIssueStudents.map(student => (
+                    <button
+                      key={student.id}
+                      type="button"
+                      onClick={() => {
+                        setIssueStudentId(student.id);
+                        setIssueStudentSearch('');
+                      }}
+                      className="w-full px-3 py-2 text-left hover:bg-emerald-50 border-b last:border-b-0 border-slate-100"
+                    >
+                      <span className="block text-sm font-semibold text-slate-900">
+                        {student.firstName} {student.middleName} {student.lastName}
+                      </span>
+                      <span className="block text-xs text-slate-500">
+                        {student.admissionNumber} • {student.classLevel} {student.stream}
+                      </span>
+                    </button>
+                  )) : (
+                    <p className="px-3 py-2 text-xs text-slate-500">
+                      {t('No matching students found.', 'Hakuna wanafunzi waliopatikana.')}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
             <input type="date" required value={issueDueDate} onChange={e => setIssueDueDate(e.target.value)} className="p-2.5 border rounded-lg text-sm" />
-            <button className="bg-emerald-700 text-white rounded-lg text-xs font-bold">Issue Book</button>
+            <button disabled={!issueBookId || !issueStudentId} className="bg-emerald-700 text-white rounded-lg text-xs font-bold disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed">Issue Book</button>
           </form>}
           <div className="space-y-2">
             {loansWithStatus.map(loan => (
@@ -184,13 +258,115 @@ export const LibraryScreen: React.FC = () => {
 
       {tab === 'students' && (
         <div className="space-y-4">
-          <div className="relative max-w-md"><Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name or admission number" className="w-full pl-9 pr-3 py-2.5 border border-slate-200 rounded-xl text-sm" /></div>
-          <div className="grid md:grid-cols-2 gap-3">{filteredStudents.map(student => (
-            <div key={student.id} className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center"><User className="w-4 h-4" /></div>
-              <div><p className="font-bold text-sm">{student.firstName} {student.middleName} {student.lastName}</p><p className="text-xs text-slate-500">{student.admissionNumber} • {student.classLevel} {student.stream}</p></div>
-            </div>
-          ))}</div>
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+            <input
+              value={search}
+              onChange={event => {
+                setSearch(event.target.value);
+                setSelectedLibraryStudentId('');
+              }}
+              placeholder={t('Search student name, admission number or class', 'Tafuta jina, namba ya usajili au darasa')}
+              aria-label={t('Search students for library actions', 'Tafuta wanafunzi kwa huduma za maktaba')}
+              className="w-full pl-9 pr-3 py-2.5 border border-slate-200 rounded-xl text-sm"
+            />
+          </div>
+          {!studentSearchQuery && (
+            <p className="text-xs text-slate-500">
+              {t('Search for a student to issue books, review borrowing history, or process a return.', 'Tafuta mwanafunzi ili kumkopesha kitabu, kuona historia ya mikopo au kurejesha kitabu.')}
+            </p>
+          )}
+          {studentSearchQuery && !studentSearchResults.length && (
+            <p className="text-sm text-slate-500 py-6 text-center">
+              {t('No matching students found.', 'Hakuna wanafunzi waliopatikana.')}
+            </p>
+          )}
+          <div className="space-y-3">
+            {studentSearchResults.map(student => {
+              const isSelected = selectedLibraryStudentId === student.id;
+              const studentLoans = loansWithStatus.filter(loan => loan.studentId === student.id);
+              return (
+                <div key={student.id} className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLibraryStudentId(isSelected ? '' : student.id)}
+                      aria-expanded={isSelected}
+                      className="flex items-center gap-3 text-left"
+                    >
+                      <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0"><User className="w-4 h-4" /></div>
+                      <span>
+                        <span className="block font-bold text-sm text-slate-900">{student.firstName} {student.middleName} {student.lastName}</span>
+                        <span className="block text-xs text-slate-500">{student.admissionNumber} • {student.classLevel} {student.stream}</span>
+                      </span>
+                    </button>
+                    {canManage && (
+                      <button
+                        type="button"
+                        disabled={!availableBooks.length}
+                        onClick={() => openIssueFormForStudent(student.id)}
+                        className="px-3 py-2 bg-emerald-700 text-white rounded-lg text-xs font-bold disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed"
+                      >
+                        {availableBooks.length ? t('Issue Book', 'Kopesha Kitabu') : t('No Copies Available', 'Hakuna Vitabu')}
+                      </button>
+                    )}
+                  </div>
+                  {isSelected && (
+                    <div className="px-4 pb-4 border-t border-slate-100 space-y-3">
+                      <div className="flex items-center justify-between gap-3 pt-3">
+                        <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                          {t('Library Borrowing History', 'Historia ya Mikopo ya Maktaba')}
+                        </h3>
+                        {canManage && availableBooks.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => openIssueFormForStudent(student.id)}
+                            className="text-xs font-bold text-emerald-700 hover:underline"
+                          >
+                            {t('Issue another book', 'Kopesha kitabu kingine')}
+                          </button>
+                        )}
+                      </div>
+                      {studentLoans.length ? studentLoans.map(loan => (
+                        <div key={loan.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 bg-slate-50 rounded-lg">
+                          <div>
+                            <p className="text-sm font-semibold text-slate-900">{loan.bookTitle}</p>
+                            <p className="text-xs text-slate-500">
+                              {t('Issued', 'Kilikopeshwa')}: {loan.issuedAt} • {t('Due', 'Tarehe ya kurudisha')}: {loan.dueAt}
+                            </p>
+                            {loan.fineTzs > 0 && loan.status !== 'Returned' && (
+                              <p className="text-xs font-semibold text-red-700">TZS {loan.fineTzs.toLocaleString()} {t('fine', 'faini')}</p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className={`text-xs font-bold px-2 py-1 rounded-full ${loan.status === 'Overdue' ? 'bg-red-100 text-red-700' : loan.status === 'Returned' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{loan.status}</span>
+                            {canManage && loan.status !== 'Returned' && (
+                              <button
+                                type="button"
+                                onClick={() => returnLoan(loan)}
+                                className="px-3 py-2 border border-slate-200 bg-white rounded-lg text-xs font-bold flex items-center gap-1"
+                              >
+                                <RotateCcw className="w-3 h-3" /> {t('Return', 'Rejesha')}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )) : (
+                        <p className="text-xs text-slate-500">
+                          {t('No borrowing history for this student.', 'Mwanafunzi huyu hana historia ya kukopa vitabu.')}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {filteredStudents.length > studentSearchResults.length && (
+            <p className="text-xs text-slate-500">
+              {t('Showing the first 20 matches. Add more characters to narrow the search.', 'Inaonyesha matokeo 20 ya kwanza. Ongeza herufi ili kupunguza matokeo.')}
+            </p>
+          )}
         </div>
       )}
     </div>
