@@ -297,7 +297,9 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
                 </p>
 
                 <p className="text-[11px] text-slate-400 font-mono flex items-center space-x-2">
-                  <span>TSC: <strong className="text-slate-200">{formData.tscNumber || staffMember.tscNumber}</strong></span>
+                  <span>Staff ID: <strong className="text-emerald-300">{staffMember.staffNumber || '—'}</strong></span>
+                  <span>•</span>
+                  <span>TSC: <strong className="text-slate-200">{formData.tscNumber || staffMember.tscNumber || '—'}</strong></span>
                   <span>•</span>
                   <span>Username: <strong className="text-emerald-300">{formData.username || 'staff'}</strong></span>
                 </p>
@@ -503,12 +505,11 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
                 </div>
 
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1">{t("TSC Number / Staff ID", "Namba ya TSC")}</label>
+                  <label className="block text-slate-700 font-bold mb-1">{t("Official TSC Number", "Namba Rasmi ya TSC")}</label>
                   <input
                     type="text"
                     value={formData.tscNumber || ''}
                     onChange={(e) => setFormData({ ...formData, tscNumber: e.target.value })}
-                    required
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900 focus:outline-none focus:border-emerald-600"
                   />
                 </div>
@@ -681,7 +682,9 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
                       </div>
 
                       <div>
-                        <span className="text-[10px] text-slate-400 uppercase font-semibold">{t("TSC Registration Number", "Namba ya Usajili TSC")}</span>
+                        <span className="text-[10px] text-slate-400 uppercase font-semibold">{t("School Staff ID", "Namba ya Mtumishi ya Shule")}</span>
+                        <p className="font-mono font-bold text-emerald-800 mt-0.5 text-xs">{staffMember.staffNumber || '—'}</p>
+                        <span className="mt-2 block text-[10px] text-slate-400 uppercase font-semibold">{t("TSC Registration Number", "Namba ya Usajili TSC")}</span>
                         <p className="font-mono font-bold text-slate-900 mt-0.5 text-xs">{staffMember.tscNumber}</p>
                         <p className="text-[10px] text-emerald-700 font-semibold">✓ Verified with MoEST Teachers Service Commission</p>
                       </div>
@@ -783,7 +786,9 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
                 <div className="space-y-4 text-xs">
                   <div className="flex items-center justify-between">
                     <h4 className="font-bold text-slate-900">{t("Weekly Teaching Schedule", "Ratiba ya Vipindi vya Wiki")}</h4>
-                    <span className="text-[11px] text-slate-500 font-mono">Term 1 • Academic Year 2025/2026</span>
+                    <span className="text-[11px] text-slate-500 font-mono">
+                      {(school.academicTerms || []).map(term => term.name).join(' • ') || 'Academic terms not configured'} • {new Date().getFullYear()}
+                    </span>
                   </div>
 
                   <div className="overflow-x-auto border border-slate-200 rounded-2xl">

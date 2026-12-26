@@ -3,12 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import type { DataSnapshot } from '../database/database.ts';
 
 const testDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'edugov-storage-'));
 process.env.SIMS_DATABASE_PATH = path.join(testDirectory, 'sims.sqlite');
 const storage = await import('../database/database.ts');
 
-const snapshot = (schoolId: string, admissionNumber: string) => ({
+const snapshot = (schoolId: string, admissionNumber: string): DataSnapshot => ({
   school: { id: schoolId, classLevels: ['Form 1'], name: schoolId },
   students: [{ id: `${schoolId}-student`, admissionNumber, firstName: 'Asha', middleName: '', lastName: 'Moshi', gender: 'Female', dob: '2012-01-02', classLevel: 'Form 1', stream: 'A', category: 'Day Scholar', dateEnrolled: '2026-01-10', totalFeesInvoiced: 0, totalFeesPaid: 0, balanceDue: 0 }],
   staff: [], feeStructure: [], invoices: [], transactions: [], attendanceRecords: [], examRecords: [], libraryBooks: [], libraryLoans: [], users: [], notifications: [], auditLogs: []
@@ -40,6 +41,34 @@ test('duplicate admission numbers and cross-school record references are rejecte
   const isolated = snapshot('school-four', 'ADM-011');
   isolated.attendanceRecords.push({ id: 'attendance-1', date: '2026-02-03', studentId: 'school-one-student', status: 'Present' });
   assert.throws(() => storage.saveDataSnapshot(isolated), /unknown student/i);
+});
+
+test('school settings persist and reject invalid terms and duplicate staff numbers', () => {
+  const configured = snapshot('configured-school', 'TSMS-001');
+  configured.school.academicTerms = [
+    { id: 'term-a', name: 'Semester A', feeSharePercent: 60 },
+    { id: 'term-b', name: 'Semester B', feeSharePercent: 40 }
+  ];
+  configured.school.identifierSettings = {
+    studentPrefix: 'TSMS',
+    staffPrefix: 'TCH',
+    includeYear: true
+  };
+  storage.saveDataSnapshot(configured);
+  const saved = storage.createDatabaseBackup().snapshots.find(item => item.school.id === 'configured-school');
+  assert.deepEqual(saved?.school.academicTerms, configured.school.academicTerms);
+  assert.deepEqual(saved?.school.identifierSettings, configured.school.identifierSettings);
+
+  const invalidTerms = snapshot('invalid-terms-school', 'TSMS-002');
+  invalidTerms.school.academicTerms = [{ id: 'term-a', name: 'Semester A', feeSharePercent: 80 }];
+  assert.throws(() => storage.saveDataSnapshot(invalidTerms), /fee shares must total 100/i);
+
+  const duplicateStaffNumbers = snapshot('duplicate-staff-school', 'TSMS-003');
+  duplicateStaffNumbers.staff.push(
+    { id: 'staff-a', staffNumber: 'TCH-001', fullName: 'Amina Mussa', email: 'amina@example.test' },
+    { id: 'staff-b', staffNumber: 'tch-001', fullName: 'Baraka Mussa', email: 'baraka@example.test' }
+  );
+  assert.throws(() => storage.saveDataSnapshot(duplicateStaffNumbers), /staff number.*duplicated/i);
 });
 
 test('platform gateway configuration is persisted separately from school payment credentials', () => {

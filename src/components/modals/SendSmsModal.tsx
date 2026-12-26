@@ -3,6 +3,7 @@ import { X, Send, PhoneCall, CheckCircle2, MessageSquare } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Student } from '../../types';
 import { apiFetch } from '../../lib/api';
+import { getAcademicTerms } from '../../lib/schoolSettings';
 
 type SmsHistoryEntry = {
   id: string;
@@ -37,7 +38,7 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
   const defaultTemplates = {
     attendance: `Shule ya ${school?.name || 'School'}: Taarifa kwa Mzazi/Mlezi wa ${student.firstName} ${student.lastName} (${student.admissionNumber}). Mwanafunzi wako amefika salama shuleni leo na mahudhurio yake ni ${student.attendanceRate ?? 100}%.`,
     fees: `Shule ya ${school?.name || 'School'}: Kumbukumbu ya ada kwa ${student.firstName} ${student.lastName}. Kiasi kilichobaki: TZS ${(student.balanceDue ?? 0).toLocaleString()}. Asante.`,
-    academic: `Shule ya ${school?.name || 'School'}: Matokeo ya Mtihani wa Muhula wa 1 ya ${student.firstName} ${student.lastName} (Nafasi #${student.rankInClass ?? 1}/${student.totalStudentsInClass ?? 48}, ${student.projectedDivision || 'Division I'} - Pointi ${student.projectedPoints ?? 7}) yametolewa.`,
+    academic: `Shule ya ${school?.name || 'School'}: Matokeo ya Mtihani wa ${getAcademicTerms(school?.academicTerms)[0]?.name || 'Muhula'} ya ${student.firstName} ${student.lastName} (Nafasi #${student.rankInClass ?? 1}/${student.totalStudentsInClass ?? 48}, ${student.projectedDivision || 'Division I'} - Pointi ${student.projectedPoints ?? 7}) yametolewa.`,
     custom: customText
   };
 

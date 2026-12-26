@@ -23,6 +23,7 @@ import { useApp } from '../../context/AppContext';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
 import { apiFetch } from '../../lib/api';
 import { TeacherStaff } from '../../types';
+import { createSchoolIdentifier, formatSchoolIdentifierExample, getIdentifierSettings } from '../../lib/schoolSettings';
 
 interface AddStaffModalProps {
   isOpen: boolean;
@@ -41,7 +42,7 @@ const AVATAR_PRESETS = [
 ];
 
 export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose }) => {
-  const { t, school, currentUser, addStaff, addNotification } = useApp();
+  const { t, school, currentUser, staff, addStaff, addNotification } = useApp();
 
   const [formData, setFormData] = useState({
     fullName: '',
@@ -114,8 +115,8 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.fullName.trim() || !formData.tscNumber.trim() || !formData.gender || !formData.role || !formData.phone.trim() || !formData.email.trim()) {
-      addNotification({ title: 'Required staff details missing', message: 'Enter the staff name, TSC/staff ID, role, gender, phone, and email.', type: 'warning' });
+    if (!formData.fullName.trim() || !formData.gender || !formData.role || !formData.phone.trim() || !formData.email.trim()) {
+      addNotification({ title: 'Required staff details missing', message: 'Enter the staff name, role, gender, phone, and email.', type: 'warning' });
       return;
     }
     if (formData.role === 'Custom Role' && !formData.customRoleName.trim()) {
@@ -138,6 +139,22 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
     const systemRole = formData.role === 'Custom Role'
       ? formData.customSystemRole
       : roleMap[formData.role] || 'teacher';
+    const identifierSettings = getIdentifierSettings(school.identifierSettings);
+    let staffNumber: string;
+    try {
+      staffNumber = createSchoolIdentifier(
+        identifierSettings.staffPrefix,
+        identifierSettings.includeYear,
+        staff.map(member => member.staffNumber || '')
+      );
+    } catch (error) {
+      addNotification({
+        title: 'Staff ID could not be generated',
+        message: error instanceof Error ? error.message : 'Check the staff ID settings and try again.',
+        type: 'error'
+      });
+      return;
+    }
 
     if (formData.password.length < 8) {
       addNotification({ title: 'Password required', message: 'Create a staff password with at least 8 characters.', type: 'warning' });
@@ -176,6 +193,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
     const subjectsArray = formData.teachingSubjects.split(',').map(s => s.trim()).filter(Boolean);
     const classesArray = formData.assignedClasses.split(',').map(c => c.trim()).filter(Boolean);
     const newStaff: Omit<TeacherStaff, 'id'> = {
+      staffNumber,
       fullName: formData.fullName.trim(),
       tscNumber: formData.tscNumber.trim(),
       gender: formData.gender,
@@ -203,7 +221,16 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
         : ['dashboard', 'academics', 'marks_entry', 'attendance']
     };
 
-    addStaff(newStaff);
+    try {
+      await addStaff(newStaff);
+    } catch (error) {
+      addNotification({
+        title: 'Staff profile not saved',
+        message: `The login account was created, but the staff profile could not be saved: ${error instanceof Error ? error.message : 'Unknown persistence error.'}`,
+        type: 'error'
+      });
+      return;
+    }
 
     addNotification({
       title: t("Staff Profile Added", "Taarifa za Mtumishi Zimeongezwa"),
@@ -412,11 +439,23 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
 
                 <div>
                   <label className="block text-slate-700 font-bold mb-1">
-                    {t("TSC Number (Teachers' Service Commission) / Staff ID", "Namba ya TSC / Kitambulisho")} *
+                    {t("School-generated Staff ID", "Namba ya Mtumishi ya Shule")}
+                  </label>
+                  <div className="w-full rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 font-mono font-bold text-emerald-900">
+                    {formatSchoolIdentifierExample(
+                      getIdentifierSettings(school.identifierSettings).staffPrefix,
+                      getIdentifierSettings(school.identifierSettings).includeYear
+                    )}
+                  </div>
+                  <p className="mt-1 text-[10px] font-normal text-slate-500">A unique ID is generated and saved when this staff profile is created.</p>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">
+                    {t("Official TSC Number (optional)", "Namba Rasmi ya TSC (si lazima)")}
                   </label>
                   <input
                     type="text"
-                    required
                     placeholder="TSC/TZ/2025/09812"
                     value={formData.tscNumber}
                     onChange={(e) => setFormData({ ...formData, tscNumber: e.target.value })}

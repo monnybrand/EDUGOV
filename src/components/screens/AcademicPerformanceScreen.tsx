@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { 
   Award, 
   TrendingUp, 
@@ -26,6 +26,7 @@ import {
 } from 'recharts';
 import { useApp } from '../../context/AppContext';
 import { ROLE_PERMISSIONS } from '../../lib/roles';
+import { buildAssessmentChoices, getAcademicTerms } from '../../lib/schoolSettings';
 
 export const AcademicPerformanceScreen: React.FC = () => {
   const {
@@ -38,18 +39,31 @@ export const AcademicPerformanceScreen: React.FC = () => {
     isScreenAllowed,
     t
   } = useApp();
+  const academicTerms = getAcademicTerms(school.academicTerms);
+  const assessmentChoices = useMemo(() => buildAssessmentChoices(academicTerms), [academicTerms]);
   const [selectedForm, setSelectedForm] = useState<string>('');
   const [selectedExam, setSelectedExam] = useState<string>('');
+  const selectedAssessment = assessmentChoices.find(choice => choice.key === selectedExam);
+
+  useEffect(() => {
+    if (!assessmentChoices.some(choice => choice.key === selectedExam)) {
+      setSelectedExam(assessmentChoices[0]?.key || '');
+    }
+  }, [assessmentChoices, selectedExam]);
+
   const canEnterExamMarksByRole = currentUser
     ? ROLE_PERMISSIONS[currentUser.role].includes('exam_marks_entry')
     : false;
   const canEnterExamMarks = canEnterExamMarksByRole
     && isScreenAllowed('exam_marks_entry', currentUser?.role);
   const cohort = selectedForm ? students.filter(student => student.classLevel === selectedForm) : [];
-  const selectedYear = Number(selectedExam.match(/20\d{2}/)?.[0] || new Date().getFullYear());
-  const selectedExamKind = selectedExam.includes('Midterm') ? 'Midterm 1' : selectedExam.includes('Mock') ? 'Annual / Mock' : 'Terminal 1';
+  const selectedYear = selectedAssessment?.year || new Date().getFullYear();
+  const selectedExamKind = selectedAssessment?.examType || assessmentChoices[0]?.examType;
   const assessmentRecords = examRecords.filter(record =>
-    record.year === selectedYear && record.examType === selectedExamKind && record.status === 'Published'
+    record.year === selectedYear
+    && record.examType === selectedExamKind
+    && (!selectedAssessment || record.term === selectedAssessment.term)
+    && record.status === 'Published'
   );
   const getSubjectScores = (studentId: string, subjectName: string) => {
     const savedScores = assessmentRecords.filter(record => record.studentId === studentId && record.subjectName === subjectName);
@@ -173,8 +187,9 @@ export const AcademicPerformanceScreen: React.FC = () => {
               className="p-1.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-semibold focus:outline-none"
             >
               <option value="">Select assessment</option>
-              <option value={`Term 1 Terminal ${new Date().getFullYear()}`}>Term 1 Terminal {new Date().getFullYear()}</option>
-              <option value={`Midterm 1 ${new Date().getFullYear()}`}>Midterm 1 {new Date().getFullYear()}</option>
+              {assessmentChoices.map(choice => (
+                <option key={choice.key} value={choice.key}>{choice.label}</option>
+              ))}
             </select>
           </div>
         </div>
@@ -193,7 +208,7 @@ export const AcademicPerformanceScreen: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
                 {t("Subject Average Scores (% Scale)", "Wastani wa Masomo (% Scale)")}
               </h3>
-              <p className="text-xs text-slate-500">{selectedForm} • {selectedExam} • {assessmentCount ? `${assessmentCount} saved marks` : `${cohort.length} profile records`}</p>
+              <p className="text-xs text-slate-500">{selectedForm} • {selectedAssessment?.label || 'No assessment'} • {assessmentCount ? `${assessmentCount} saved marks` : `${cohort.length} profile records`}</p>
             </div>
             <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md">
               {subjectAverages.length ? `Top: ${[...subjectAverages].sort((a, b) => b.avg - a.avg)[0].subject}` : 'No subject results'}

@@ -1,6 +1,6 @@
 # Product Requirements Document (PRD)
 
-## Project Name: EduGov Tanzania • The Shots Academy School Information System (SIS)
+## Project Name: TSMS — Tanzania Schools Management System
 **Document Version:** 1.0.0  
 **Target Market:** United Republic of Tanzania (MoEST, NECTA, GePG, TSC Ecosystem)  
 **Classification:** Institutional SaaS / Educational ERP  
@@ -9,7 +9,7 @@
 
 ## 1. Executive Summary & Product Vision
 
-**EduGov Tanzania** is an institutional-grade School Information and Management System (SIS/SMS) engineered specifically for primary, secondary (O-Level Form 1–4), and high school (A-Level Form 5–6) institutions operating within the Tanzanian educational regulatory framework. 
+**TSMS (Tanzania Schools Management System)** is a school management platform for primary, secondary (O-Level Form 1–4), and high school (A-Level Form 5–6) institutions operating within the Tanzanian educational framework.
 
 The platform bridges the gap between daily school management operations and national statutory reporting requirements by providing seamless integration with:
 1. **NECTA (National Examinations Council of Tanzania)** standardized continuous assessment (CA) and terminal examination grading.

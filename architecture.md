@@ -1,6 +1,6 @@
-# EduGov Tanzania • System Architecture & Technical Specifications
+# TSMS • System Architecture & Technical Specifications
 
-**System Name:** EduGov Tanzania (The Shots Academy SIS)  
+**System Name:** TSMS (Tanzania Schools Management System)
 **Architecture Style:** Modular Single-Page Application (SPA) with Server-Side Extensibility  
 **Frontend Runtime:** React 19.x, TypeScript 5.8+, Vite 6.x, Tailwind CSS v4  
 **Backend & Engine:** Node.js, Express, @google/genai SDK (Gemini AI ready)  
@@ -9,7 +9,7 @@
 
 ## 1. High-Level Architecture Overview
 
-EduGov Tanzania follows a modular, reactive, unidirectional data-flow architecture designed for high administrative density, sub-millisecond calculation response times, and statutory Tanzanian educational compliance.
+TSMS follows a modular, reactive, unidirectional data-flow architecture designed for school administration and Tanzanian educational reporting.
 
 ```
 +-----------------------------------------------------------------------------------+

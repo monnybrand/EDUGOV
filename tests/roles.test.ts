@@ -36,6 +36,10 @@ test('school role menus use least-privilege module restrictions', () => {
   assert.equal(ROLE_PERMISSIONS.teacher.includes('library'), false);
   assert.equal(ROLE_PERMISSIONS.owner.includes('library'), true);
   assert.equal(ROLE_PERMISSIONS.admin.includes('library'), true);
+  assert.equal(ROLE_PERMISSIONS.owner.includes('student_progression'), true);
+  assert.equal(ROLE_PERMISSIONS.admin.includes('student_progression'), true);
+  assert.equal(ROLE_PERMISSIONS.teacher.includes('student_progression'), false);
+  assert.equal(ROLE_PERMISSIONS.bursar.includes('student_progression'), false);
 });
 
 test('teacher assignment matching is restricted to class and subject', () => {

@@ -71,8 +71,8 @@ export const MinistryReportingScreen: React.FC = () => {
       return [['Receipt Number', 'Student', 'Amount TZS', 'Channel', 'Date', 'Status'], ...transactions
         .map(transaction => [transaction.receiptNumber, transaction.studentName, String(transaction.amountTzs), transaction.paymentMethod, transaction.date, transaction.status])];
     }
-    return [['TSC Number', 'Full Name', 'Role', 'Qualification', 'Subjects', 'Status'], ...staff
-      .map(member => [member.tscNumber, member.fullName, member.role, member.qualification, member.teachingSubjects.join('; '), member.status])];
+    return [['School Staff ID', 'TSC Number', 'Full Name', 'Role', 'Qualification', 'Subjects', 'Status'], ...staff
+      .map(member => [member.staffNumber || '', member.tscNumber, member.fullName, member.role, member.qualification, member.teachingSubjects.join('; '), member.status])];
   };
 
   const downloadReport = (title: string, code: string) => {

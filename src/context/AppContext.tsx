@@ -90,19 +90,20 @@ interface AppContextType {
   selectedStudentId: string;
   selectedStudent: Student | undefined;
   setSelectedStudentId: (id: string) => void;
-  addStudent: (student: Omit<Student, 'id'>) => Student;
+  addStudent: (student: Omit<Student, 'id'>) => Promise<Student>;
   updateStudent: (id: string, data: Partial<Student>) => void;
+  updateStudents: (updates: Array<{ id: string; data: Partial<Student> }>) => Promise<void>;
 
   // Staff
   staff: TeacherStaff[];
-  addStaff: (staffMember: Omit<TeacherStaff, 'id'>) => void;
+  addStaff: (staffMember: Omit<TeacherStaff, 'id'>) => Promise<void>;
   updateStaff: (id: string, data: Partial<TeacherStaff>) => void;
   deleteStaff: (id: string) => void;
 
   // Finance & Fees
   feeStructure: FeeStructureItem[];
-  addFeeItem: (item: Omit<FeeStructureItem, 'id'>) => void;
-  deleteFeeItem: (id: string) => void;
+  addFeeItem: (item: Omit<FeeStructureItem, 'id'>) => Promise<FeeStructureItem>;
+  deleteFeeItem: (id: string) => Promise<void>;
   updateFeeStructure: (items: FeeStructureItem[] | any) => void;
   transactions: PaymentTransaction[];
   invoices: Invoice[];
@@ -682,12 +683,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSchool(prev => ({ ...prev, ...data }));
   };
 
-  const addStudent = (studentData: Omit<Student, 'id'>): Student => {
-    const newId = `std_${Date.now()}`;
+  const addStudent = async (studentData: Omit<Student, 'id'>): Promise<Student> => {
+    const newId = `std_${globalThis.crypto.randomUUID()}`;
     const newStudent: Student = {
       ...studentData,
       id: newId
     };
+
+    if (supabase && currentUser?.schoolId) {
+      const { error } = await supabase
+        .from('school_records')
+        .upsert({
+          school_id: currentUser.schoolId,
+          collection: 'students',
+          record_id: newId,
+          payload: newStudent,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'school_id,collection,record_id' });
+      if (error) throw error;
+    }
+
     setStudents(prev => [newStudent, ...prev]);
     setSelectedStudentId(newId);
     return newStudent;
@@ -712,12 +727,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
-  const addStaff = (staffData: Omit<TeacherStaff, 'id'>) => {
+  const updateStudents = async (updates: Array<{ id: string; data: Partial<Student> }>) => {
+    if (!updates.length) return;
+    const updatedRecords = updates.map(({ id, data }) => {
+      const student = students.find(item => item.id === id);
+      if (!student) throw new Error(`Student record ${id} no longer exists.`);
+      return { ...student, ...data };
+    });
+
+    if (supabase && currentUser?.schoolId) {
+      const { error } = await supabase
+        .from('school_records')
+        .upsert(updatedRecords.map(student => ({
+          school_id: currentUser.schoolId!,
+          collection: 'students',
+          record_id: student.id,
+          payload: student,
+          updated_at: new Date().toISOString()
+        })), { onConflict: 'school_id,collection,record_id' });
+      if (error) throw error;
+    }
+
+    const recordsById = new Map(updatedRecords.map(student => [student.id, student]));
+    setStudents(previous => previous.map(student => recordsById.get(student.id) || student));
+  };
+
+  const addStaff = async (staffData: Omit<TeacherStaff, 'id'>) => {
     const newId = `stf_${Date.now()}`;
     const created = { ...staffData, id: newId };
-    setStaff(prev => [...prev, created]);
     if (supabase && currentUser?.schoolId) {
-      void supabase
+      const { error } = await supabase
         .from('school_records')
         .upsert({
           school_id: currentUser.schoolId,
@@ -726,7 +765,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           payload: created,
           updated_at: new Date().toISOString()
         }, { onConflict: 'school_id,collection,record_id' });
+      if (error) throw error;
     }
+    setStaff(prev => [...prev, created]);
   };
 
   const updateStaff = (id: string, data: Partial<TeacherStaff>) => {
@@ -760,12 +801,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const addFeeItem = (itemData: Omit<FeeStructureItem, 'id'>) => {
-    const newId = `fee_${Date.now()}`;
+  const addFeeItem = async (itemData: Omit<FeeStructureItem, 'id'>): Promise<FeeStructureItem> => {
+    const newId = `fee_${globalThis.crypto.randomUUID()}`;
     const created = { ...itemData, id: newId };
-    setFeeStructure(prev => [...(prev || []), created]);
+
     if (supabase && currentUser?.schoolId) {
-      void supabase
+      const { error } = await supabase
         .from('school_records')
         .upsert({
           school_id: currentUser.schoolId,
@@ -774,19 +815,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           payload: created,
           updated_at: new Date().toISOString()
         }, { onConflict: 'school_id,collection,record_id' });
+      if (error) throw error;
     }
+
+    setFeeStructure(prev => [...(prev || []), created]);
+    return created;
   };
 
-  const deleteFeeItem = (id: string) => {
-    setFeeStructure(prev => (prev || []).filter(item => item.id !== id));
+  const deleteFeeItem = async (id: string) => {
     if (supabase && currentUser?.schoolId) {
-      void supabase
+      const { error } = await supabase
         .from('school_records')
         .delete()
         .eq('school_id', currentUser.schoolId)
         .eq('collection', 'feeStructure')
         .eq('record_id', id);
+      if (error) throw error;
     }
+    setFeeStructure(prev => (prev || []).filter(item => item.id !== id));
   };
 
   const updateFeeStructure = (newItems: FeeStructureItem[] | any) => {
@@ -1166,6 +1212,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSelectedStudentId,
       addStudent,
       updateStudent,
+      updateStudents,
       staff,
       addStaff,
       updateStaff,

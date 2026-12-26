@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { 
   FileText, 
   Plus, 
@@ -17,6 +17,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { Invoice } from '../../types';
 import { apiFetch } from '../../lib/api';
+import { getAcademicTerms } from '../../lib/schoolSettings';
 
 export const InvoicingScreen: React.FC = () => {
   const {
@@ -30,6 +31,18 @@ export const InvoicingScreen: React.FC = () => {
     t, 
     addNotification 
   } = useApp();
+  const academicTerms = getAcademicTerms(school.academicTerms);
+  const currentYear = new Date().getFullYear();
+  const fallbackInvoiceTerm = `${academicTerms[0]?.name || 'Academic Term'} - ${currentYear}`;
+  const invoiceTermOptions = useMemo(
+    () => academicTerms.map(term => `${term.name} - ${currentYear}`),
+    [academicTerms, currentYear]
+  );
+  const termFilterOptions = [...new Set([
+    `Annual ${currentYear}`,
+    ...invoiceTermOptions,
+    ...(invoices || []).map(invoice => invoice.term)
+  ])];
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTermFilter, setSelectedTermFilter] = useState('All');
@@ -37,9 +50,15 @@ export const InvoicingScreen: React.FC = () => {
 
   // New Invoice State
   const [selectedStudentId, setSelectedStudentId] = useState((students && students[0]?.id) || '');
-  const [invoiceTerm, setInvoiceTerm] = useState(`Term 1 - ${new Date().getFullYear()}`);
+  const [invoiceTerm, setInvoiceTerm] = useState(invoiceTermOptions[0] || fallbackInvoiceTerm);
   const [invoiceAmount, setInvoiceAmount] = useState('');
   const [dueDate, setDueDate] = useState('');
+
+  useEffect(() => {
+    if (!invoiceTermOptions.includes(invoiceTerm)) {
+      setInvoiceTerm(invoiceTermOptions[0] || fallbackInvoiceTerm);
+    }
+  }, [fallbackInvoiceTerm, invoiceTerm, invoiceTermOptions]);
 
   const filteredInvoices = (invoices || []).filter(inv => {
     if (!inv) return false;
@@ -69,7 +88,7 @@ export const InvoicingScreen: React.FC = () => {
       admissionNumber: student.admissionNumber,
       classLevel: student.classLevel,
       term: invoiceTerm,
-      academicYear: String(new Date().getFullYear()),
+      academicYear: String(currentYear),
       gepgControlNumber: '',
       amountTzs: amt,
       paidAmountTzs: 0,
@@ -176,9 +195,7 @@ export const InvoicingScreen: React.FC = () => {
             className="p-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-semibold focus:outline-none"
           >
             <option value="All">All Academic Terms</option>
-            <option value={`Annual ${new Date().getFullYear()}`}>Annual {new Date().getFullYear()}</option>
-            <option value={`Term 1 - ${new Date().getFullYear()}`}>Term 1 - {new Date().getFullYear()}</option>
-            <option value={`Term 2 - ${new Date().getFullYear()}`}>Term 2 - {new Date().getFullYear()}</option>
+            {termFilterOptions.map(term => <option key={term} value={term}>{term}</option>)}
           </select>
         </div>
       </div>
@@ -299,10 +316,8 @@ export const InvoicingScreen: React.FC = () => {
                     onChange={(e) => setInvoiceTerm(e.target.value)}
                     className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none"
                   >
-                    <option value={`Term 1 - ${new Date().getFullYear()}`}>Term 1 - {new Date().getFullYear()}</option>
-                    <option value={`Term 2 - ${new Date().getFullYear()}`}>Term 2 - {new Date().getFullYear()}</option>
-                    <option value={`Term 3 - ${new Date().getFullYear()}`}>Term 3 - {new Date().getFullYear()}</option>
-                    <option value={`Annual ${new Date().getFullYear()}`}>Annual {new Date().getFullYear()}</option>
+                    {invoiceTermOptions.map(term => <option key={term} value={term}>{term}</option>)}
+                    <option value={`Annual ${currentYear}`}>Annual {currentYear}</option>
                   </select>
                 </div>
 

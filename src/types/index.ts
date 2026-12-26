@@ -10,6 +10,7 @@ export type ScreenId =
   | 'student_profile'
   | 'register_student'
   | 'academic_performance'
+  | 'student_progression'
   | 'exam_marks_entry'
   | 'attendance_tracking'
   | 'finance_overview'
@@ -89,6 +90,21 @@ export interface SchoolInfo {
   streams?: string[];
   combinations?: string[];
   classes?: ClassConfiguration[];
+  academicTerms?: AcademicTerm[];
+  identifierSettings?: SchoolIdentifierSettings;
+}
+
+export interface AcademicTerm {
+  id: string;
+  name: string;
+  feeSharePercent: number;
+  feeDueDate?: string;
+}
+
+export interface SchoolIdentifierSettings {
+  studentPrefix: string;
+  staffPrefix: string;
+  includeYear: boolean;
 }
 
 export interface ClassConfiguration {
@@ -172,6 +188,20 @@ export interface Student {
   conductGrade: 'A' | 'B' | 'C' | 'D' | 'Pending';
   extracurricular: string[];
   headmasterRemarks: string;
+  progressionHistory?: StudentProgressionEntry[];
+}
+
+export interface StudentProgressionEntry {
+  sourceYear: number;
+  targetYear: number;
+  fromClass: string;
+  toClass?: string;
+  action: 'Promoted' | 'Graduated';
+  examType: ExamRecord['examType'];
+  term: ExamRecord['term'];
+  averageScore: number;
+  completedAt: string;
+  completedBy: string;
 }
 
 export interface ExamRecord {
@@ -184,7 +214,7 @@ export interface ExamRecord {
   subjectCode: string;
   subjectName: string;
   examType: 'Midterm 1' | 'Terminal 1' | 'Midterm 2' | 'Annual / Mock';
-  term: 'Term 1' | 'Term 2';
+  term: string;
   year: number;
   continuousAssessment: number; // /30
   finalExamScore: number; // /70
@@ -268,11 +298,7 @@ export interface FeeStructureItem {
   amountTzs: number;
   frequency?: 'Annual' | 'Per Term' | 'Once-off';
   isMandatory: boolean;
-  termSplit: {
-    term1: number; // percentage e.g. 50
-    term2: number; // percentage e.g. 30
-    term3: number; // percentage e.g. 20
-  };
+  termSplit: Record<string, number>;
   description: string;
 }
 
@@ -328,6 +354,7 @@ export type Transaction = PaymentTransaction;
 
 export interface StaffMember {
   id: string;
+  staffNumber?: string;
   tscNumber: string;
   fullName: string;
   gender: 'Female' | 'Male' | string;
@@ -347,6 +374,7 @@ export interface StaffMember {
 
 export interface TeacherStaff {
   id: string;
+  staffNumber?: string;
   tscNumber: string; // Teachers' Service Commission #
   fullName: string;
   gender: 'Female' | 'Male';

@@ -25,14 +25,14 @@ export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
   owner: [
     'subscription', 'payment_settings', 'school_setup', 'dashboard',
     'student_directory', 'student_profile', 'register_student',
-    'academic_performance', 'exam_marks_entry', 'attendance_tracking',
+    'academic_performance', 'student_progression', 'exam_marks_entry', 'attendance_tracking',
     'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments',
     'ministry_reporting', 'staff_management', 'security_audit', 'library'
   ],
   admin: [
     'subscription', 'payment_settings', 'school_setup', 'dashboard',
     'student_directory', 'student_profile', 'register_student',
-    'academic_performance', 'exam_marks_entry', 'attendance_tracking',
+    'academic_performance', 'student_progression', 'exam_marks_entry', 'attendance_tracking',
     'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments',
     'ministry_reporting', 'staff_management', 'security_audit', 'library'
   ],

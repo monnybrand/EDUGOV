@@ -48,6 +48,10 @@ The payload column is a transitional transport format. Normalize students,
 invoices/transactions, and attendance into relational tables before building
 cross-school reporting or high-volume operational reporting.
 
+School academic terms and identifier formats are stored in `schools.profile`.
+The `202612260005_school_customization.sql` migration adds school-scoped unique
+indexes for student admission numbers and generated staff numbers.
+
 
 Automated Supabase backup scheduling and restore verification
 Staff account ban/deactivate in Supabase without profile deletion

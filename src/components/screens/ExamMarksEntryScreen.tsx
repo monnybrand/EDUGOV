@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { 
   FileSpreadsheet, 
   Save, 
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { getTeacherAssignmentScope, matchesAssignedClass, matchesTeachingSubject } from '../../lib/teacherAssignments';
+import { buildAssessmentChoices, getAcademicTerms } from '../../lib/schoolSettings';
 
 interface MarkRow {
   studentId: string;
@@ -30,12 +31,21 @@ interface MarkRow {
 export const ExamMarksEntryScreen: React.FC = () => {
   const { students, staff, school, currentUser, examRecords, t, addNotification, saveExamRecord } = useApp();
 
+  const academicTerms = getAcademicTerms(school.academicTerms);
+  const assessmentChoices = useMemo(() => buildAssessmentChoices(academicTerms), [academicTerms]);
   const [selectedSubject, setSelectedSubject] = useState('');
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedExamType, setSelectedExamType] = useState('');
   const [isSaved, setIsSaved] = useState(false);
   const [isPublished, setIsPublished] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const selectedAssessment = assessmentChoices.find(choice => choice.key === selectedExamType);
+
+  useEffect(() => {
+    if (!assessmentChoices.some(choice => choice.key === selectedExamType)) {
+      setSelectedExamType(assessmentChoices[0]?.key || '');
+    }
+  }, [assessmentChoices, selectedExamType]);
 
   const teacherAssignment = currentUser?.role === 'teacher'
     ? staff.find(member => member.email.toLowerCase() === currentUser.email.toLowerCase())
@@ -100,7 +110,9 @@ export const ExamMarksEntryScreen: React.FC = () => {
           return [subject, subjectRecord?.score ?? 0];
         }));
         const foundSubject = subjects.find(item => item.subjectName.toLowerCase().includes(subjectName));
-        const savedRecord = examRecords.find(record => record.id === `${selectedExamType}-${selectedSubject}-${student.id}`);
+        const savedRecord = examRecords.find(record =>
+          record.id === `${selectedAssessment?.label}-${selectedSubject}-${student.id}`
+        );
         const total = savedRecord?.totalScore ?? foundSubject?.score ?? 0;
         const continuousAssessment = savedRecord?.continuousAssessment ?? Math.round(total * 0.3);
         const finalExamScore = savedRecord?.finalExamScore ?? total - continuousAssessment;
@@ -127,7 +139,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
     setMarksData(buildMarksData());
     setIsSaved(false);
     setIsPublished(false);
-  }, [selectedSubject, selectedClass, selectedExamType, students]);
+  }, [selectedSubject, selectedClass, selectedExamType, selectedAssessment, students]);
 
   const handleScoreChange = (studentId: string, field: 'continuousAssessment' | 'finalExamScore', valStr: string) => {
     if (!canEditSubject) return;
@@ -174,6 +186,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
   };
 
   const persistMarks = (status: 'Draft' | 'Published') => {
+    if (!selectedAssessment) return;
     if (!canEditSubject || (currentUser?.role === 'teacher' && !marksData.every(row =>
       students.find(student => student.id === row.studentId &&
         matchesAssignedClass(student, assignmentScope.assignedClasses))
@@ -181,7 +194,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
     const now = new Date().toISOString();
     const classMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
     marksData.forEach(row => saveExamRecord({
-      id: `${selectedExamType}-${selectedSubject}-${row.studentId}`,
+      id: `${selectedAssessment.label}-${selectedSubject}-${row.studentId}`,
       studentId: row.studentId,
       studentName: row.studentName,
       admissionNumber: row.admissionNo,
@@ -189,9 +202,9 @@ export const ExamMarksEntryScreen: React.FC = () => {
       stream: classMatch?.[2] || '',
       subjectCode: selectedSubject.match(/\((?:.*- )?([0-9]+)\)/)?.[1] || '',
       subjectName: selectedSubject.split(' (')[0],
-      examType: selectedExamType.includes('Midterm') ? 'Midterm 1' : selectedExamType.includes('Mock') ? 'Annual / Mock' : 'Terminal 1',
-      term: selectedExamType.includes('Term 2') ? 'Term 2' : 'Term 1',
-      year: Number(selectedExamType.match(/20\d{2}/)?.[0] || new Date().getFullYear()),
+      examType: selectedAssessment.examType,
+      term: selectedAssessment.term,
+      year: selectedAssessment.year,
       continuousAssessment: row.continuousAssessment,
       finalExamScore: row.finalExamScore,
       totalScore: row.total,
@@ -375,8 +388,9 @@ export const ExamMarksEntryScreen: React.FC = () => {
             className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-bold focus:outline-none focus:border-emerald-500"
           >
             <option value="">Select assessment</option>
-            <option value={`Term 1 Terminal ${new Date().getFullYear()}`}>Term 1 Terminal {new Date().getFullYear()}</option>
-            <option value={`Midterm 1 ${new Date().getFullYear()}`}>Midterm 1 {new Date().getFullYear()}</option>
+            {assessmentChoices.map(choice => (
+              <option key={choice.key} value={choice.key}>{choice.label}</option>
+            ))}
           </select>
         </div>
 

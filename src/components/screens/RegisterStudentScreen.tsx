@@ -20,6 +20,7 @@ import { uploadProfileImage } from '../../lib/cloudflareImages';
 import { assignStudentToClass } from '../../lib/classAssignment';
 import { apiFetch } from '../../lib/api';
 import { generateTemporaryPassword } from '../../lib/studentPortal';
+import { createSchoolIdentifier, getAcademicTerms, getIdentifierSettings } from '../../lib/schoolSettings';
 
 export const RegisterStudentScreen: React.FC = () => {
   const { addStudent, navigateTo, school, students, feeStructure, currentUser, t, addNotification } = useApp();
@@ -106,15 +107,33 @@ export const RegisterStudentScreen: React.FC = () => {
       addNotification({ title: 'Capacity notice', message: assignment.reason, type: 'warning' });
     }
 
+    const academicTermCount = getAcademicTerms(school.academicTerms).length;
     const totalFeesInvoiced = feeStructure
-      .filter(item => item.classLevels.length === 0 || item.classLevels.includes(formData.classLevel))
+      .filter(item => !item.classLevels?.length || item.classLevels.includes(assignedClass))
       .filter(item => item.appliesTo === 'All' ||
         (formData.category === 'Boarder' && item.appliesTo === 'Boarders Only') ||
         (formData.category === 'Day Scholar' && item.appliesTo === 'Day Scholars Only'))
-      .reduce((total, item) => total + item.amountTzs * (item.frequency === 'Per Term' ? 3 : 1), 0);
+      .reduce((total, item) => total + item.amountTzs * (item.frequency === 'Per Term' ? academicTermCount : 1), 0);
+
+    let admissionNumber: string;
+    try {
+      const identifierSettings = getIdentifierSettings(school.identifierSettings);
+      admissionNumber = createSchoolIdentifier(
+        identifierSettings.studentPrefix,
+        identifierSettings.includeYear,
+        students.map(student => student.admissionNumber)
+      );
+    } catch (error) {
+      addNotification({
+        title: 'Student ID could not be generated',
+        message: error instanceof Error ? error.message : 'Check the student ID settings and try again.',
+        type: 'error'
+      });
+      return;
+    }
 
     const newStudentData: Omit<Student, 'id'> = {
-      admissionNumber: `ADM-${Date.now()}`,
+      admissionNumber,
       linNumber: '',
       nationalIdNumber: formData.nationalIdNumber.trim(),
       firstName: formData.firstName.trim(),
@@ -161,27 +180,19 @@ export const RegisterStudentScreen: React.FC = () => {
       headmasterRemarks: ''
     };
 
-    const created = addStudent(newStudentData);
+    let created: Student;
+    try {
+      created = await addStudent(newStudentData);
+    } catch (error) {
+      addNotification({
+        title: 'Student profile not saved',
+        message: error instanceof Error ? error.message : 'The student profile could not be saved.',
+        type: 'error'
+      });
+      return;
+    }
+
     if (supabase && currentUser?.schoolId) {
-      const { error } = await supabase
-        .from('school_records')
-        .upsert({
-          school_id: currentUser.schoolId,
-          collection: 'students',
-          record_id: created.id,
-          payload: created,
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'school_id,collection,record_id' });
-
-      if (error) {
-        addNotification({
-          title: 'Student profile not saved',
-          message: error.message,
-          type: 'error'
-        });
-        return;
-      }
-
       if (createPortalAccount) {
         try {
           const response = await apiFetch('/api/student-portal/accounts', {

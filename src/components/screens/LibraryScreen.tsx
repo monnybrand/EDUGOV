@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { BookOpen, Search, Plus, RotateCcw, User, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { LibraryBook, LibraryLoan } from '../../types';
-import { searchLibraryStudents } from '../../lib/librarySearch';
+import { getCurrentLibraryLoan, searchLibraryStudents } from '../../lib/librarySearch';
 
 export const LibraryScreen: React.FC = () => {
   const {
@@ -25,11 +25,7 @@ export const LibraryScreen: React.FC = () => {
 
   const now = new Date();
   const loansWithStatus = useMemo(() => libraryLoans.map(loan => {
-    if (loan.status !== 'Returned' && new Date(`${loan.dueAt}T23:59:59`).getTime() < now.getTime()) {
-      const days = Math.floor((now.getTime() - new Date(`${loan.dueAt}T23:59:59`).getTime()) / 86400000);
-      return { ...loan, status: 'Overdue' as const, fineTzs: Math.max(loan.fineTzs, days * 500) };
-    }
-    return loan;
+    return getCurrentLibraryLoan(loan, now);
   }), [libraryLoans, tab, search]);
 
   const availableBooks = libraryBooks.filter(book => book.availableCopies > 0);

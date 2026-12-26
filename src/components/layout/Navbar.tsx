@@ -186,9 +186,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
 
           <div className="flex items-center space-x-1 px-2.5 py-1 bg-slate-800/90 rounded-md border border-slate-700 text-xs text-slate-300 font-medium">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span>2025/2026</span>
+            <span>{new Date().getFullYear()}</span>
             <span className="text-slate-500">•</span>
-            <span className="text-emerald-400 font-semibold">{t("Term 1", "Muhula wa 1")}</span>
+            <span className="text-emerald-400 font-semibold">
+              {(school.academicTerms || []).map(term => term.name).join(' · ') || t("Terms not configured", "Muhula haujawekwa")}
+            </span>
           </div>
         </div>
 

@@ -3,8 +3,15 @@ import { ArrowRight, CheckCircle2, School, Trash2, Upload, Users, WalletCards } 
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../lib/supabase';
 import { TANZANIA_A_LEVEL_COMBINATIONS, TANZANIA_EDUCATION_LEVELS, TANZANIA_STREAM_OPTIONS } from '../../data/initialData';
-import { ClassConfiguration } from '../../types';
+import { AcademicTerm, ClassConfiguration } from '../../types';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
+import {
+  allocateEqualTermShares,
+  buildFeeTermSplit,
+  DEFAULT_ACADEMIC_TERMS,
+  formatSchoolIdentifierExample,
+  getIdentifierSettings
+} from '../../lib/schoolSettings';
 
 const steps = ['School profile', 'Academic setup', 'Finance setup'];
 
@@ -18,6 +25,8 @@ export const SchoolSetupScreen: React.FC = () => {
     region: school.region,
     district: school.district,
     classLevels: school.classLevels.join(', '),
+    academicTerms: (school.academicTerms || DEFAULT_ACADEMIC_TERMS).map(term => ({ ...term })),
+    identifierSettings: getIdentifierSettings(school.identifierSettings),
     boardingHouses: (school.boardingHouses || []).join(', '),
     streams: (school.streams || []).join(', '),
     combinations: (school.combinations || []).join(', '),
@@ -88,18 +97,30 @@ export const SchoolSetupScreen: React.FC = () => {
       addNotification({ title: 'Add classes', message: 'Configure at least one class, capacity, and stream.', type: 'warning' });
       return;
     }
-    if (step === 2 && form.firstFeeName.trim() && Number(form.firstFeeAmount) > 0) {
-      addFeeItem({
-        name: form.firstFeeName.trim(),
-        nameSw: form.firstFeeName.trim(),
-        amountTzs: Number(form.firstFeeAmount),
-        category: 'Tuition',
-        classLevels: form.classes.map(configuration => configuration.name),
-        appliesTo: 'All',
-        isMandatory: true,
-        termSplit: { term1: 50, term2: 30, term3: 20 },
-        description: 'Configured during school setup'
-      });
+    if (step === 1) {
+      const normalizedTermNames = form.academicTerms.map(term => term.name.trim().toLowerCase());
+      if (!form.academicTerms.length || normalizedTermNames.some(name => !name) || new Set(normalizedTermNames).size !== normalizedTermNames.length) {
+        addNotification({ title: 'Check academic terms', message: 'Add at least one term and give each term a unique name.', type: 'warning' });
+        return;
+      }
+      const termShareTotal = form.academicTerms.reduce((total, term) => total + Number(term.feeSharePercent), 0);
+      if (form.academicTerms.some(term => !Number.isFinite(term.feeSharePercent) || term.feeSharePercent < 0)
+        || Math.abs(termShareTotal - 100) > 0.01) {
+        addNotification({ title: 'Check fee installments', message: `Term fee shares must add up to 100%. Current total: ${termShareTotal}%.`, type: 'warning' });
+        return;
+      }
+      if (!form.identifierSettings.studentPrefix.trim() || !form.identifierSettings.staffPrefix.trim()) {
+        addNotification({ title: 'ID prefixes required', message: 'Set a student ID prefix and a staff ID prefix.', type: 'warning' });
+        return;
+      }
+    }
+    if (step === 2 && Boolean(form.firstFeeName.trim()) !== Boolean(form.firstFeeAmount.trim())) {
+      addNotification({ title: 'Complete the first fee item', message: 'Enter both a fee name and a positive amount, or leave both blank.', type: 'warning' });
+      return;
+    }
+    if (step === 2 && form.firstFeeAmount.trim() && (!Number.isFinite(Number(form.firstFeeAmount)) || Number(form.firstFeeAmount) <= 0)) {
+      addNotification({ title: 'Invalid fee amount', message: 'Enter a positive amount in Tanzanian shillings.', type: 'warning' });
+      return;
     }
     const savedSchool = {
       name: form.name.trim(),
@@ -113,12 +134,13 @@ export const SchoolSetupScreen: React.FC = () => {
       headPhone: form.headPhone.trim(),
       headEmail: form.headEmail.trim(),
       postalAddress: form.postalAddress.trim(),
-      motto: form.motto.trim()
-      ,level: form.educationLevel,
+      motto: form.motto.trim(),
+      level: form.educationLevel,
       classLevels: form.classes.map(configuration => configuration.name),
       classes: form.classes,
+      academicTerms: form.academicTerms,
+      identifierSettings: form.identifierSettings
     };
-    updateSchool(savedSchool);
 
     if (supabase && currentUser?.schoolId) {
       const { error } = await supabase
@@ -130,11 +152,34 @@ export const SchoolSetupScreen: React.FC = () => {
         return;
       }
     }
+    updateSchool(savedSchool);
+    if (step === 2 && form.firstFeeName.trim() && Number(form.firstFeeAmount) > 0) {
+      try {
+        await addFeeItem({
+          name: form.firstFeeName.trim(),
+          nameSw: form.firstFeeName.trim(),
+          amountTzs: Number(form.firstFeeAmount),
+          category: 'Tuition',
+          classLevels: form.classes.map(configuration => configuration.name),
+          appliesTo: 'All',
+          isMandatory: true,
+          termSplit: buildFeeTermSplit(form.academicTerms),
+          description: 'Configured during school setup'
+        });
+      } catch (error) {
+        addNotification({
+          title: 'Fee item not saved',
+          message: error instanceof Error ? error.message : 'The fee item could not be saved.',
+          type: 'error'
+        });
+        return;
+      }
+    }
     addAuditLog('School setup updated', `Completed ${steps[step]}.`);
     if (step < steps.length - 1) {
       setStep(current => current + 1);
     } else {
-      addNotification({ title: 'School setup complete', message: `${school.name} is ready for daily operations.`, type: 'success' });
+      addNotification({ title: 'School setup complete', message: `${form.name.trim()} is ready for daily operations.`, type: 'success' });
       navigateTo('dashboard');
     }
   };
@@ -169,6 +214,37 @@ export const SchoolSetupScreen: React.FC = () => {
       ...current,
       classes: current.classes.filter(configuration => configuration.id !== id)
     }));
+  };
+
+  const updateTerm = (id: string, changes: Partial<AcademicTerm>) => {
+    setForm(current => ({
+      ...current,
+      academicTerms: current.academicTerms.map(term =>
+        term.id === id ? { ...term, ...changes } : term
+      )
+    }));
+  };
+
+  const redistributeTermShares = (terms: AcademicTerm[]): AcademicTerm[] => {
+    const shares = allocateEqualTermShares(terms.length);
+    return terms.map((term, index) => ({ ...term, feeSharePercent: shares[index] }));
+  };
+
+  const addTerm = () => {
+    setForm(current => redistributeTermShares([
+      ...current.academicTerms,
+      {
+        id: `term-${globalThis.crypto.randomUUID()}`,
+        name: `Term ${current.academicTerms.length + 1}`,
+        feeSharePercent: 0,
+        feeDueDate: ''
+      }
+    ]));
+  };
+
+  const removeTerm = (id: string) => {
+    if (form.academicTerms.length <= 1) return;
+    setForm(current => redistributeTermShares(current.academicTerms.filter(term => term.id !== id)));
   };
 
   const addStream = () => {
@@ -211,7 +287,7 @@ export const SchoolSetupScreen: React.FC = () => {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6">
       <div className="bg-slate-900 rounded-2xl p-6 text-white shadow-xl">
-        <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-300 font-bold">SIMS school setup</p>
+        <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-300 font-bold">TSMS school setup</p>
         <h1 className="mt-2 text-2xl sm:text-3xl font-black">Prepare your school workspace</h1>
         <p className="mt-2 text-sm text-slate-300">Complete these three steps before staff begin daily work.</p>
       </div>
@@ -293,6 +369,86 @@ export const SchoolSetupScreen: React.FC = () => {
               ))}
             </select>
           </label>
+
+          <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="font-bold text-slate-900">Academic terms & fee installments</p>
+                <p className="mt-1 text-[11px] text-slate-600">Choose the term names used across marks and invoices. Annual fee shares must total 100%.</p>
+              </div>
+              <button type="button" onClick={addTerm} className="shrink-0 rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white">Add term</button>
+            </div>
+            <div className="space-y-2">
+              {form.academicTerms.map((term, index) => (
+                <div key={term.id} className="grid gap-2 rounded-lg border border-emerald-100 bg-white p-3 sm:grid-cols-[1.2fr_0.8fr_1fr_auto] sm:items-end">
+                  <label className="font-semibold text-slate-700">
+                    Term name
+                    <input value={term.name} onChange={event => updateTerm(term.id, { name: event.target.value })} placeholder={`Term ${index + 1}`} className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal" />
+                  </label>
+                  <label className="font-semibold text-slate-700">
+                    Annual fee share (%)
+                    <input type="number" min="0" max="100" step="1" value={term.feeSharePercent} onChange={event => updateTerm(term.id, { feeSharePercent: Number(event.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal" />
+                  </label>
+                  <label className="font-semibold text-slate-700">
+                    Fee due date (optional)
+                    <input value={term.feeDueDate || ''} onChange={event => updateTerm(term.id, { feeDueDate: event.target.value })} placeholder="e.g. 10 January" className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal" />
+                  </label>
+                  <button type="button" onClick={() => removeTerm(term.id)} disabled={form.academicTerms.length <= 1} className="rounded-lg border border-red-200 px-3 py-2 text-red-700 disabled:cursor-not-allowed disabled:opacity-40">Remove</button>
+                </div>
+              ))}
+              <p className={`text-right text-[11px] font-bold ${
+                Math.abs(form.academicTerms.reduce((total, term) => total + Number(term.feeSharePercent), 0) - 100) < 0.01
+                  ? 'text-emerald-700'
+                  : 'text-amber-700'
+              }`}>
+                Total installment share: {form.academicTerms.reduce((total, term) => total + Number(term.feeSharePercent || 0), 0)}%
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-slate-200 p-4">
+            <div>
+              <p className="font-bold text-slate-900">Automatic student and staff IDs</p>
+              <p className="mt-1 text-[11px] text-slate-500">TSMS adds your prefix, optional year, and a unique code when each record is created.</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="font-semibold text-slate-700">
+                Student ID prefix
+                <input
+                  value={form.identifierSettings.studentPrefix}
+                  onChange={event => setForm(current => ({ ...current, identifierSettings: { ...current.identifierSettings, studentPrefix: event.target.value } }))}
+                  maxLength={20}
+                  placeholder="STU"
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-mono font-normal"
+                />
+                <span className="mt-1 block font-mono text-[10px] text-slate-500">
+                  Example: {formatSchoolIdentifierExample(form.identifierSettings.studentPrefix, form.identifierSettings.includeYear)}
+                </span>
+              </label>
+              <label className="font-semibold text-slate-700">
+                Staff ID prefix
+                <input
+                  value={form.identifierSettings.staffPrefix}
+                  onChange={event => setForm(current => ({ ...current, identifierSettings: { ...current.identifierSettings, staffPrefix: event.target.value } }))}
+                  maxLength={20}
+                  placeholder="STAFF"
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-mono font-normal"
+                />
+                <span className="mt-1 block font-mono text-[10px] text-slate-500">
+                  Example: {formatSchoolIdentifierExample(form.identifierSettings.staffPrefix, form.identifierSettings.includeYear)}
+                </span>
+              </label>
+            </div>
+            <label className="flex items-center gap-2 text-slate-700">
+              <input
+                type="checkbox"
+                checked={form.identifierSettings.includeYear}
+                onChange={event => setForm(current => ({ ...current, identifierSettings: { ...current.identifierSettings, includeYear: event.target.checked } }))}
+                className="h-4 w-4 rounded text-emerald-700"
+              />
+              Include current year in generated IDs
+            </label>
+          </div>
 
           <div>
             <div className="flex items-center justify-between mb-2">

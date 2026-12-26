@@ -166,10 +166,10 @@ export const LoginScreen: React.FC = () => {
             <GraduationCap className="w-8 h-8" />
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-            SCHOOL MANAGEMENT SYSTEM
+            TSMS
           </h1>
           <p className="text-xs sm:text-sm text-slate-400">
-            {t("School Management System", "Mfumo wa Usimamizi wa Shule")}
+            {t("Tanzania Schools Management System", "Mfumo wa Usimamizi wa Shule wa Tanzania")}
           </p>
         </div>
 

@@ -1,7 +1,7 @@
-# EduGov Tanzania • Architecture Essential Guide
+# TSMS • Architecture Essential Guide
 
 **Quick Reference & Core Architectural Directives**  
-*System:* EduGov Tanzania (The Shots Academy School Information System)
+*System:* TSMS (Tanzania Schools Management System)
 
 ---
 

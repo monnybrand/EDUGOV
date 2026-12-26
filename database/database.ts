@@ -132,6 +132,9 @@ export const createDatabaseBackup = (): DatabaseBackup => {
 };
 
 const validateDataSnapshot = (snapshot: DataSnapshot): void => {
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
   if (!snapshot || typeof snapshot !== 'object' || !snapshot.school || typeof snapshot.school !== 'object') {
     throw new Error('A school profile is required.');
   }
@@ -139,11 +142,52 @@ const validateDataSnapshot = (snapshot: DataSnapshot): void => {
     throw new Error('School id must be a non-empty string of at most 120 characters.');
   }
   if (!Array.isArray(snapshot.school.classLevels)) throw new Error('School classLevels must be an array.');
+  if (snapshot.school.academicTerms !== undefined) {
+    if (!Array.isArray(snapshot.school.academicTerms) || snapshot.school.academicTerms.length === 0) {
+      throw new Error('School academicTerms must contain at least one term.');
+    }
+    const termIds = new Set<string>();
+    const termNames = new Set<string>();
+    let feeShareTotal = 0;
+    snapshot.school.academicTerms.forEach((term, index) => {
+      if (!isRecord(term) || typeof term.id !== 'string' || !term.id.trim() || typeof term.name !== 'string' || !term.name.trim()) {
+        throw new Error(`School academicTerms[${index}] requires an id and name.`);
+      }
+      const normalizedName = term.name.trim().toLocaleLowerCase();
+      if (termIds.has(term.id) || termNames.has(normalizedName)) {
+        throw new Error('School academic terms must have unique ids and names.');
+      }
+      if (typeof term.feeSharePercent !== 'number' || !Number.isFinite(term.feeSharePercent) || term.feeSharePercent < 0 || term.feeSharePercent > 100) {
+        throw new Error(`School academicTerms[${index}] has an invalid fee share.`);
+      }
+      if (term.feeDueDate !== undefined && typeof term.feeDueDate !== 'string') {
+        throw new Error(`School academicTerms[${index}] has an invalid fee due date.`);
+      }
+      termIds.add(term.id);
+      termNames.add(normalizedName);
+      feeShareTotal += term.feeSharePercent;
+    });
+    if (Math.abs(feeShareTotal - 100) > 0.01) {
+      throw new Error('School academic term fee shares must total 100%.');
+    }
+  }
+  if (snapshot.school.identifierSettings !== undefined) {
+    const settings = snapshot.school.identifierSettings;
+    if (!isRecord(settings)
+      || typeof settings.studentPrefix !== 'string'
+      || !settings.studentPrefix.trim()
+      || typeof settings.staffPrefix !== 'string'
+      || !settings.staffPrefix.trim()
+      || typeof settings.includeYear !== 'boolean') {
+      throw new Error('School identifierSettings must contain student and staff prefixes and a year setting.');
+    }
+  }
 
   const isIsoDate = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
   const isNonNegativeAmount = (value: unknown) => Number.isFinite(value) && Number(value) >= 0;
   const studentIds = new Set<string>();
   const admissionNumbers = new Set<string>();
+  const staffNumbers = new Set<string>();
 
   collections.forEach(collection => {
     const records = snapshot[collection];
@@ -181,6 +225,14 @@ const validateDataSnapshot = (snapshot: DataSnapshot): void => {
       if (collection === 'staff') {
         if (typeof record.fullName !== 'string' || !record.fullName.trim() || typeof record.email !== 'string' || !record.email.includes('@')) {
           throw new Error(`Staff record ${record.id} requires a name and valid email.`);
+        }
+        if (record.staffNumber !== undefined) {
+          if (typeof record.staffNumber !== 'string' || !record.staffNumber.trim()) {
+            throw new Error(`Staff record ${record.id} has an invalid school staff number.`);
+          }
+          const staffNumber = record.staffNumber.trim().toLocaleUpperCase();
+          if (staffNumbers.has(staffNumber)) throw new Error(`School staff number ${record.staffNumber} is duplicated.`);
+          staffNumbers.add(staffNumber);
         }
       }
       if (collection === 'feeStructure') {

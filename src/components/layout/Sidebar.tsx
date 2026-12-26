@@ -21,6 +21,7 @@ import {
   CreditCard
   ,School
   ,BookOpen
+  ,ArrowRightLeft
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ScreenId } from '../../types';
@@ -96,7 +97,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
       title: "Main Portals",
       titleSw: "Tovuti Kuu",
       items: [
-        { id: 'login', label: '1. Login - SIMS Tanzania', labelSw: '1. Kuingia - SIMS TZ', icon: LogIn },
+        { id: 'login', label: '1. Login - TSMS Tanzania', labelSw: '1. Kuingia - TSMS Tanzania', icon: LogIn },
         { id: 'school_registration', label: '2. School Registration (MoEST)', labelSw: '2. Usajili wa Shule (Wizara)', icon: Landmark, badge: 'Gov' },
         { id: 'system_owner', label: '3. System Owner / Developer', labelSw: '3. Mmiliki wa Mfumo / Developer', icon: ShieldCheck, badge: 'Owner' }
       ]
@@ -120,6 +121,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
       titleSw: "Taaluma",
       items: [
         { id: 'academic_performance', label: '7. Academic Dashboard', labelSw: '7. Matokeo na Uwezo', icon: Award },
+        { id: 'student_progression', label: 'Promotions & Graduation Clearance', labelSw: 'Uhamisho wa Madarasa na Uhakiki wa Mahafali', icon: ArrowRightLeft },
         { id: 'exam_marks_entry', label: '8. Exam Marks Entry', labelSw: '8. Ingiza Alama za Mitihani', icon: FileSpreadsheet, badge: 'Live' },
         { id: 'attendance_tracking', label: '9. Daily Attendance', labelSw: '9. Mahudhurio ya Kila Siku', icon: CalendarCheck }
       ]
@@ -315,7 +317,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
         {/* Quick Footer info - Fixed at bottom of sidebar */}
         <div className="p-3 border-t border-slate-800 bg-slate-950/60 text-[11px] text-slate-400 shrink-0 space-y-2">
           <div className="flex items-center justify-between text-[10px]">
-            <span className="text-slate-500 font-mono">SIMS TZ v3.8</span>
+            <span className="text-slate-500 font-mono">TSMS v3.8</span>
             <span className="text-emerald-400 font-medium">School System Active</span>
           </div>
           <div className="flex items-center justify-between pt-1">

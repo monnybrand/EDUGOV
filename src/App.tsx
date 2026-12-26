@@ -17,6 +17,7 @@ import { StudentDirectoryScreen } from './components/screens/StudentDirectoryScr
 import { StudentProfileScreen } from './components/screens/StudentProfileScreen';
 import { RegisterStudentScreen } from './components/screens/RegisterStudentScreen';
 import { AcademicPerformanceScreen } from './components/screens/AcademicPerformanceScreen';
+import { StudentProgressionScreen } from './components/screens/StudentProgressionScreen';
 import { ExamMarksEntryScreen } from './components/screens/ExamMarksEntryScreen';
 import { AttendanceTrackingScreen } from './components/screens/AttendanceTrackingScreen';
 import { FinanceOverviewScreen } from './components/screens/FinanceOverviewScreen';
@@ -50,7 +51,7 @@ const AppContent: React.FC = () => {
   } = useApp();
 
   React.useEffect(() => {
-    document.title = school.name ? `${school.name} • School Management System` : 'School Management System';
+    document.title = school.name ? `${school.name} • TSMS` : 'TSMS — Tanzania Schools Management System';
   }, [school.name]);
 
   // Screen router
@@ -111,6 +112,8 @@ const AppContent: React.FC = () => {
         return <RegisterStudentScreen />;
       case 'academic_performance':
         return <AcademicPerformanceScreen />;
+      case 'student_progression':
+        return <StudentProgressionScreen />;
       case 'exam_marks_entry':
         return <ExamMarksEntryScreen />;
       case 'attendance_tracking':

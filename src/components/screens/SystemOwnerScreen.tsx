@@ -630,7 +630,7 @@ export const SystemOwnerScreen: React.FC = () => {
               <ShieldCheck className="w-4 h-4" />
               <span>Platform Owner / Developer Console</span>
             </div>
-            <h1 className="mt-2 text-2xl sm:text-3xl font-black tracking-tight">SIMS Tanzania Control Center</h1>
+            <h1 className="mt-2 text-2xl sm:text-3xl font-black tracking-tight">TSMS Tanzania Control Center</h1>
             <p className="mt-2 text-sm text-slate-300 max-w-2xl">
               Manage all registered schools, onboarding requests, pricing plans, and the payment structure used by schools on the platform.
             </p>

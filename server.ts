@@ -1493,7 +1493,7 @@ app.post('/api/system-owner/gateways/test', async (request: Request, response: R
       headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
       body: JSON.stringify({
         sender_id: config?.sms_sender_id || senderId,
-        message: 'EduGov gateway test. Your school SMS gateway is ready.',
+        message: 'TSMS gateway test. Your school SMS gateway is ready.',
         contacts: contact.join(',')
       })
     });

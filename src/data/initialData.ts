@@ -1,4 +1,5 @@
 import { NotificationItem, PaymentTransaction, SchoolInfo, Student, TeacherStaff, User, FeeStructureItem } from '../types';
+import { DEFAULT_ACADEMIC_TERMS, DEFAULT_IDENTIFIER_SETTINGS } from '../lib/schoolSettings';
 
 export const INITIAL_USERS: User[] = [];
 export const INITIAL_STUDENTS: Student[] = [];
@@ -33,7 +34,9 @@ export const INITIAL_SCHOOL: SchoolInfo = {
   boardingHouses: [],
   streams: [],
   combinations: [],
-  classes: []
+  classes: [],
+  academicTerms: DEFAULT_ACADEMIC_TERMS,
+  identifierSettings: DEFAULT_IDENTIFIER_SETTINGS
 };
 
 export const TANZANIA_EDUCATION_LEVELS = [

@@ -39,6 +39,7 @@ export const StaffManagementScreen: React.FC = () => {
     const matchesSearch = 
       (member.fullName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (member.role || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (member.staffNumber || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (member.tscNumber || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (member.teachingSubjects || []).some(s => (s || '').toLowerCase().includes(searchTerm.toLowerCase())) ||
       (member.specialization || '').toLowerCase().includes(searchTerm.toLowerCase());
@@ -233,7 +234,8 @@ export const StaffManagementScreen: React.FC = () => {
                           {member.fullName}
                         </h3>
                         <p className="text-xs text-emerald-800 font-semibold truncate">{member.role}</p>
-                        <p className="text-[10px] text-slate-400 font-mono">TSC: {member.tscNumber}</p>
+                        <p className="text-[10px] text-slate-500 font-mono">Staff ID: {member.staffNumber || '—'}</p>
+                        {member.tscNumber && <p className="text-[10px] text-slate-400 font-mono">TSC: {member.tscNumber}</p>}
                       </div>
                     </div>
 
@@ -290,7 +292,8 @@ export const StaffManagementScreen: React.FC = () => {
               <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                 <tr>
                   <th className="p-3.5 pl-5">Staff Member</th>
-                  <th className="p-3.5">TSC Number</th>
+                  <th className="p-3.5">School Staff ID</th>
+                  <th className="p-3.5">Official TSC Number</th>
                   <th className="p-3.5">Designation / Role</th>
                   <th className="p-3.5">Qualification</th>
                   <th className="p-3.5">Teaching Subjects</th>
@@ -326,7 +329,8 @@ export const StaffManagementScreen: React.FC = () => {
                           </div>
                         </div>
                       </td>
-                      <td className="p-3.5 font-mono font-bold text-slate-700">{member.tscNumber}</td>
+                      <td className="p-3.5 font-mono font-bold text-slate-700">{member.staffNumber || '—'}</td>
+                      <td className="p-3.5 font-mono text-slate-600">{member.tscNumber || '—'}</td>
                       <td className="p-3.5">
                         <span className="px-2.5 py-1 bg-slate-100 group-hover:bg-emerald-100/70 text-slate-800 group-hover:text-emerald-900 rounded-lg font-semibold text-[11px]">
                           {member.role}

@@ -13,9 +13,11 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { FeeItem } from '../../types';
+import { buildFeeTermSplit, getAcademicTerms } from '../../lib/schoolSettings';
 
 export const FeeStructureScreen: React.FC = () => {
   const { feeStructure, addFeeItem, deleteFeeItem, navigateTo, school, t, addNotification } = useApp();
+  const academicTerms = getAcademicTerms(school.academicTerms);
 
   const [activeCategory, setActiveCategory] = useState<'Boarder' | 'Day Scholar'>('Boarder');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -24,6 +26,7 @@ export const FeeStructureScreen: React.FC = () => {
   const [newItemAmount, setNewItemAmount] = useState('');
   const [newItemFrequency, setNewItemFrequency] = useState<'Annual' | 'Per Term' | 'Once-off'>('Annual');
   const [isMandatory, setIsMandatory] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Normalize feeStructure
   const rawItems: any[] = Array.isArray(feeStructure)
@@ -44,45 +47,77 @@ export const FeeStructureScreen: React.FC = () => {
     }
   });
 
-  const currentTotal = currentItems.reduce((acc, curr) => acc + (curr.amountTzs || 0), 0);
+  const currentTotal = currentItems.reduce(
+    (total, item) => total + (item.amountTzs || 0) * (item.frequency === 'Per Term' ? academicTerms.length : 1),
+    0
+  );
 
-  const handleAddItem = (e: React.FormEvent) => {
+  const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();
     const amt = parseInt(newItemAmount) || 0;
-    if (!newItemName || amt <= 0) return;
+    if (!newItemName.trim() || amt <= 0) {
+      addNotification({ title: 'Fee details required', message: 'Enter a fee name and a positive whole TZS amount.', type: 'warning' });
+      return;
+    }
 
-    addFeeItem({
-      name: newItemName,
-      nameSw: newItemNameSw || newItemName,
-      category: activeCategory === 'Boarder' ? 'Boarding' : 'Tuition',
-      classLevels: school.classLevels || [],
-      appliesTo: activeCategory === 'Boarder' ? 'Boarders Only' : 'Day Scholars Only',
-      amountTzs: amt,
-      frequency: newItemFrequency,
-      isMandatory: isMandatory,
-      termSplit: { term1: 50, term2: 30, term3: 20 },
-      description: newItemName
-    });
+    setIsSaving(true);
+    try {
+      await addFeeItem({
+        name: newItemName.trim(),
+        nameSw: newItemNameSw.trim() || newItemName.trim(),
+        category: activeCategory === 'Boarder' ? 'Boarding' : 'Tuition',
+        classLevels: school.classLevels || [],
+        appliesTo: activeCategory === 'Boarder' ? 'Boarders Only' : 'Day Scholars Only',
+        amountTzs: amt,
+        frequency: newItemFrequency,
+        isMandatory: isMandatory,
+        termSplit: buildFeeTermSplit(academicTerms),
+        description: newItemName.trim()
+      });
 
-    setNewItemName('');
-    setNewItemNameSw('');
-    setNewItemAmount('');
-    setShowAddModal(false);
-    addNotification({
-      title: t('Fee Item Added', 'Kipengele Kimeongezwa'),
-      message: `${newItemName} added to ${activeCategory} fee structure.`,
-      type: 'success'
-    });
+      setNewItemName('');
+      setNewItemNameSw('');
+      setNewItemAmount('');
+      setShowAddModal(false);
+      addNotification({
+        title: t('Fee Item Added', 'Kipengele Kimeongezwa'),
+        message: `${newItemName.trim()} added to ${activeCategory} fee structure.`,
+        type: 'success'
+      });
+    } catch (error) {
+      addNotification({
+        title: 'Fee item not saved',
+        message: error instanceof Error ? error.message : 'The fee item could not be saved.',
+        type: 'error'
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleDeleteItem = (id: string) => {
-    deleteFeeItem(id);
-    addNotification({
-      title: t('Fee Item Removed', 'Kipengele Kimefutwa'),
-      message: t('Fee item removed successfully.', 'Kipengele kimefutwa kikamilifu.'),
-      type: 'info'
-    });
+  const handleDeleteItem = async (id: string) => {
+    try {
+      await deleteFeeItem(id);
+      addNotification({
+        title: t('Fee Item Removed', 'Kipengele Kimefutwa'),
+        message: t('Fee item removed successfully.', 'Kipengele kimefutwa kikamilifu.'),
+        type: 'info'
+      });
+    } catch (error) {
+      addNotification({
+        title: 'Fee item not removed',
+        message: error instanceof Error ? error.message : 'The fee item could not be removed.',
+        type: 'error'
+      });
+    }
   };
+
+  const getAmountDueThisTerm = (termId: string, defaultShare: number) => currentItems.reduce((total, item) => {
+    if (item.frequency === 'Per Term') return total + (item.amountTzs || 0);
+    const savedShare = Number(item.termSplit?.[termId]);
+    const share = Number.isFinite(savedShare) && savedShare >= 0 ? savedShare : defaultShare;
+    return total + (item.amountTzs || 0) * share / 100;
+  }, 0);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-6xl mx-auto">
@@ -225,22 +260,20 @@ export const FeeStructureScreen: React.FC = () => {
           <span className="text-[11px] font-mono text-emerald-300">Payment Schedule</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-          <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700 space-y-1">
-            <span className="text-emerald-400 font-bold uppercase text-[10px]">Term 1 (January Opening)</span>
-            <p className="text-xl font-black font-mono">50% (TZS {(((currentTotal || 0) * 0.5)).toLocaleString()})</p>
-            <p className="text-[11px] text-slate-400">Due before resumption: 10 Jan</p>
-          </div>
-          <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700 space-y-1">
-            <span className="text-blue-400 font-bold uppercase text-[10px]">Term 2 (May Opening)</span>
-            <p className="text-xl font-black font-mono">30% (TZS {(((currentTotal || 0) * 0.3)).toLocaleString()})</p>
-            <p className="text-[11px] text-slate-400">Due before resumption: 05 May</p>
-          </div>
-          <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700 space-y-1">
-            <span className="text-amber-400 font-bold uppercase text-[10px]">Term 3 (September Opening)</span>
-            <p className="text-xl font-black font-mono">20% (TZS {(((currentTotal || 0) * 0.2)).toLocaleString()})</p>
-            <p className="text-[11px] text-slate-400">Due before resumption: 01 Sep</p>
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+          {academicTerms.map((term, index) => (
+            <div key={term.id} className="p-4 bg-slate-800/80 rounded-xl border border-slate-700 space-y-1">
+              <span className={`font-bold uppercase text-[10px] ${
+                ['text-emerald-400', 'text-blue-400', 'text-amber-400'][index % 3]
+              }`}>{term.name}</span>
+              <p className="text-xl font-black font-mono">
+                {term.feeSharePercent}% (TZS {getAmountDueThisTerm(term.id, term.feeSharePercent).toLocaleString()})
+              </p>
+              <p className="text-[11px] text-slate-400">
+                {term.feeDueDate ? `Fee due: ${term.feeDueDate}` : 'Set a fee due date in School & Academic Settings'}
+              </p>
+            </div>
+          ))}
         </div>
       </div>
 
@@ -324,9 +357,10 @@ export const FeeStructureScreen: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-lg shadow-sm"
+                disabled={isSaving}
+                className="px-4 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-lg shadow-sm disabled:opacity-50"
                 >
-                  Save Item
+                {isSaving ? 'Saving…' : 'Save Item'}
                 </button>
               </div>
             </form>

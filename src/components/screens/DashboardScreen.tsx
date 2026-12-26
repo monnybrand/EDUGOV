@@ -178,7 +178,7 @@ export const DashboardScreen: React.FC = () => {
           </div>
         </div>
 
-        {/* Term 1 Fee Collection */}
+        {/* Fee Collection */}
         <div 
           onClick={() => navigateTo('finance_overview')}
           className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs hover:border-emerald-500 hover:shadow-md transition-all cursor-pointer group"
@@ -277,7 +277,7 @@ export const DashboardScreen: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
                 {t("Projected Academic Divisions", "Makadirio ya Madaraja ya Taaluma")}
               </h3>
-              <p className="text-xs text-slate-500">{t("Based on Term 1 Terminal Exam & Continuous Assessment", "Kulingana na Mtihani wa Muhula wa 1")}</p>
+              <p className="text-xs text-slate-500">{t("Based on published assessment results and continuous assessment", "Kulingana na matokeo ya mitihani iliyotangazwa na tathmini endelevu")}</p>
             </div>
             <button 
               onClick={() => navigateTo('academic_performance')}
