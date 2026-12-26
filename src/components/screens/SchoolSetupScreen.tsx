@@ -1,17 +1,19 @@
 import React, { useState } from 'react';
-import { ArrowRight, CheckCircle2, School, Users, WalletCards } from 'lucide-react';
+import { ArrowRight, CheckCircle2, School, Trash2, Upload, Users, WalletCards } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../lib/supabase';
 import { TANZANIA_A_LEVEL_COMBINATIONS, TANZANIA_EDUCATION_LEVELS, TANZANIA_STREAM_OPTIONS } from '../../data/initialData';
 import { ClassConfiguration } from '../../types';
+import { uploadProfileImage } from '../../lib/cloudflareImages';
 
 const steps = ['School profile', 'Academic setup', 'Finance setup'];
 
 export const SchoolSetupScreen: React.FC = () => {
-  const { school, updateSchool, currentUser, feeStructure, addFeeItem, addNotification, addAuditLog, navigateTo } = useApp();
+  const { school, updateSchool, currentUser, feeStructure, addFeeItem, addNotification, addAuditLog, navigateTo, t } = useApp();
   const [step, setStep] = useState(0);
   const [form, setForm] = useState({
     name: school.name,
+    logoUrl: school.logoUrl || '',
     headOfSchool: school.headOfSchool,
     region: school.region,
     district: school.district,
@@ -30,6 +32,52 @@ export const SchoolSetupScreen: React.FC = () => {
     firstFeeName: '',
     firstFeeAmount: ''
   });
+
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
+
+  const handleLogoUpload = async (file: File) => {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      addNotification({
+        title: 'Invalid school logo',
+        message: 'Choose a PNG, JPG, or WebP image no larger than 5 MB.',
+        type: 'warning'
+      });
+      return;
+    }
+
+    setIsUploadingLogo(true);
+    try {
+      let logoUrl: string;
+      if (import.meta.env.VITE_CLOUDFLARE_IMAGES_HASH) {
+        logoUrl = await uploadProfileImage(file);
+      } else {
+        logoUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === 'string') resolve(reader.result);
+            else reject(new Error('Could not read the selected image.'));
+          };
+          reader.onerror = () => reject(reader.error || new Error('Could not read the selected image.'));
+          reader.readAsDataURL(file);
+        });
+      }
+
+      setForm(current => ({ ...current, logoUrl }));
+      addNotification({
+        title: 'School logo ready',
+        message: 'Save this school profile to apply the new logo.',
+        type: 'success'
+      });
+    } catch (error) {
+      addNotification({
+        title: 'School logo upload failed',
+        message: error instanceof Error ? error.message : 'Could not upload the school logo.',
+        type: 'error'
+      });
+    } finally {
+      setIsUploadingLogo(false);
+    }
+  };
 
   const saveStep = async () => {
     if (step === 0 && (!form.name.trim() || !form.headOfSchool.trim())) {
@@ -55,6 +103,7 @@ export const SchoolSetupScreen: React.FC = () => {
     }
     const savedSchool = {
       name: form.name.trim(),
+      logoUrl: form.logoUrl.trim(),
       headOfSchool: form.headOfSchool.trim(),
       region: form.region.trim(),
       district: form.district.trim(),
@@ -180,6 +229,49 @@ export const SchoolSetupScreen: React.FC = () => {
         </div>
         {step === 0 && <div className="grid sm:grid-cols-2 gap-4 text-xs">
           <label className="font-semibold text-slate-700">School name<input value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
+          <div className="sm:col-span-2">
+            <p className="font-semibold text-slate-700 mb-1">{t('School logo', 'Nembo ya shule')}</p>
+            <div className="flex flex-wrap items-center gap-4 p-4 border border-slate-200 rounded-xl bg-slate-50">
+              <div className="w-20 h-20 rounded-xl border border-slate-200 bg-white flex items-center justify-center overflow-hidden shrink-0">
+                {form.logoUrl
+                  ? <img src={form.logoUrl} alt={`${form.name || 'School'} logo preview`} className="w-full h-full object-contain p-1" />
+                  : <School className="w-9 h-9 text-slate-300" />}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg font-bold cursor-pointer ${
+                  isUploadingLogo ? 'bg-slate-200 text-slate-500' : 'bg-emerald-700 text-white hover:bg-emerald-600'
+                }`}>
+                  <Upload className="w-4 h-4" />
+                  {isUploadingLogo ? t('Uploading...', 'Inapakia...') : t('Upload logo', 'Pakia nembo')}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    disabled={isUploadingLogo}
+                    onChange={event => {
+                      const file = event.target.files?.[0];
+                      if (file) void handleLogoUpload(file);
+                      event.target.value = '';
+                    }}
+                  />
+                </label>
+                {form.logoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setForm(current => ({ ...current, logoUrl: '' }))}
+                    disabled={isUploadingLogo}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    {t('Remove logo', 'Ondoa nembo')}
+                  </button>
+                )}
+                <p className="w-full text-[11px] text-slate-500">
+                  {t('Use a PNG, JPG, or WebP image up to 5 MB. Save this step to apply it.', 'Tumia picha ya PNG, JPG au WebP isiyozidi MB 5. Hifadhi hatua hii ili kuitumia.')}
+                </p>
+              </div>
+            </div>
+          </div>
           <label className="font-semibold text-slate-700">Head of school<input value={form.headOfSchool} onChange={event => setForm({ ...form, headOfSchool: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
           <label className="font-semibold text-slate-700">Region<input value={form.region} onChange={event => setForm({ ...form, region: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
           <label className="font-semibold text-slate-700">District<input value={form.district} onChange={event => setForm({ ...form, district: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>

@@ -37,6 +37,9 @@ export const ReportCardModal: React.FC = () => {
         <div ref={printRef} className="print-area p-6 sm:p-10 space-y-6">
           {/* Header */}
           <div className="text-center border-b-2 border-slate-900 pb-4">
+            {school.logoUrl && (
+              <img src={school.logoUrl} alt={`${school.name || 'School'} logo`} className="w-16 h-16 object-contain mx-auto mb-2" />
+            )}
             <p className="text-xs font-bold uppercase tracking-widest text-slate-500">
               JAMHURI YA MUUNGANO WA TANZANIA • WIZARA YA ELIMU, SAYANSI NA TEKNOLOJIA
             </p>

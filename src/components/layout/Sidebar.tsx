@@ -205,9 +205,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
         <div className="p-4 border-b border-slate-800 bg-slate-950/40 shrink-0 space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-emerald-600/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-black text-sm shadow-inner shrink-0">
-                <GraduationCap className="w-6 h-6 text-emerald-400" />
-              </div>
+              {school.logoUrl
+                ? <img src={school.logoUrl} alt={`${school.name || 'School'} logo`} className="w-10 h-10 rounded-xl bg-white object-contain p-1 border border-emerald-500/30 shrink-0" />
+                : (
+                  <div className="w-10 h-10 rounded-xl bg-emerald-600/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-black text-sm shadow-inner shrink-0">
+                    <GraduationCap className="w-6 h-6 text-emerald-400" />
+                  </div>
+                )}
               <div className="min-w-0 flex-1">
                 <h2 className="text-sm font-bold text-white leading-tight truncate">{school.name}</h2>
                 <p className="text-[11px] text-emerald-400 font-mono font-medium">Registration: {school.regNumber || 'Pending'}</p>

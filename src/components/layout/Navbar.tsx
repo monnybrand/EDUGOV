@@ -154,10 +154,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
           </button>
 
           <div className="flex items-center space-x-2.5 cursor-pointer" onClick={handleBrandClick}>
-            {/* Coat of arms / SIMS emblem visual */}
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 via-teal-600 to-blue-600 flex items-center justify-center shadow-inner font-bold text-xs tracking-wider border border-emerald-400/30">
-              <span>TZ</span>
-            </div>
+            {school.logoUrl
+              ? <img src={school.logoUrl} alt={`${school.name || 'School'} logo`} className="w-8 h-8 rounded-lg bg-white object-contain p-0.5 border border-emerald-400/30 shrink-0" />
+              : (
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 via-teal-600 to-blue-600 flex items-center justify-center shadow-inner font-bold text-xs tracking-wider border border-emerald-400/30">
+                  <span>TZ</span>
+                </div>
+              )}
             <div>
               <div className="flex items-center space-x-1.5">
                 <span className="font-bold text-sm tracking-wide text-emerald-400">SCHOOL MANAGEMENT SYSTEM</span>

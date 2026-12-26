@@ -35,9 +35,13 @@ export const ReceiptModal: React.FC = () => {
         <div ref={printRef} className="print-area p-6 sm:p-8 space-y-6">
           {/* School Header */}
           <div className="text-center border-b-2 border-emerald-800/20 pb-4">
-            <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-emerald-100 text-emerald-800 font-black text-lg mb-2">
-              TSA
-            </div>
+            {school.logoUrl
+              ? <img src={school.logoUrl} alt={`${school.name || 'School'} logo`} className="w-12 h-12 object-contain mx-auto mb-2" />
+              : (
+                <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-emerald-100 text-emerald-800 font-black text-lg mb-2">
+                  TZ
+                </div>
+              )}
             <h2 className="text-xl font-extrabold tracking-tight text-slate-900 uppercase">{school.name}</h2>
             <p className="text-xs text-slate-600 font-medium">{school.postalAddress}</p>
             <p className="text-xs text-slate-600 font-mono mt-0.5">

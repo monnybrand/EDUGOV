@@ -63,6 +63,7 @@ export interface User {
 export interface SchoolInfo {
   id: string;
   name: string;
+  logoUrl?: string;
   packageName?: PackageName;
   registrationNumber?: string;
   regNumber?: string;
