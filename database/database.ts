@@ -16,6 +16,21 @@ export type SubscriptionPayment = {
   providerReference?: string;
 };
 
+export type PlatformGatewayConfig = {
+  payment_provider: 'clickpesa';
+  payment_merchant_id: string;
+  payment_api_key_encrypted: string;
+  payment_client_id: string;
+  payment_checkout_url: string;
+  payment_webhook_url: string;
+  payment_webhook_secret_encrypted: string;
+  sms_provider: 'meseji';
+  sms_api_key_encrypted: string;
+  sms_sender_id: string;
+  sms_api_base_url: string;
+  updated_at: string;
+};
+
 const collections = [
   'students',
   'staff',
@@ -251,6 +266,46 @@ export const setPaymentConfig = (schoolId: string, merchantId: string, encrypted
     ON CONFLICT(school_id) DO UPDATE SET merchant_id = excluded.merchant_id,
       encrypted_api_key = excluded.encrypted_api_key, updated_at = excluded.updated_at
   `).run(schoolId, merchantId, encryptedApiKey, new Date().toISOString());
+};
+
+export const getPlatformGatewayConfig = (): PlatformGatewayConfig | undefined =>
+  database.prepare('SELECT * FROM platform_gateway_configs WHERE id = ?').get('default') as PlatformGatewayConfig | undefined;
+
+export const setPlatformGatewayConfig = (config: Omit<PlatformGatewayConfig, 'updated_at'>): void => {
+  database.prepare(`
+    INSERT INTO platform_gateway_configs (
+      id, payment_provider, payment_merchant_id, payment_api_key_encrypted,
+      payment_client_id, payment_checkout_url, payment_webhook_url,
+      payment_webhook_secret_encrypted, sms_provider, sms_api_key_encrypted,
+      sms_sender_id, sms_api_base_url, updated_at
+    ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      payment_provider = excluded.payment_provider,
+      payment_merchant_id = excluded.payment_merchant_id,
+      payment_api_key_encrypted = excluded.payment_api_key_encrypted,
+      payment_client_id = excluded.payment_client_id,
+      payment_checkout_url = excluded.payment_checkout_url,
+      payment_webhook_url = excluded.payment_webhook_url,
+      payment_webhook_secret_encrypted = excluded.payment_webhook_secret_encrypted,
+      sms_provider = excluded.sms_provider,
+      sms_api_key_encrypted = excluded.sms_api_key_encrypted,
+      sms_sender_id = excluded.sms_sender_id,
+      sms_api_base_url = excluded.sms_api_base_url,
+      updated_at = excluded.updated_at
+  `).run(
+    config.payment_provider,
+    config.payment_merchant_id,
+    config.payment_api_key_encrypted,
+    config.payment_client_id,
+    config.payment_checkout_url,
+    config.payment_webhook_url,
+    config.payment_webhook_secret_encrypted,
+    config.sms_provider,
+    config.sms_api_key_encrypted,
+    config.sms_sender_id,
+    config.sms_api_base_url,
+    new Date().toISOString()
+  );
 };
 
 export const listSubscriptionPayments = (schoolId?: string): SubscriptionPayment[] => {

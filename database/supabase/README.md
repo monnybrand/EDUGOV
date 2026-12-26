@@ -68,3 +68,16 @@ Administrators, owners, and receptionists can activate an account from student
 registration. The server generates or accepts a temporary password and a
 school-scoped surname/admission fallback username. The account must change that
 password before continuing. The guardian phone remains contact data only.
+
+## Platform payment and SMS gateways
+
+Apply `202612260003_platform_gateways.sql` to add the system-owner-managed
+ClickPesa subscription gateway and Meseji SMS gateway settings. The table has
+RLS enabled and no authenticated-user policies; only the server service role
+can read or write it. Set `SIMS_ENCRYPTION_KEY` on the server before saving
+gateway credentials. The application encrypts API keys and webhook secrets
+before persisting them, and never returns them to the browser.
+
+Only ClickPesa subscription checkout and Meseji SMS sending are integrated.
+School fee-payment gateway credentials remain separately configured by each
+school administrator.

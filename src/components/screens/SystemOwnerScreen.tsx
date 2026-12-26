@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Building2, DollarSign, Users, ShieldCheck, Plus, CheckCircle2, TrendingUp, ArrowRight, Landmark, CalendarCheck2, Pencil, Save, X, Download, ClipboardList, LogOut } from 'lucide-react';
+import { Building2, DollarSign, Users, ShieldCheck, Plus, CheckCircle2, TrendingUp, ArrowRight, Landmark, CalendarCheck2, Pencil, Save, X, Download, ClipboardList, LogOut, CreditCard, MessageSquare, KeyRound } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
@@ -31,6 +31,23 @@ type OwnerPayment = {
   amount: number;
   status: 'pending' | 'paid' | 'failed';
   createdAt: string;
+};
+
+type GatewaySettings = {
+  payment: {
+    provider: 'clickpesa';
+    merchantId: string;
+    clientId: string;
+    checkoutUrl: string;
+    webhookUrl: string;
+    configured: boolean;
+    hasWebhookSecret: boolean;
+  };
+  sms: {
+    provider: 'meseji';
+    senderId: string;
+    configured: boolean;
+  };
 };
 
 const defaultPackagePlans = [
@@ -95,6 +112,22 @@ export const SystemOwnerScreen: React.FC = () => {
     supportTier: 'Priority'
   });
   const [ownerPayments, setOwnerPayments] = useState<OwnerPayment[]>([]);
+  const [gatewaySettings, setGatewaySettings] = useState<GatewaySettings | null>(null);
+  const [gatewayLoading, setGatewayLoading] = useState(true);
+  const [gatewayError, setGatewayError] = useState('');
+  const [gatewaySaving, setGatewaySaving] = useState<'payment' | 'sms' | null>(null);
+  const [paymentGatewayForm, setPaymentGatewayForm] = useState({
+    merchantId: '',
+    apiKey: '',
+    clientId: '',
+    checkoutUrl: '',
+    webhookUrl: '',
+    webhookSecret: ''
+  });
+  const [smsGatewayForm, setSmsGatewayForm] = useState({
+    apiKey: '',
+    senderId: ''
+  });
   const [editingSchoolId, setEditingSchoolId] = useState<string | null>(null);
     const [schoolQuery, setSchoolQuery] = useState('');
     const [schoolStatusFilter, setSchoolStatusFilter] = useState<'All' | OwnerSchool['status']>('All');
@@ -124,6 +157,31 @@ export const SystemOwnerScreen: React.FC = () => {
       .then(response => response.ok ? response.json() : Promise.reject(new Error('Overview unavailable')))
       .then(data => setOwnerPayments(data.payments || []))
       .catch(() => setOwnerPayments([]));
+  }, []);
+
+  useEffect(() => {
+    apiFetch('/api/system-owner/gateways')
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Gateway settings unavailable.');
+        return data as { settings: GatewaySettings };
+      })
+      .then(data => {
+        setGatewaySettings(data.settings);
+        setPaymentGatewayForm(previous => ({
+          ...previous,
+          merchantId: data.settings.payment.merchantId,
+          clientId: data.settings.payment.clientId,
+          checkoutUrl: data.settings.payment.checkoutUrl,
+          webhookUrl: data.settings.payment.webhookUrl
+        }));
+        setSmsGatewayForm(previous => ({
+          ...previous,
+          senderId: data.settings.sms.senderId
+        }));
+      })
+      .catch(error => setGatewayError(error instanceof Error ? error.message : 'Gateway settings unavailable.'))
+      .finally(() => setGatewayLoading(false));
   }, []);
 
   useEffect(() => {
@@ -174,6 +232,41 @@ export const SystemOwnerScreen: React.FC = () => {
     setOwnerPayments(prev => prev.map(payment => payment.id === paymentId ? { ...payment, status: 'paid' } : payment));
     addAuditLog('Payment confirmed', `Payment ${paymentId} was confirmed by the system owner.`);
     addNotification({ title: 'Payment confirmed', message: 'The school payment is now marked as paid.', type: 'success' });
+  };
+
+  const saveGateway = async (gateway: 'payment' | 'sms') => {
+    setGatewaySaving(gateway);
+    try {
+      const response = await apiFetch('/api/system-owner/gateways', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(gateway === 'payment'
+          ? { payment: paymentGatewayForm }
+          : { sms: smsGatewayForm })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Gateway settings could not be saved.');
+      setGatewaySettings(data.settings);
+      if (gateway === 'payment') {
+        setPaymentGatewayForm(previous => ({ ...previous, apiKey: '', webhookSecret: '' }));
+      } else {
+        setSmsGatewayForm(previous => ({ ...previous, apiKey: '' }));
+      }
+      addAuditLog(`${gateway === 'payment' ? 'Payment' : 'SMS'} gateway updated`, `The platform ${gateway} gateway settings were updated.`);
+      addNotification({
+        title: `${gateway === 'payment' ? 'Payment' : 'SMS'} gateway saved`,
+        message: 'Credentials were encrypted and saved securely.',
+        type: 'success'
+      });
+    } catch (error) {
+      addNotification({
+        title: 'Gateway settings not saved',
+        message: error instanceof Error ? error.message : 'The gateway settings could not be saved.',
+        type: 'error'
+      });
+    } finally {
+      setGatewaySaving(null);
+    }
   };
 
   const startEditingSchool = (school: OwnerSchool) => {
@@ -554,6 +647,84 @@ export const SystemOwnerScreen: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </section>
+
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+        <div className="flex items-center gap-2 mb-1">
+          <KeyRound className="w-5 h-5 text-emerald-700" />
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Platform gateway settings</h2>
+            <p className="text-[11px] text-slate-500">Configure subscription checkout and the shared SMS provider used by schools.</p>
+          </div>
+        </div>
+        {gatewayLoading ? (
+          <p className="mt-4 text-xs text-slate-500">Loading secure gateway settings...</p>
+        ) : gatewayError ? (
+          <p className="mt-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">{gatewayError}</p>
+        ) : (
+          <div className="mt-4 grid grid-cols-1 xl:grid-cols-2 gap-5">
+            <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2"><CreditCard className="w-4 h-4 text-blue-700" /><h3 className="text-sm font-bold text-slate-900">Subscription payments</h3></div>
+                <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${gatewaySettings?.payment.configured ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                  {gatewaySettings?.payment.configured ? 'Configured' : 'Not configured'}
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-500">Integrated provider: ClickPesa. Schools use this platform gateway for their subscription payments; school fee gateways remain separate.</p>
+              <label className="block text-xs font-semibold text-slate-700">Payment provider
+                <select value="clickpesa" disabled className="mt-1 w-full p-2.5 border rounded-xl bg-slate-100 text-slate-600">
+                  <option value="clickpesa">ClickPesa</option>
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">Merchant ID
+                <input value={paymentGatewayForm.merchantId} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, merchantId: event.target.value })} maxLength={120} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="Platform merchant account ID" />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">API key
+                <input type="password" autoComplete="new-password" value={paymentGatewayForm.apiKey} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, apiKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.payment.configured ? 'Leave blank to keep the saved key' : 'ClickPesa API key'} />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">Client ID
+                <input value={paymentGatewayForm.clientId} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, clientId: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="Optional ClickPesa client ID" />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">Checkout URL
+                <input type="url" value={paymentGatewayForm.checkoutUrl} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, checkoutUrl: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="https://..." />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">Webhook URL
+                <input type="url" value={paymentGatewayForm.webhookUrl} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, webhookUrl: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="Optional HTTPS callback URL" />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">Webhook signing secret
+                <input type="password" autoComplete="new-password" value={paymentGatewayForm.webhookSecret} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, webhookSecret: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.payment.hasWebhookSecret ? 'Leave blank to keep the saved secret' : 'Optional webhook secret'} />
+              </label>
+              <button type="button" onClick={() => void saveGateway('payment')} disabled={gatewaySaving !== null} className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white text-xs font-bold">
+                {gatewaySaving === 'payment' ? 'Saving securely...' : 'Save subscription gateway'}
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-violet-700" /><h3 className="text-sm font-bold text-slate-900">School SMS gateway</h3></div>
+                <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${gatewaySettings?.sms.configured ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                  {gatewaySettings?.sms.configured ? 'Configured' : 'Not configured'}
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-500">Integrated provider: Meseji. These credentials are used server-side when authorized school staff send SMS; schools never see the API key.</p>
+              <label className="block text-xs font-semibold text-slate-700">SMS provider
+                <select value="meseji" disabled className="mt-1 w-full p-2.5 border rounded-xl bg-slate-100 text-slate-600">
+                  <option value="meseji">Meseji</option>
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">Sender ID
+                <input value={smsGatewayForm.senderId} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, senderId: event.target.value })} maxLength={50} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="Your registered SMS sender name" />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">API key
+                <input type="password" autoComplete="new-password" value={smsGatewayForm.apiKey} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, apiKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured ? 'Leave blank to keep the saved key' : 'Meseji API key'} />
+              </label>
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-[10px] text-slate-600">SMS package quotas still apply to each school. Configure the provider here; schools can then send messages from their SMS tools.</div>
+              <button type="button" onClick={() => void saveGateway('sms')} disabled={gatewaySaving !== null} className="w-full py-2.5 rounded-xl bg-violet-700 hover:bg-violet-600 disabled:opacity-60 text-white text-xs font-bold">
+                {gatewaySaving === 'sms' ? 'Saving securely...' : 'Save SMS gateway'}
+              </button>
+            </div>
           </div>
         )}
       </section>

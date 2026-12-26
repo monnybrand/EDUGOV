@@ -42,4 +42,24 @@ test('duplicate admission numbers and cross-school record references are rejecte
   assert.throws(() => storage.saveDataSnapshot(isolated), /unknown student/i);
 });
 
+test('platform gateway configuration is persisted separately from school payment credentials', () => {
+  storage.setPlatformGatewayConfig({
+    payment_provider: 'clickpesa',
+    payment_merchant_id: 'platform-merchant',
+    payment_api_key_encrypted: 'gcm:encrypted-platform-key',
+    payment_client_id: 'platform-client',
+    payment_checkout_url: 'https://payments.example/checkout',
+    payment_webhook_url: 'https://app.example/api/payments/webhook',
+    payment_webhook_secret_encrypted: 'gcm:encrypted-webhook-secret',
+    sms_provider: 'meseji',
+    sms_api_key_encrypted: 'gcm:encrypted-sms-key',
+    sms_sender_id: 'EDUGOV',
+    sms_api_base_url: 'https://meseji.co.tz/api/v1'
+  });
+
+  assert.equal(storage.getPlatformGatewayConfig()?.payment_merchant_id, 'platform-merchant');
+  assert.equal(storage.getPlatformGatewayConfig()?.sms_sender_id, 'EDUGOV');
+  assert.equal(storage.getPaymentConfig('platform-merchant'), undefined);
+});
+
 test.after(() => fs.rmSync(testDirectory, { recursive: true, force: true }));

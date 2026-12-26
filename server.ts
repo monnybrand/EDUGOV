@@ -8,12 +8,15 @@ import {
   createSubscriptionPayment,
   createDatabaseBackup,
   getPaymentConfig,
+  getPlatformGatewayConfig,
   getSubscriptionPayment,
   listSubscriptionPayments,
   loadDataSnapshot,
   restoreDatabaseBackup,
   saveDataSnapshot,
   setPaymentConfig,
+  setPlatformGatewayConfig,
+  PlatformGatewayConfig,
   SubscriptionPayment,
   updateSubscriptionPayment
 } from './database/database';
@@ -50,6 +53,101 @@ const decryptSecret = (value: string) => {
   const key = crypto.createHash('sha256').update(encryptionKey).digest();
   const decipher = crypto.createDecipheriv('aes-256-cbc', key, Buffer.from(ivHex, 'hex'));
   return Buffer.concat([decipher.update(Buffer.from(encryptedHex, 'hex')), decipher.final()]).toString('utf8');
+};
+
+const encryptPlatformSecret = (value: string) => {
+  if (!encryptionKey) throw new Error('Set SIMS_ENCRYPTION_KEY before saving gateway credentials.');
+  const iv = crypto.randomBytes(12);
+  const key = crypto.createHash('sha256').update(encryptionKey).digest();
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+  return `gcm:${iv.toString('hex')}:${cipher.getAuthTag().toString('hex')}:${encrypted.toString('hex')}`;
+};
+
+const decryptPlatformSecret = (value: string) => {
+  if (!value) return '';
+  if (!encryptionKey || !value.startsWith('gcm:')) {
+    throw new Error('Platform gateway credentials cannot be decrypted. Check SIMS_ENCRYPTION_KEY.');
+  }
+  const [, ivHex, tagHex, encryptedHex] = value.split(':');
+  const key = crypto.createHash('sha256').update(encryptionKey).digest();
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
+  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+  return Buffer.concat([decipher.update(Buffer.from(encryptedHex, 'hex')), decipher.final()]).toString('utf8');
+};
+
+const defaultPlatformGatewayConfig = (): Omit<PlatformGatewayConfig, 'updated_at'> => ({
+  payment_provider: 'clickpesa',
+  payment_merchant_id: '',
+  payment_api_key_encrypted: '',
+  payment_client_id: '',
+  payment_checkout_url: '',
+  payment_webhook_url: '',
+  payment_webhook_secret_encrypted: '',
+  sms_provider: 'meseji',
+  sms_api_key_encrypted: '',
+  sms_sender_id: '',
+  sms_api_base_url: mesejiBaseUrl
+});
+
+const loadPlatformGatewayConfig = async (): Promise<PlatformGatewayConfig | undefined> => {
+  const client = adminSupabaseClient();
+  if (!client) return getPlatformGatewayConfig();
+  const { data, error } = await client
+    .from('platform_gateway_configs')
+    .select('*')
+    .eq('id', 'default')
+    .maybeSingle();
+  if (error) throw new Error('Platform gateway settings could not be loaded.');
+  return data as PlatformGatewayConfig | undefined;
+};
+
+const savePlatformGatewayConfig = async (config: Omit<PlatformGatewayConfig, 'updated_at'>) => {
+  const client = adminSupabaseClient();
+  if (!client) {
+    setPlatformGatewayConfig(config);
+    return;
+  }
+  const { error } = await client
+    .from('platform_gateway_configs')
+    .upsert({ id: 'default', ...config, updated_at: new Date().toISOString() }, { onConflict: 'id' });
+  if (error) throw new Error('Platform gateway settings could not be saved.');
+};
+
+const publicGatewaySettings = (config: PlatformGatewayConfig | undefined) => ({
+  payment: {
+    provider: config?.payment_provider || 'clickpesa',
+    merchantId: config?.payment_merchant_id || '',
+    clientId: config?.payment_client_id || '',
+    checkoutUrl: config?.payment_checkout_url || '',
+    webhookUrl: config?.payment_webhook_url || '',
+    configured: Boolean(config?.payment_merchant_id && config?.payment_api_key_encrypted),
+    hasWebhookSecret: Boolean(config?.payment_webhook_secret_encrypted)
+  },
+  sms: {
+    provider: config?.sms_provider || 'meseji',
+    senderId: config?.sms_sender_id || '',
+    configured: Boolean(config?.sms_api_key_encrypted && config?.sms_sender_id)
+  }
+});
+
+const normalizedHttpsUrl = (value: unknown, fieldName: string, optional = false): string => {
+  if (typeof value !== 'string' || !value.trim()) {
+    if (optional) return '';
+    throw new Error(`${fieldName} is required.`);
+  }
+  const rawValue = value.trim().replace(/\/+$/, '');
+  if (rawValue.length > 2048) throw new Error(`${fieldName} is too long.`);
+  let url: URL;
+  try {
+    url = new URL(rawValue);
+  } catch {
+    throw new Error(`${fieldName} must be a valid HTTPS URL.`);
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) {
+    throw new Error(`${fieldName} must use HTTPS and cannot contain credentials.`);
+  }
+  return rawValue;
 };
 
 app.use('/api/payments/webhook', express.raw({ type: 'application/json', limit: '16kb' }));
@@ -976,6 +1074,120 @@ app.get('/api/payments/overview', async (request: Request, response: Response) =
   });
 });
 
+app.get('/api/system-owner/gateways', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to manage platform gateways.' });
+    return;
+  }
+  if (user.user_metadata?.role !== 'system_owner') {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
+  try {
+    const config = await loadPlatformGatewayConfig();
+    response.json({ settings: publicGatewaySettings(config) });
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'Gateway settings could not be loaded.' });
+  }
+});
+
+app.put('/api/system-owner/gateways', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to manage platform gateways.' });
+    return;
+  }
+  if (user.user_metadata?.role !== 'system_owner') {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
+  if (!encryptionKey) {
+    response.status(503).json({ error: 'Set SIMS_ENCRYPTION_KEY on the server before saving gateway credentials.' });
+    return;
+  }
+
+  try {
+    const current = await loadPlatformGatewayConfig();
+    const next = { ...defaultPlatformGatewayConfig(), ...current };
+    const body = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {};
+
+    if (body.payment && typeof body.payment === 'object') {
+      const payment = body.payment as Record<string, unknown>;
+      const provider = payment.provider ?? next.payment_provider;
+      if (provider !== 'clickpesa') throw new Error('Only the integrated ClickPesa subscription gateway is currently supported.');
+
+      const merchantId = typeof payment.merchantId === 'string' ? payment.merchantId.trim() : next.payment_merchant_id;
+      const clientId = typeof payment.clientId === 'string' ? payment.clientId.trim() : next.payment_client_id;
+      const checkoutUrl = payment.checkoutUrl === undefined
+        ? next.payment_checkout_url
+        : normalizedHttpsUrl(payment.checkoutUrl, 'Checkout URL');
+      const webhookUrl = payment.webhookUrl === undefined
+        ? next.payment_webhook_url
+        : normalizedHttpsUrl(payment.webhookUrl, 'Webhook URL', true);
+      const apiKey = typeof payment.apiKey === 'string' ? payment.apiKey.trim() : '';
+      const webhookSecret = typeof payment.webhookSecret === 'string' ? payment.webhookSecret.trim() : '';
+
+      if (!merchantId || merchantId.length > 120 || clientId.length > 300 || apiKey.length > 2000 || webhookSecret.length > 2000) {
+        throw new Error('Enter a valid merchant ID and gateway credentials within the allowed lengths.');
+      }
+      const encryptedApiKey = apiKey ? encryptPlatformSecret(apiKey) : next.payment_api_key_encrypted;
+      if (!encryptedApiKey) throw new Error('Enter the ClickPesa API key before saving this gateway.');
+      next.payment_provider = 'clickpesa';
+      next.payment_merchant_id = merchantId;
+      next.payment_api_key_encrypted = encryptedApiKey;
+      next.payment_client_id = clientId;
+      next.payment_checkout_url = checkoutUrl;
+      next.payment_webhook_url = webhookUrl;
+      next.payment_webhook_secret_encrypted = webhookSecret
+        ? encryptPlatformSecret(webhookSecret)
+        : next.payment_webhook_secret_encrypted;
+    }
+
+    if (body.sms && typeof body.sms === 'object') {
+      const sms = body.sms as Record<string, unknown>;
+      const provider = sms.provider ?? next.sms_provider;
+      if (provider !== 'meseji') throw new Error('Only the integrated Meseji SMS gateway is currently supported.');
+
+      const sender = typeof sms.senderId === 'string' ? sms.senderId.trim() : next.sms_sender_id;
+      const apiKey = typeof sms.apiKey === 'string' ? sms.apiKey.trim() : '';
+      if (!sender || sender.length > 50 || apiKey.length > 2000) {
+        throw new Error('Enter a valid SMS sender ID and API key within the allowed lengths.');
+      }
+      const encryptedApiKey = apiKey ? encryptPlatformSecret(apiKey) : next.sms_api_key_encrypted;
+      if (!encryptedApiKey) throw new Error('Enter the Meseji API key before saving this gateway.');
+      next.sms_provider = 'meseji';
+      next.sms_sender_id = sender;
+      next.sms_api_base_url = mesejiBaseUrl;
+      next.sms_api_key_encrypted = encryptedApiKey;
+    }
+
+    if (!body.payment && !body.sms) {
+      response.status(400).json({ error: 'Include payment or SMS gateway settings to save.' });
+      return;
+    }
+
+    const configToSave: Omit<PlatformGatewayConfig, 'updated_at'> = {
+      payment_provider: next.payment_provider,
+      payment_merchant_id: next.payment_merchant_id,
+      payment_api_key_encrypted: next.payment_api_key_encrypted,
+      payment_client_id: next.payment_client_id,
+      payment_checkout_url: next.payment_checkout_url,
+      payment_webhook_url: next.payment_webhook_url,
+      payment_webhook_secret_encrypted: next.payment_webhook_secret_encrypted,
+      sms_provider: next.sms_provider,
+      sms_api_key_encrypted: next.sms_api_key_encrypted,
+      sms_sender_id: next.sms_sender_id,
+      sms_api_base_url: next.sms_api_base_url
+    };
+    await savePlatformGatewayConfig(configToSave);
+    response.json({ settings: publicGatewaySettings({ ...configToSave, updated_at: new Date().toISOString() }) });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Gateway settings could not be saved.';
+    response.status(message.includes('could not be loaded') || message.includes('could not be saved') ? 502 : 400).json({ error: message });
+  }
+});
+
 app.get('/api/system-owner/schools', async (request: Request, response: Response) => {
   const user = await authenticatedUser(request);
   if (!user) {
@@ -1195,8 +1407,6 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
   const packageName = typeof request.body?.packageName === 'string' ? request.body.packageName.trim() : '';
   const billingCycle = request.body?.billingCycle === 'yearly' ? 'yearly' : 'monthly';
   const amount = Number(request.body?.amount);
-  const platformMerchantId = process.env.CLICKPESA_MERCHANT_ID;
-  const platformApiKey = process.env.CLICKPESA_API_KEY;
 
   if (schoolId !== membership.schoolId) {
     response.status(403).json({ error: 'Payment belongs to another school.' });
@@ -1207,6 +1417,26 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
     response.status(400).json({ error: 'schoolId, packageName, billingCycle, and a valid amount are required.' });
     return;
   }
+
+  let gatewayConfig: PlatformGatewayConfig | undefined;
+  try {
+    gatewayConfig = await loadPlatformGatewayConfig();
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'Platform payment settings could not be loaded.' });
+    return;
+  }
+
+  let platformApiKey = process.env.CLICKPESA_API_KEY || '';
+  try {
+    if (gatewayConfig?.payment_api_key_encrypted) platformApiKey = decryptPlatformSecret(gatewayConfig.payment_api_key_encrypted);
+  } catch (error) {
+    response.status(503).json({ error: error instanceof Error ? error.message : 'Platform payment credentials are unavailable.' });
+    return;
+  }
+  const platformMerchantId = gatewayConfig?.payment_merchant_id || process.env.CLICKPESA_MERCHANT_ID;
+  const checkoutUrl = gatewayConfig?.payment_checkout_url || process.env.CLICKPESA_CHECKOUT_URL;
+  const clientId = gatewayConfig?.payment_client_id || process.env.CLICKPESA_CLIENT_ID || '';
+  const webhookUrl = gatewayConfig?.payment_webhook_url || process.env.CLICKPESA_WEBHOOK_URL || '';
 
   if (!platformMerchantId || !platformApiKey) {
     response.status(409).json({ error: 'Platform subscription payment provider is not configured.' });
@@ -1225,7 +1455,6 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
   };
   createSubscriptionPayment(payment);
 
-  const checkoutUrl = process.env.CLICKPESA_CHECKOUT_URL;
   if (!checkoutUrl) {
     response.status(202).json({
       payment,
@@ -1241,7 +1470,7 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${platformApiKey}`,
-        'X-Client-Id': process.env.CLICKPESA_CLIENT_ID || ''
+        'X-Client-Id': clientId
       },
       body: JSON.stringify({
         merchant_id: platformMerchantId,
@@ -1249,7 +1478,7 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
         currency: payment.currency,
         reference: payment.id,
         description: `${payment.packageName} ${payment.billingCycle} subscription`,
-        callback_url: process.env.CLICKPESA_WEBHOOK_URL || ''
+        callback_url: webhookUrl
       })
     });
     const providerBody = await providerResponse.json().catch(() => ({}));
@@ -1384,7 +1613,22 @@ app.post('/api/payments/fee-checkout', async (request: Request, response: Respon
 
 app.post('/api/payments/webhook', async (request: Request, response: Response) => {
   const signature = request.header('x-clickpesa-signature') || '';
-  const webhookSecret = process.env.CLICKPESA_WEBHOOK_SECRET || process.env.CLICKPESA_CHECKSUM_SECRET;
+  let platformConfig: PlatformGatewayConfig | undefined;
+  try {
+    platformConfig = await loadPlatformGatewayConfig();
+  } catch {
+    response.status(502).json({ error: 'Platform webhook settings could not be loaded.' });
+    return;
+  }
+  let webhookSecret = process.env.CLICKPESA_WEBHOOK_SECRET || process.env.CLICKPESA_CHECKSUM_SECRET;
+  try {
+    if (platformConfig?.payment_webhook_secret_encrypted) {
+      webhookSecret = decryptPlatformSecret(platformConfig.payment_webhook_secret_encrypted);
+    }
+  } catch {
+    response.status(503).json({ error: 'Platform webhook credentials are unavailable.' });
+    return;
+  }
   const rawBody = Buffer.isBuffer(request.body) ? request.body : Buffer.from(JSON.stringify(request.body || {}));
 
   if (webhookSecret) {
@@ -1571,8 +1815,22 @@ app.post('/api/sms/send', async (request: Request, response: Response) => {
     return;
   }
 
-  if (!mesejiApiKey) {
-    response.status(503).json({ error: 'SMS provider is not configured on the server.' });
+  let gatewayConfig: PlatformGatewayConfig | undefined;
+  try {
+    gatewayConfig = await loadPlatformGatewayConfig();
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'SMS gateway settings could not be loaded.' });
+    return;
+  }
+  let smsApiKey = mesejiApiKey || '';
+  try {
+    if (gatewayConfig?.sms_api_key_encrypted) smsApiKey = decryptPlatformSecret(gatewayConfig.sms_api_key_encrypted);
+  } catch (error) {
+    response.status(503).json({ error: error instanceof Error ? error.message : 'SMS gateway credentials are unavailable.' });
+    return;
+  }
+  if (!smsApiKey) {
+    response.status(503).json({ error: 'SMS gateway is not configured by the platform owner.' });
     return;
   }
 
@@ -1602,14 +1860,15 @@ app.post('/api/sms/send', async (request: Request, response: Response) => {
   }
 
   try {
+    const smsSenderId = gatewayConfig?.sms_sender_id || senderId;
     const providerResponse = await fetch(`${mesejiBaseUrl}/sms/send`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-api-key': mesejiApiKey
+        'x-api-key': smsApiKey
       },
       body: JSON.stringify({
-        sender_id: senderId,
+        sender_id: smsSenderId,
         message,
         contacts: contacts.join(',')
       })
