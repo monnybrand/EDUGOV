@@ -12,7 +12,7 @@ import {
   Download
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { getTeacherAssignmentScope, matchesAssignedClass, matchesTeachingSubject } from '../../lib/teacherAssignments';
+import { getTeacherAssignmentScope, getTeacherSubjectOptions, matchesAssignedClass, matchesTeachingSubject } from '../../lib/teacherAssignments';
 import { buildAssessmentChoices, getAcademicTerms } from '../../lib/schoolSettings';
 
 interface MarkRow {
@@ -28,6 +28,12 @@ interface MarkRow {
   subjectScores: Record<string, number>;
 }
 
+interface MarkSaveResult {
+  complete: boolean;
+  saved: number;
+  total: number;
+}
+
 export const ExamMarksEntryScreen: React.FC = () => {
   const { students, staff, school, currentUser, examRecords, t, addNotification, saveExamRecord } = useApp();
 
@@ -38,6 +44,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
   const [selectedExamType, setSelectedExamType] = useState('');
   const [isSaved, setIsSaved] = useState(false);
   const [isPublished, setIsPublished] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const selectedAssessment = assessmentChoices.find(choice => choice.key === selectedExamType);
 
@@ -48,18 +55,21 @@ export const ExamMarksEntryScreen: React.FC = () => {
   }, [assessmentChoices, selectedExamType]);
 
   const teacherAssignment = currentUser?.role === 'teacher'
-    ? staff.find(member => member.email.toLowerCase() === currentUser.email.toLowerCase())
+    ? staff.find(member => member.email?.trim().toLowerCase() === currentUser.email.trim().toLowerCase())
     : undefined;
   const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
 
   useEffect(() => {
-    const preferredClass = teacherAssignment?.classTeacherClasses?.[0] || teacherAssignment?.assignedClasses?.[0];
-    if (preferredClass && !teacherAssignment?.assignedClasses.includes(selectedClass)) {
-      setSelectedClass(preferredClass);
+    if (currentUser?.role !== 'teacher') return;
+    if (!assignmentScope.assignedClasses.includes(selectedClass)) {
+      setSelectedClass(assignmentScope.assignedClasses[0] || '');
     }
-  }, [teacherAssignment, selectedClass]);
+  }, [assignmentScope.assignedClasses, currentUser?.role, selectedClass]);
   const allClasses: string[] = Array.from(new Set<string>(students.map(student => `${student.classLevel} ${student.stream}`.trim())));
-  const allSubjects: string[] = Array.from(new Set<string>(students.flatMap(student => student.subjects.map(subject => `${subject.subjectName} (${subject.subjectCode})`))));
+  const allSubjects: string[] = Array.from(new Set<string>([
+    ...students.flatMap(student => student.subjects.map(subject => `${subject.subjectName} (${subject.subjectCode})`)),
+    ...(currentUser?.role === 'teacher' ? assignmentScope.teachingSubjects : [])
+  ]));
   const assignedClasses = currentUser?.role === 'teacher'
     ? assignmentScope.assignedClasses
     : allClasses;
@@ -68,12 +78,18 @@ export const ExamMarksEntryScreen: React.FC = () => {
     : allSubjects;
   const classTeacherSelected = Boolean(teacherAssignment?.classTeacherClasses?.includes(selectedClass));
   const subjectOptions = currentUser?.role === 'teacher'
-    ? allSubjects.filter(subject => matchesTeachingSubject(subject, teacherSubjects))
+    ? getTeacherSubjectOptions(allSubjects, teacherSubjects)
     : allSubjects;
-  const canEditSubject = Boolean(selectedSubject) && (
+  const canEditSubject = Boolean(selectedAssessment && selectedSubject && selectedClass) && (
     currentUser?.role !== 'teacher'
     || matchesTeachingSubject(selectedSubject, teacherSubjects)
   );
+
+  useEffect(() => {
+    if (!subjectOptions.includes(selectedSubject)) {
+      setSelectedSubject(subjectOptions[0] || '');
+    }
+  }, [selectedSubject, subjectOptions]);
 
   const calculateGrade = (total: number): { grade: 'A' | 'B' | 'C' | 'D' | 'F'; points: number } => {
     if (total >= 75) return { grade: 'A', points: 1 };
@@ -185,36 +201,56 @@ export const ExamMarksEntryScreen: React.FC = () => {
     })));
   };
 
-  const persistMarks = (status: 'Draft' | 'Published') => {
-    if (!selectedAssessment) return;
-    if (!canEditSubject || (currentUser?.role === 'teacher' && !marksData.every(row =>
+  const persistMarks = async (status: 'Draft' | 'Published'): Promise<MarkSaveResult> => {
+    if (!selectedAssessment || !canEditSubject || !marksData.length) {
+      addNotification({
+        title: 'Marks not saved',
+        message: 'Select an assessment, an assigned class, and an assigned subject with students before saving.',
+        type: 'warning'
+      });
+      return { complete: false, saved: 0, total: marksData.length };
+    }
+    if (currentUser?.role === 'teacher' && !marksData.every(row =>
       students.find(student => student.id === row.studentId &&
         matchesAssignedClass(student, assignmentScope.assignedClasses))
-    ))) return;
+    )) {
+      addNotification({
+        title: 'Marks not saved',
+        message: 'The selected student list includes a student outside your assigned classes.',
+        type: 'warning'
+      });
+      return { complete: false, saved: 0, total: marksData.length };
+    }
     const now = new Date().toISOString();
     const classMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
-    marksData.forEach(row => saveExamRecord({
-      id: `${selectedAssessment.label}-${selectedSubject}-${row.studentId}`,
-      studentId: row.studentId,
-      studentName: row.studentName,
-      admissionNumber: row.admissionNo,
-      classLevel: classMatch?.[1] || selectedClass,
-      stream: classMatch?.[2] || '',
-      subjectCode: selectedSubject.match(/\((?:.*- )?([0-9]+)\)/)?.[1] || '',
-      subjectName: selectedSubject.split(' (')[0],
-      examType: selectedAssessment.examType,
-      term: selectedAssessment.term,
-      year: selectedAssessment.year,
-      continuousAssessment: row.continuousAssessment,
-      finalExamScore: row.finalExamScore,
-      totalScore: row.total,
-      grade: row.grade,
-      points: row.points,
-      teacherRemarks: row.remarks,
-      enteredBy: currentUser?.name || 'School Administrator',
-      updatedAt: now,
-      status
-    }));
+    let savedCount = 0;
+    for (const row of marksData) {
+      const saved = await saveExamRecord({
+        id: `${selectedAssessment.label}-${selectedSubject}-${row.studentId}`,
+        studentId: row.studentId,
+        studentName: row.studentName,
+        admissionNumber: row.admissionNo,
+        classLevel: classMatch?.[1] || selectedClass,
+        stream: classMatch?.[2] || '',
+        subjectCode: selectedSubject.match(/\((?:.*- )?([0-9]+)\)/)?.[1] || '',
+        subjectName: selectedSubject.split(' (')[0],
+        examType: selectedAssessment.examType,
+        term: selectedAssessment.term,
+        year: selectedAssessment.year,
+        continuousAssessment: row.continuousAssessment,
+        finalExamScore: row.finalExamScore,
+        totalScore: row.total,
+        grade: row.grade,
+        points: row.points,
+        teacherRemarks: row.remarks,
+        enteredBy: currentUser?.name || 'School Administrator',
+        updatedAt: now,
+        status
+      });
+      if (!saved) return { complete: false, saved: savedCount, total: marksData.length };
+      savedCount += 1;
+    }
+    return { complete: true, saved: savedCount, total: marksData.length };
   };
 
   const handleSpreadsheetUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -297,25 +333,57 @@ export const ExamMarksEntryScreen: React.FC = () => {
     }
   };
 
-  const handleSaveDraft = () => {
-    persistMarks('Draft');
-    setIsSaved(true);
-    addNotification({
-      title: 'Marks Draft Saved',
-      message: `${selectedSubject} marks saved successfully for ${selectedClass}`,
-      type: 'info'
-    });
+  const handleSaveDraft = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      const result = await persistMarks('Draft');
+      if (!result.complete) {
+        if (result.saved > 0) {
+          addNotification({
+            title: 'Marks partially saved',
+            message: `${result.saved} of ${result.total} student records were saved. Retry to save the remaining records.`,
+            type: 'warning'
+          });
+        }
+        return;
+      }
+      setIsSaved(true);
+      addNotification({
+        title: 'Marks Draft Saved',
+        message: `${selectedSubject} marks saved successfully for ${selectedClass}`,
+        type: 'success'
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handlePublish = () => {
-    persistMarks('Published');
-    setIsSaved(true);
-    setIsPublished(true);
-    addNotification({
-      title: 'Exam Marks Published',
-      message: `${selectedSubject} scores are now reflected in student records. Send guardian messages separately from the student directory.`,
-      type: 'success'
-    });
+  const handlePublish = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      const result = await persistMarks('Published');
+      if (!result.complete) {
+        if (result.saved > 0) {
+          addNotification({
+            title: 'Marks partially published',
+            message: `${result.saved} of ${result.total} student records were published. Retry to publish the remaining records.`,
+            type: 'warning'
+          });
+        }
+        return;
+      }
+      setIsSaved(true);
+      setIsPublished(true);
+      addNotification({
+        title: 'Exam Marks Published',
+        message: `${selectedSubject} scores are now reflected in student records. Send guardian messages separately from the student directory.`,
+        type: 'success'
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const visibleRows = marksData.filter(row =>
@@ -360,23 +428,32 @@ export const ExamMarksEntryScreen: React.FC = () => {
         <div className="flex items-center space-x-2">
           <button
             onClick={handleSaveDraft}
-            disabled={!canEditSubject}
+            disabled={!canEditSubject || isSaving}
             className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold shadow-xs transition-colors flex items-center space-x-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Save className="w-4 h-4 text-slate-500" />
-            <span>{isSaved ? t("Draft Saved", "Imehifadhiwa") : t("Save Draft", "Hifadhi")}</span>
+            <span>{isSaving ? t("Saving...", "Inahifadhi...") : isSaved ? t("Draft Saved", "Imehifadhiwa") : t("Save Draft", "Hifadhi")}</span>
           </button>
           <button
             id="btn-publish-marks"
             onClick={handlePublish}
-            disabled={!canEditSubject}
+            disabled={!canEditSubject || isSaving}
             className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Send className="w-4 h-4" />
-            <span>{isPublished ? t("Published Live", "Imetangazwa") : t("Publish & Send SMS", "Tangaza & Tuma SMS")}</span>
+            <span>{isSaving ? t("Publishing...", "Inachapisha...") : isPublished ? t("Published", "Yamechapishwa") : t("Publish Marks", "Chapisha Alama")}</span>
           </button>
         </div>
       </div>
+
+      {currentUser?.role === 'teacher' && (!teacherAssignment || !assignedClasses.length || !teacherSubjects.length) && (
+        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-bold">Teacher assignments are incomplete</p>
+          <p className="mt-1 text-xs">
+            Ask your school administrator to link your login email to your staff profile and assign your teaching subjects and classes.
+          </p>
+        </div>
+      )}
 
       {/* Selector Ribbon */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3 text-xs">

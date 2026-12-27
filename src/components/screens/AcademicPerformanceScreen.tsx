@@ -27,12 +27,14 @@ import {
 import { useApp } from '../../context/AppContext';
 import { ROLE_PERMISSIONS } from '../../lib/roles';
 import { buildAssessmentChoices, getAcademicTerms } from '../../lib/schoolSettings';
+import { getTeacherAssignmentScope, matchesAssignedClass } from '../../lib/teacherAssignments';
 
 export const AcademicPerformanceScreen: React.FC = () => {
   const {
     students,
     school,
     examRecords,
+    staff,
     navigateTo,
     setSelectedStudentId,
     currentUser,
@@ -44,19 +46,35 @@ export const AcademicPerformanceScreen: React.FC = () => {
   const [selectedForm, setSelectedForm] = useState<string>('');
   const [selectedExam, setSelectedExam] = useState<string>('');
   const selectedAssessment = assessmentChoices.find(choice => choice.key === selectedExam);
+  const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
+  const visibleStudents = useMemo(
+    () => currentUser?.role === 'teacher'
+      ? students.filter(student => matchesAssignedClass(student, assignmentScope.assignedClasses))
+      : students,
+    [assignmentScope.assignedClasses, currentUser?.role, students]
+  );
+  const classOptions = useMemo(
+    () => Array.from(new Set(visibleStudents.map(student => student.classLevel))),
+    [visibleStudents]
+  );
 
   useEffect(() => {
     if (!assessmentChoices.some(choice => choice.key === selectedExam)) {
       setSelectedExam(assessmentChoices[0]?.key || '');
     }
   }, [assessmentChoices, selectedExam]);
+  useEffect(() => {
+    if (currentUser?.role === 'teacher' && !classOptions.includes(selectedForm)) {
+      setSelectedForm(classOptions[0] || '');
+    }
+  }, [classOptions, currentUser?.role, selectedForm]);
 
   const canEnterExamMarksByRole = currentUser
     ? ROLE_PERMISSIONS[currentUser.role].includes('exam_marks_entry')
     : false;
   const canEnterExamMarks = canEnterExamMarksByRole
     && isScreenAllowed('exam_marks_entry', currentUser?.role);
-  const cohort = selectedForm ? students.filter(student => student.classLevel === selectedForm) : [];
+  const cohort = selectedForm ? visibleStudents.filter(student => student.classLevel === selectedForm) : [];
   const selectedYear = selectedAssessment?.year || new Date().getFullYear();
   const selectedExamKind = selectedAssessment?.examType || assessmentChoices[0]?.examType;
   const assessmentRecords = examRecords.filter(record =>
@@ -174,8 +192,8 @@ export const AcademicPerformanceScreen: React.FC = () => {
               onChange={(e) => setSelectedForm(e.target.value)}
               className="p-1.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-bold focus:outline-none"
             >
-              <option value="">{students.length ? 'Select a class' : 'No student records'}</option>
-              {Array.from(new Set(students.map(student => student.classLevel))).map(level => <option key={level} value={level}>{level}</option>)}
+              <option value="">{classOptions.length ? 'Select a class' : 'No assigned students'}</option>
+              {classOptions.map(level => <option key={level} value={level}>{level}</option>)}
             </select>
           </div>
 

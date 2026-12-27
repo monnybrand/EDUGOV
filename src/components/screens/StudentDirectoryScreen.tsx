@@ -17,6 +17,7 @@ import { useApp } from '../../context/AppContext';
 import { Student } from '../../types';
 import { SendSmsModal } from '../modals/SendSmsModal';
 import { hasEntitlement } from '../../lib/packages';
+import { getTeacherAssignmentScope, matchesAssignedClass } from '../../lib/teacherAssignments';
 
 export const StudentDirectoryScreen: React.FC = () => {
   const { 
@@ -26,9 +27,17 @@ export const StudentDirectoryScreen: React.FC = () => {
     setSelectedStudentId, 
     setActiveReportCardStudent, 
     currentUser,
+    staff,
+    isScreenAllowed,
     t 
   } = useApp();
   const smsEnabled = hasEntitlement(school.packageName, 'sms');
+  const isTeacher = currentUser?.role === 'teacher';
+  const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
+  const visibleStudents = isTeacher
+    ? students.filter(student => matchesAssignedClass(student, assignmentScope.assignedClasses))
+    : students;
+  const visibleClassLevels = Array.from(new Set(visibleStudents.map(student => student.classLevel)));
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedForm, setSelectedForm] = useState<string>('All');
@@ -36,13 +45,13 @@ export const StudentDirectoryScreen: React.FC = () => {
   const [selectedFeeStatus, setSelectedFeeStatus] = useState<string>('All');
   const [smsStudent, setSmsStudent] = useState<Student | null>(null);
 
-  const filteredStudents = (students || []).filter(student => {
+  const filteredStudents = (visibleStudents || []).filter(student => {
     if (!student) return false;
     const fullName = `${student.firstName || ''} ${student.middleName || ''} ${student.lastName || ''}`.toLowerCase();
     const matchesSearch = 
       fullName.includes(searchTerm.toLowerCase()) ||
       (student.admissionNumber || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (student.nationalIdNumber || '').includes(searchTerm);
+      (!isTeacher && (student.nationalIdNumber || '').includes(searchTerm));
 
     const matchesForm = selectedForm === 'All' || student.classLevel === selectedForm;
     const matchesCategory = selectedCategory === 'All' || student.category === selectedCategory;
@@ -52,10 +61,13 @@ export const StudentDirectoryScreen: React.FC = () => {
   });
 
   const exportCSV = () => {
-    const headers = "Admission Number,Full Name,Class,Stream,National ID,GPA,Division,Fee Status\n";
-    const rows = (filteredStudents || []).map(s => 
-      `"${s.admissionNumber}","${s.firstName} ${s.lastName}","${s.classLevel}","${s.stream}","${s.nationalIdNumber || ''}",${s.currentGpa},"${s.projectedDivision}","${s.feeStatus}"`
-    ).join("\n");
+    const headers = isTeacher
+      ? 'Admission Number,Full Name,Class,Stream,GPA,Division,Attendance\n'
+      : 'Admission Number,Full Name,Class,Stream,National ID,GPA,Division,Fee Status\n';
+    const rows = filteredStudents.map(student => isTeacher
+      ? `"${student.admissionNumber}","${student.firstName} ${student.lastName}","${student.classLevel}","${student.stream}",${student.currentGpa},"${student.projectedDivision}",${student.attendanceRate ?? 100}`
+      : `"${student.admissionNumber}","${student.firstName} ${student.lastName}","${student.classLevel}","${student.stream}","${student.nationalIdNumber || ''}",${student.currentGpa},"${student.projectedDivision}","${student.feeStatus}"`
+    ).join('\n');
     const blob = new Blob([headers + rows], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -71,13 +83,15 @@ export const StudentDirectoryScreen: React.FC = () => {
         <div>
           <div className="flex items-center space-x-2 text-emerald-700 font-bold text-xs uppercase tracking-wider mb-1">
             <Users className="w-4 h-4" />
-            <span>{school.name || 'School'} • Student Registry</span>
+            <span>{school.name || 'School'} • {isTeacher ? 'Assigned Classes' : 'Student Registry'}</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            {t("Student Directory", "Orodha ya Wanafunzi")}
+            {isTeacher ? t("My Students", "Wanafunzi Wangu") : t("Student Directory", "Orodha ya Wanafunzi")}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {t("Comprehensive student dossiers, academic indices, attendance rates, and fee balances.", "Taarifa zote za wanafunzi, matokeo, mahudhurio na ada.")}
+            {isTeacher
+              ? t('Students in your assigned classes.', 'Wanafunzi katika madarasa uliyopewa.')
+              : t("Comprehensive student dossiers, academic indices, attendance rates, and fee balances.", "Taarifa zote za wanafunzi, matokeo, mahudhurio na ada.")}
           </p>
         </div>
 
@@ -89,7 +103,7 @@ export const StudentDirectoryScreen: React.FC = () => {
             <Download className="w-4 h-4 text-slate-500" />
             <span>{t("Export CSV", "Pakua CSV")}</span>
           </button>
-          {currentUser?.role !== 'librarian' && <button
+          {isScreenAllowed('register_student', currentUser?.role) && <button
             id="btn-register-student-cta"
             onClick={() => navigateTo('register_student')}
             className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5"
@@ -123,14 +137,14 @@ export const StudentDirectoryScreen: React.FC = () => {
               className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-medium focus:outline-none focus:border-emerald-500 text-xs"
             >
               <option value="All">{t("All Classes (Forms)", "Madarasa Yote")}</option>
-              {(school.classLevels || []).map(classLevel => (
+              {visibleClassLevels.map(classLevel => (
                 <option key={classLevel} value={classLevel}>{classLevel}</option>
               ))}
             </select>
           </div>
 
           {/* Boarding vs Day */}
-          <div>
+          {!isTeacher && <div>
             <select
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
@@ -140,10 +154,10 @@ export const StudentDirectoryScreen: React.FC = () => {
               <option value="Boarder">Boarder (Hostel)</option>
               <option value="Day Scholar">Day Scholar (Kutwa)</option>
             </select>
-          </div>
+          </div>}
 
           {/* Fee Status */}
-          <div>
+          {!isTeacher && <div>
             <select
               value={selectedFeeStatus}
               onChange={(e) => setSelectedFeeStatus(e.target.value)}
@@ -154,11 +168,11 @@ export const StudentDirectoryScreen: React.FC = () => {
               <option value="Partial">Partial Payment</option>
               <option value="Arrears">Arrears / Overdue</option>
             </select>
-          </div>
+          </div>}
         </div>
 
         <div className="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100 font-medium">
-          <span>{t("Showing", "Inaonyesha")} <strong className="text-slate-900">{filteredStudents.length}</strong> {t("enrolled students", "wanafunzi waliosajiliwa")}</span>
+          <span>{t("Showing", "Inaonyesha")} <strong className="text-slate-900">{filteredStudents.length}</strong> {isTeacher ? t('assigned students', 'wanafunzi uliopangiwa') : t("enrolled students", "wanafunzi waliosajiliwa")}</span>
           <span className="font-mono text-[11px] text-slate-500">Local student records</span>
         </div>
       </div>
@@ -171,18 +185,20 @@ export const StudentDirectoryScreen: React.FC = () => {
               <tr className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 uppercase tracking-wider text-[11px]">
                 <th className="py-3 px-4">{t("Student & Bio", "Mwanafunzi")}</th>
                 <th className="py-3 px-4">{t("Class & Stream", "Darasa")}</th>
-                <th className="py-3 px-4">{t("Admission & National ID", "Usajili na Kitambulisho")}</th>
+                <th className="py-3 px-4">{isTeacher ? t('Admission Number', 'Namba ya Usajili') : t("Admission & National ID", "Usajili na Kitambulisho")}</th>
                 <th className="py-3 px-4 text-center">{t("Academic Stand", "Matokeo")}</th>
                 <th className="py-3 px-4 text-center">{t("Attendance", "Mahudhurio")}</th>
-                <th className="py-3 px-4">{t("Fee Status (TZS)", "Hali ya Ada")}</th>
+                {!isTeacher && <th className="py-3 px-4">{t("Fee Status (TZS)", "Hali ya Ada")}</th>}
                 <th className="py-3 px-4 text-right">{t("Quick Actions", "Vitendo")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {(filteredStudents || []).length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-400 text-xs">
-                    {t("No students found matching current filters.", "Hakuna mwanafunzi anayelingana na vigezo.")}
+                  <td colSpan={isTeacher ? 6 : 7} className="p-8 text-center text-slate-400 text-xs">
+                    {isTeacher && !assignmentScope.assignedClasses.length
+                      ? t('No classes are assigned to your teacher profile. Contact your school administrator.', 'Hakuna darasa lililopangwa kwenye wasifu wako. Wasiliana na msimamizi wa shule.')
+                      : t("No students found matching current filters.", "Hakuna mwanafunzi anayelingana na vigezo.")}
                   </td>
                 </tr>
               ) : (
@@ -231,7 +247,7 @@ export const StudentDirectoryScreen: React.FC = () => {
                       <span className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                         {student.admissionNumber}
                       </span>
-                      <p className="text-[10px] text-slate-400 mt-0.5">National ID: {student.nationalIdNumber || 'Not provided'}</p>
+                      {!isTeacher && <p className="text-[10px] text-slate-400 mt-0.5">National ID: {student.nationalIdNumber || 'Not provided'}</p>}
                     </td>
 
                     {/* Academic Performance */}
@@ -260,7 +276,7 @@ export const StudentDirectoryScreen: React.FC = () => {
                     </td>
 
                     {/* Fee Status */}
-                    <td className="py-3 px-4">
+                    {!isTeacher && <td className="py-3 px-4">
                       <span className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
                         student.feeStatus === 'Cleared' ? 'bg-emerald-100 text-emerald-800' :
                         student.feeStatus === 'Partial' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
@@ -270,7 +286,7 @@ export const StudentDirectoryScreen: React.FC = () => {
                       <p className="font-mono text-[11px] text-slate-600 mt-0.5">
                         {(student.balanceDue ?? 0) === 0 ? 'TZS 0 Due' : `Bal: TZS ${(student.balanceDue ?? 0).toLocaleString()}`}
                       </p>
-                    </td>
+                    </td>}
 
                     {/* Actions */}
                     <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
@@ -285,7 +301,7 @@ export const StudentDirectoryScreen: React.FC = () => {
                         >
                           <Eye className="w-4 h-4" />
                         </button>
-                        {smsEnabled && <button
+                        {smsEnabled && !isTeacher && <button
                           onClick={() => setSmsStudent(student)}
                           className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
                           title="Send Parent SMS"

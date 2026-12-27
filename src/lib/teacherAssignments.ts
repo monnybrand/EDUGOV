@@ -43,3 +43,11 @@ export const matchesTeachingSubject = (
 ): boolean => teachingSubjects.some(subject =>
   subjectName.toLowerCase().startsWith(subject.trim().toLowerCase())
 );
+
+export const getTeacherSubjectOptions = (
+  availableSubjects: string[],
+  teachingSubjects: string[]
+): string[] => Array.from(new Set(teachingSubjects.flatMap(assignedSubject => {
+  const matches = availableSubjects.filter(subject => matchesTeachingSubject(subject, [assignedSubject]));
+  return matches.length ? matches : [assignedSubject.trim()];
+}).filter(Boolean)));

@@ -116,7 +116,7 @@ interface AppContextType {
 
   // Marks / Exams
   examRecords: ExamRecord[];
-  saveExamRecord: (record: ExamRecord) => void;
+  saveExamRecord: (record: ExamRecord) => Promise<boolean>;
 
   // Library
   libraryBooks: LibraryBook[];
@@ -1010,7 +1010,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const saveExamRecord = (record: ExamRecord) => {
+  const saveExamRecord = async (record: ExamRecord): Promise<boolean> => {
     if (currentUser?.role === 'teacher') {
       const scope = getTeacherAssignmentScope(currentUser, staff);
       const student = students.find(item => item.id === record.studentId);
@@ -1023,9 +1023,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           message: 'You can only edit marks for your assigned classes and subjects.',
           type: 'warning'
         });
-        return;
+        return false;
       }
     }
+
+    if (supabase && currentUser?.schoolId) {
+      try {
+        if (currentUser.role === 'teacher') {
+          const response = await apiFetch('/api/teacher/academic-write', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              schoolId: currentUser.schoolId,
+              collection: 'examRecords',
+              record
+            })
+          });
+          const result = await response.json().catch(() => null) as { error?: string } | null;
+          if (!response.ok) throw new Error(result?.error || `The server rejected the marks (${response.status}).`);
+        } else {
+          const { error } = await supabase
+            .from('school_records')
+            .upsert({
+              school_id: currentUser.schoolId,
+              collection: 'examRecords',
+              record_id: record.id,
+              payload: record,
+              updated_at: new Date().toISOString()
+            }, { onConflict: 'school_id,collection,record_id' });
+          if (error) throw error;
+        }
+      } catch (error) {
+        addNotification({
+          title: 'Marks could not be saved',
+          message: error instanceof Error ? error.message : 'The school database could not save these marks.',
+          type: 'alert'
+        });
+        return false;
+      }
+    }
+
     setExamRecords(prev => {
       const idx = prev.findIndex(r => r.id === record.id);
       if (idx >= 0) {
@@ -1035,30 +1072,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return [record, ...prev];
     });
-
-    if (supabase && currentUser?.schoolId) {
-      if (currentUser.role === 'teacher') {
-        void apiFetch('/api/teacher/academic-write', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            schoolId: currentUser.schoolId,
-            collection: 'examRecords',
-            record
-          })
-        });
-      } else {
-        void supabase
-          .from('school_records')
-          .upsert({
-            school_id: currentUser.schoolId,
-            collection: 'examRecords',
-            record_id: record.id,
-            payload: record,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'school_id,collection,record_id' });
-      }
-    }
 
     if (record.status === 'Published') {
       setStudents(prev => prev.map(student => {
@@ -1096,6 +1109,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ...student, subjects, projectedPoints, projectedDivision };
       }));
     }
+    return true;
   };
 
   const markNotificationRead = (id: string) => {

@@ -92,6 +92,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
         }
       ]
     }
+  ] : currentUser?.role === 'teacher' ? [
+    {
+      title: 'Teacher Portal',
+      titleSw: 'Tovuti ya Mwalimu',
+      items: [
+        { id: 'dashboard', label: 'Teacher Dashboard', labelSw: 'Dashibodi ya Mwalimu', icon: LayoutDashboard },
+        { id: 'exam_marks_entry', label: 'Enter Exam Marks', labelSw: 'Ingiza Alama za Mitihani', icon: FileSpreadsheet },
+        { id: 'attendance_tracking', label: 'Class Attendance', labelSw: 'Mahudhurio ya Darasa', icon: CalendarCheck },
+        { id: 'student_directory', label: 'My Students', labelSw: 'Wanafunzi Wangu', icon: Users },
+        { id: 'academic_performance', label: 'Class Results', labelSw: 'Matokeo ya Darasa', icon: Award }
+      ]
+    }
   ] : [
     {
       title: "Main Portals",

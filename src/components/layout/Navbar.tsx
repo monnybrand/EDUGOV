@@ -324,7 +324,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
                         className="w-full flex items-center space-x-2 px-2.5 py-1.5 rounded-md hover:bg-slate-800 text-slate-300 hover:text-white text-left"
                       >
                         <Building2 className="w-4 h-4 text-slate-400" />
-                        <span>{t("School Admin Dashboard", "Dashibodi ya Shule")}</span>
+                        <span>
+                          {currentUser.role === 'teacher'
+                            ? t("Teacher Dashboard", "Dashibodi ya Mwalimu")
+                            : t("School Admin Dashboard", "Dashibodi ya Shule")}
+                        </span>
                       </button>
                     )}
                     {isScreenAllowed('exam_marks_entry', currentUser.role) && (

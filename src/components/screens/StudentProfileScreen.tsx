@@ -37,6 +37,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { SendSmsModal } from '../modals/SendSmsModal';
 import { hasEntitlement } from '../../lib/packages';
+import { getTeacherAssignmentScope, matchesAssignedClass } from '../../lib/teacherAssignments';
 
 export const StudentProfileScreen: React.FC = () => {
   const { 
@@ -50,12 +51,16 @@ export const StudentProfileScreen: React.FC = () => {
     examRecords,
     updateStudent,
     addNotification,
+    currentUser,
+    staff,
     t 
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'academics' | 'bio' | 'attendance' | 'finance'>('academics');
   const [showSmsModal, setShowSmsModal] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const isTeacher = currentUser?.role === 'teacher';
+  const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
 
   // Fallback to first student if not selected
   const student = selectedStudent || students[0];
@@ -141,6 +146,17 @@ export const StudentProfileScreen: React.FC = () => {
     });
   }, [student.id]);
 
+  if (isTeacher && !matchesAssignedClass(student, assignmentScope.assignedClasses)) {
+    return (
+      <div role="alert" className="m-6 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+        <p className="font-bold">This student is outside your assigned classes.</p>
+        <button type="button" onClick={() => navigateTo('student_directory')} className="mt-3 font-semibold underline">
+          Return to your assigned students
+        </button>
+      </div>
+    );
+  }
+
   const saveStudentChanges = () => {
     updateStudent(student.id, {
       ...editForm,
@@ -167,7 +183,7 @@ export const StudentProfileScreen: React.FC = () => {
         </button>
 
         <div className="flex items-center space-x-2">
-          <button
+          {!isTeacher && <button
             type="button"
             onClick={() => {
               setActiveTab('bio');
@@ -177,8 +193,8 @@ export const StudentProfileScreen: React.FC = () => {
           >
             {isEditing ? <Save className="w-4 h-4" /> : <Pencil className="w-4 h-4" />}
             <span>{isEditing ? t('Cancel Editing', 'Ghairi Uhariri') : t('Edit Student', 'Hariri Mwanafunzi')}</span>
-          </button>
-          {hasEntitlement(school.packageName, 'sms') && <button
+          </button>}
+          {hasEntitlement(school.packageName, 'sms') && !isTeacher && <button
             onClick={() => setShowSmsModal(true)}
             className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold shadow-xs flex items-center space-x-1.5 transition-colors"
           >
@@ -224,9 +240,9 @@ export const StudentProfileScreen: React.FC = () => {
                 </span>
               </div>
 
-              <p className="text-xs text-slate-300">
+              {!isTeacher && <p className="text-xs text-slate-300">
                 National ID: <span className="font-mono">{student.nationalIdNumber || 'Not provided'}</span>
-              </p>
+              </p>}
               <p className="text-xs text-slate-400">
                 {student.category} • {student.boardingHouse || 'Day Scholar'} • Enrolled: {student.dateEnrolled}
               </p>
@@ -234,7 +250,7 @@ export const StudentProfileScreen: React.FC = () => {
           </div>
 
           {/* Quick stats pillbox */}
-          <div className="grid grid-cols-3 gap-3 w-full md:w-auto text-center text-xs">
+          <div className={`grid ${isTeacher ? 'grid-cols-2' : 'grid-cols-3'} gap-3 w-full md:w-auto text-center text-xs`}>
             <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
               <span className="text-[10px] text-slate-400 uppercase font-semibold">{t("GPA Score", "GPA")}</span>
               <p className="text-lg font-black text-emerald-400 font-mono">{(student.currentGpa ?? 0).toFixed(2)}</p>
@@ -243,10 +259,10 @@ export const StudentProfileScreen: React.FC = () => {
               <span className="text-[10px] text-slate-400 uppercase font-semibold">{t("Attendance", "Mahudhurio")}</span>
               <p className="text-lg font-black text-blue-400 font-mono">{student.attendanceRate ?? 100}%</p>
             </div>
-            <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
+            {!isTeacher && <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
               <span className="text-[10px] text-slate-400 uppercase font-semibold">{t("Fee Status", "Ada")}</span>
               <p className="text-sm font-black text-emerald-400 uppercase mt-1">{student.feeStatus || 'Cleared'}</p>
-            </div>
+            </div>}
           </div>
         </div>
       </div>
@@ -259,7 +275,7 @@ export const StudentProfileScreen: React.FC = () => {
             { id: 'bio', label: t("2. Guardian & Medical Bio", "2. Taarifa Binafsi & Mzazi"), icon: UserCheck },
             { id: 'attendance', label: t("3. Attendance & Conduct", "3. Mahudhurio na Tabia"), icon: CalendarCheck },
             { id: 'finance', label: t("4. Fees & GePG Statement", "4. Ankara za Ada na GePG"), icon: DollarSign }
-          ].map((tab) => {
+          ].filter(tab => !isTeacher || tab.id !== 'finance').map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
@@ -529,7 +545,7 @@ export const StudentProfileScreen: React.FC = () => {
           )}
 
           {/* TAB 4: FEES & GEPG */}
-          {activeTab === 'finance' && (
+          {!isTeacher && activeTab === 'finance' && (
             <div className="space-y-6 animate-in fade-in duration-200 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">

@@ -32,6 +32,7 @@ import {
   Line 
 } from 'recharts';
 import { useApp } from '../../context/AppContext';
+import { getTeacherAssignmentScope, matchesAssignedClass } from '../../lib/teacherAssignments';
 
 export const DashboardScreen: React.FC = () => {
   const { 
@@ -41,8 +42,86 @@ export const DashboardScreen: React.FC = () => {
     transactions, 
     navigateTo, 
     t, 
-    setSelectedStudentId 
+    setSelectedStudentId,
+    currentUser
   } = useApp();
+
+  if (currentUser?.role === 'teacher') {
+    const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
+    const assignedStudents = students.filter(student =>
+      matchesAssignedClass(student, assignmentScope.assignedClasses)
+    );
+
+    return (
+      <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+        <section className="rounded-2xl border border-purple-200 bg-gradient-to-r from-purple-950 to-slate-900 p-6 text-white shadow-xl">
+          <p className="text-xs font-bold uppercase tracking-wider text-purple-300">{school.name} • Teacher Portal</p>
+          <h1 className="mt-2 text-2xl font-black">{t('Teacher Dashboard', 'Dashibodi ya Mwalimu')}</h1>
+          <p className="mt-1 text-sm text-slate-300">{t(`Welcome, ${currentUser.name}.`, `Karibu, ${currentUser.name}.`)}</p>
+        </section>
+
+        {(!assignmentScope.assignedClasses.length || !assignmentScope.teachingSubjects.length) && (
+          <section role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <p className="font-bold">Your teaching assignments are not complete.</p>
+            <p className="mt-1 text-xs">Ask your school administrator to assign your subjects and classes to your staff profile.</p>
+          </section>
+        )}
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[
+            { label: 'Assigned classes', value: assignmentScope.assignedClasses.length, icon: Users },
+            { label: 'Teaching subjects', value: assignmentScope.teachingSubjects.length, icon: Award },
+            { label: 'Students in my classes', value: assignedStudents.length, icon: UserCheck }
+          ].map(card => {
+            const Icon = card.icon;
+            return (
+              <div key={card.label} className="rounded-xl border border-slate-200 bg-white p-5">
+                <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wide text-slate-500">
+                  {card.label}<Icon className="h-5 w-5 text-purple-700" />
+                </div>
+                <p className="mt-3 text-3xl font-black text-slate-900">{card.value}</p>
+              </div>
+            );
+          })}
+        </div>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5">
+          <h2 className="font-bold text-slate-900">{t('Teaching assignments', 'Majukumu ya Ualimu')}</h2>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            <div>
+              <p className="text-xs font-semibold uppercase text-slate-500">{t('Classes', 'Madarasa')}</p>
+              <p className="mt-1 text-sm text-slate-800">{assignmentScope.assignedClasses.join(', ') || t('None assigned', 'Hakuna darasa lililopangwa')}</p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase text-slate-500">{t('Subjects', 'Masomo')}</p>
+              <p className="mt-1 text-sm text-slate-800">{assignmentScope.teachingSubjects.join(', ') || t('None assigned', 'Hakuna somo lililopangwa')}</p>
+            </div>
+          </div>
+        </section>
+
+        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            { id: 'exam_marks_entry', label: t('Enter exam marks', 'Ingiza alama'), icon: FileSpreadsheet },
+            { id: 'attendance_tracking', label: t('Class attendance', 'Mahudhurio ya darasa'), icon: CalendarCheck },
+            { id: 'student_directory', label: t('My students', 'Wanafunzi wangu'), icon: Users },
+            { id: 'academic_performance', label: t('Class results', 'Matokeo ya darasa'), icon: Award }
+          ].map(action => {
+            const Icon = action.icon;
+            return (
+              <button
+                key={action.id}
+                onClick={() => navigateTo(action.id as 'exam_marks_entry' | 'attendance_tracking' | 'student_directory' | 'academic_performance')}
+                className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left text-sm font-semibold text-slate-800 hover:border-purple-400 hover:bg-purple-50"
+              >
+                <Icon className="h-5 w-5 text-purple-700" />
+                {action.label}
+              </button>
+            );
+          })}
+        </section>
+      </div>
+    );
+  }
 
   const totalFeesInvoiced = students.reduce((acc, s) => acc + (s.totalFeesInvoiced || 0), 0);
   const totalFeesPaid = students.reduce((acc, s) => acc + (s.totalFeesPaid || 0), 0);
