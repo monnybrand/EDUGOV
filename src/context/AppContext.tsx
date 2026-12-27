@@ -166,6 +166,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
 
   useEffect(() => {
+    if (supabase) {
+      setDatabaseLoaded(true);
+      return;
+    }
+
     const readLocal = <T,>(key: string, fallback: T): T => {
       try {
         const raw = window.localStorage.getItem(key);
@@ -241,7 +246,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     if (!databaseLoaded) return;
-    if (supabase && currentUser?.schoolId) return;
+    if (supabase) return;
     fetch('/api/data', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
