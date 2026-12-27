@@ -1010,6 +1010,70 @@ app.post('/api/auth/portal/login', async (request, response) => {
   });
 });
 
+app.get('/api/auth/school-membership', async (request: Request, response: Response) => {
+  if (!supabaseUrl || !supabasePublishableKey || !supabaseSecretKey) {
+    response.status(503).json({ error: 'School authentication is not configured on the server.' });
+    return;
+  }
+
+  const token = request.header('authorization')?.replace(/^Bearer\s+/i, '');
+  if (!token) {
+    response.status(401).json({ error: 'A signed-in session is required.' });
+    return;
+  }
+
+  let authUserId: string | null = null;
+  try {
+    const authClient = createClient(supabaseUrl, supabasePublishableKey, {
+      auth: { autoRefreshToken: false, persistSession: false }
+    });
+    const { data, error } = await authClient.auth.getUser(token);
+    if (error) {
+      const status = 'status' in error && typeof error.status === 'number' ? error.status : undefined;
+      if (status === 401 || status === 403) {
+        response.status(401).json({ error: 'Your sign-in session has expired. Please sign in again.' });
+      } else {
+        console.error('Could not verify school sign-in session:', error);
+        response.status(502).json({ error: 'Could not verify your session with the school database. Please retry.' });
+      }
+      return;
+    }
+    authUserId = data.user?.id || null;
+  } catch (error) {
+    console.error('Could not reach Supabase to verify school sign-in:', error);
+    response.status(502).json({ error: 'Could not reach the school database to verify your sign-in. Please retry.' });
+    return;
+  }
+
+  if (!authUserId) {
+    response.status(401).json({ error: 'Your sign-in session is invalid. Please sign in again.' });
+    return;
+  }
+
+  const client = adminSupabaseClient();
+  if (!client) {
+    response.status(503).json({ error: 'School membership lookup is not configured on the server.' });
+    return;
+  }
+
+  try {
+    const { data, error } = await client
+      .from('school_members')
+      .select('school_id, role')
+      .eq('auth_user_id', authUserId)
+      .limit(1);
+    if (error) {
+      console.error('Could not load school membership:', error);
+      response.status(502).json({ error: 'Could not load your school access. Please retry.' });
+      return;
+    }
+    response.json({ membership: data?.[0] || null });
+  } catch (error) {
+    console.error('Could not reach Supabase to load school membership:', error);
+    response.status(502).json({ error: 'Could not reach the school database to load your access. Please retry.' });
+  }
+});
+
 app.post('/api/auth/portal/change-password', async (request, response) => {
   const user = await authenticatedUser(request);
   if (!user) {

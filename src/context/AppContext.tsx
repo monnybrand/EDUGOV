@@ -423,22 +423,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Continue to membership validation; an invalid pending record cannot grant access.
     }
 
-    const { data: memberships, error: membershipError } = await supabase
-      .from('school_members')
-      .select('school_id, role')
-      .eq('auth_user_id', data.user.id)
-      .limit(1);
-
-    if (membershipError) {
-      await supabase.auth.signOut({ scope: 'local' });
+    let membership: { school_id: string; role: string } | null = null;
+    try {
+      const response = await apiFetch('/api/auth/school-membership');
+      const result = await response.json().catch(() => null) as {
+        membership?: { school_id: string; role: string } | null;
+        error?: string;
+      } | null;
+      if (!response.ok) {
+        if (response.status < 500) await supabase.auth.signOut({ scope: 'local' });
+        return {
+          success: false,
+          targetScreen: 'login',
+          role: 'teacher',
+          error: result?.error || `School access could not be verified (${response.status}).`
+        };
+      }
+      if (!result) {
+        return {
+          success: false,
+          targetScreen: 'login',
+          role: 'teacher',
+          error: 'The school server returned an invalid access response. Please retry.'
+        };
+      }
+      membership = result.membership || null;
+    } catch (error) {
       return {
         success: false,
         targetScreen: 'login',
         role: 'teacher',
-        error: `Your account signed in, but school access could not be verified (${membershipError.code || 'request failed'}): ${membershipError.message}`
+        error: `Your account signed in, but school access could not be verified. ${error instanceof Error ? error.message : 'The school server is unavailable; please retry.'}`
       };
     }
-    if (!memberships?.length) {
+
+    if (!membership) {
       await supabase.auth.signOut({ scope: 'local' });
       return {
         success: false,
@@ -448,7 +467,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     }
 
-    const membership = memberships[0];
     const candidateRole = membership.role;
     if (!['owner', 'admin', 'teacher', 'bursar', 'receptionist', 'librarian', 'student', 'parent'].includes(candidateRole)) {
       await supabase.auth.signOut({ scope: 'local' });
