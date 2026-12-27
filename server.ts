@@ -1050,13 +1050,13 @@ app.get('/api/auth/school-membership', async (request: Request, response: Respon
     return;
   }
 
-  const client = adminSupabaseClient();
-  if (!client) {
-    response.status(503).json({ error: 'School membership lookup is not configured on the server.' });
-    return;
-  }
-
   try {
+    const client = adminSupabaseClient();
+    if (!client) {
+      response.status(503).json({ error: 'School membership lookup is not configured on the server.' });
+      return;
+    }
+
     const { data, error } = await client
       .from('school_members')
       .select('school_id, role')
