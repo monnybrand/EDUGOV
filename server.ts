@@ -1011,7 +1011,7 @@ app.post('/api/auth/portal/login', async (request, response) => {
 });
 
 app.get('/api/auth/school-membership', async (request: Request, response: Response) => {
-  if (!supabaseUrl || !supabasePublishableKey || !supabaseSecretKey) {
+  if (!supabaseUrl || !supabasePublishableKey) {
     response.status(503).json({ error: 'School authentication is not configured on the server.' });
     return;
   }
@@ -1051,23 +1051,39 @@ app.get('/api/auth/school-membership', async (request: Request, response: Respon
   }
 
   try {
-    const client = adminSupabaseClient();
-    if (!client) {
-      response.status(503).json({ error: 'School membership lookup is not configured on the server.' });
-      return;
-    }
-
-    const { data, error } = await client
-      .from('school_members')
-      .select('school_id, role')
-      .eq('auth_user_id', authUserId)
-      .limit(1);
-    if (error) {
-      console.error('Could not load school membership:', error);
+    const membershipUrl = new URL('/rest/v1/school_members', supabaseUrl);
+    membershipUrl.searchParams.set('select', 'school_id,role');
+    membershipUrl.searchParams.set('auth_user_id', `eq.${authUserId}`);
+    membershipUrl.searchParams.set('limit', '1');
+    const membershipResponse = await fetch(membershipUrl, {
+      headers: {
+        apikey: supabasePublishableKey,
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json'
+      },
+      signal: AbortSignal.timeout(12_000)
+    });
+    if (!membershipResponse.ok) {
+      console.error('Could not load school membership:', membershipResponse.status);
       response.status(502).json({ error: 'Could not load your school access. Please retry.' });
       return;
     }
-    response.json({ membership: data?.[0] || null });
+    const memberships: unknown = await membershipResponse.json();
+    if (!Array.isArray(memberships)) {
+      response.status(502).json({ error: 'The school database returned an invalid membership response.' });
+      return;
+    }
+    const row: unknown = memberships[0];
+    if (typeof row !== 'object' || row === null) {
+      response.json({ membership: null });
+      return;
+    }
+    const membership = row as Record<string, unknown>;
+    if (typeof membership.school_id !== 'string' || typeof membership.role !== 'string') {
+      response.status(502).json({ error: 'The school database returned an invalid membership record.' });
+      return;
+    }
+    response.json({ membership: { school_id: membership.school_id, role: membership.role } });
   } catch (error) {
     console.error('Could not reach Supabase to load school membership:', error);
     response.status(502).json({ error: 'Could not reach the school database to load your access. Please retry.' });
