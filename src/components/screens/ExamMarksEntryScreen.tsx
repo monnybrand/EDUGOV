@@ -14,6 +14,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { getTeacherAssignmentScope, getTeacherSubjectOptions, matchesAssignedClass, matchesTeachingSubject } from '../../lib/teacherAssignments';
 import { buildAssessmentChoices, getAcademicTerms } from '../../lib/schoolSettings';
+import { getExamSubmissionId } from '../../lib/examReview';
 
 interface MarkRow {
   studentId: string;
@@ -44,6 +45,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
   const [selectedExamType, setSelectedExamType] = useState('');
   const [isSaved, setIsSaved] = useState(false);
   const [isPublished, setIsPublished] = useState(false);
+  const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const selectedAssessment = assessmentChoices.find(choice => choice.key === selectedExamType);
@@ -84,6 +86,21 @@ export const ExamMarksEntryScreen: React.FC = () => {
     currentUser?.role !== 'teacher'
     || matchesTeachingSubject(selectedSubject, teacherSubjects)
   );
+  const selectedClassMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
+  const selectedAssessmentRecords = selectedAssessment
+    ? examRecords.filter(record =>
+        record.classLevel === (selectedClassMatch?.[1] || selectedClass)
+        && record.stream === (selectedClassMatch?.[2] || '')
+        && record.subjectName === selectedSubject.split(' (')[0]
+        && record.examType === selectedAssessment.examType
+        && record.term === selectedAssessment.term
+        && record.year === selectedAssessment.year
+      )
+    : [];
+  const rejectedFeedback = selectedAssessmentRecords.find(record =>
+    record.status === 'Rejected' && record.reviewNotes
+  )?.reviewNotes;
+  const hasPendingSubmission = selectedAssessmentRecords.some(record => record.status === 'Pending Approval');
 
   useEffect(() => {
     if (!subjectOptions.includes(selectedSubject)) {
@@ -155,12 +172,14 @@ export const ExamMarksEntryScreen: React.FC = () => {
     setMarksData(buildMarksData());
     setIsSaved(false);
     setIsPublished(false);
+    setIsSubmitted(false);
   }, [selectedSubject, selectedClass, selectedExamType, selectedAssessment, students]);
 
   const handleScoreChange = (studentId: string, field: 'continuousAssessment' | 'finalExamScore', valStr: string) => {
     if (!canEditSubject) return;
     setIsSaved(false);
     setIsPublished(false);
+    setIsSubmitted(false);
     const maximum = field === 'continuousAssessment' ? 30 : 70;
     const num = Math.min(maximum, Math.max(0, parseInt(valStr) || 0));
 
@@ -185,6 +204,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
   const handleRemarkChange = (studentId: string, text: string) => {
     if (!canEditSubject) return;
     setIsSaved(false);
+    setIsSubmitted(false);
     setMarksData(prev => {
       const updated = [...prev];
       const index = updated.findIndex(item => item.studentId === studentId);
@@ -201,7 +221,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
     })));
   };
 
-  const persistMarks = async (status: 'Draft' | 'Published'): Promise<MarkSaveResult> => {
+  const persistMarks = async (status: 'Draft' | 'Pending Approval' | 'Published'): Promise<MarkSaveResult> => {
     if (!selectedAssessment || !canEditSubject || !marksData.length) {
       addNotification({
         title: 'Marks not saved',
@@ -225,7 +245,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
     const classMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
     let savedCount = 0;
     for (const row of marksData) {
-      const saved = await saveExamRecord({
+      const examRecord = {
         id: `${selectedAssessment.label}-${selectedSubject}-${row.studentId}`,
         studentId: row.studentId,
         studentName: row.studentName,
@@ -245,8 +265,19 @@ export const ExamMarksEntryScreen: React.FC = () => {
         teacherRemarks: row.remarks,
         enteredBy: currentUser?.name || 'School Administrator',
         updatedAt: now,
-        status
-      });
+        status,
+        submittedById: currentUser?.id,
+        submissionId: getExamSubmissionId({
+          year: selectedAssessment.year,
+          term: selectedAssessment.term,
+          examType: selectedAssessment.examType,
+          classLevel: classMatch?.[1] || selectedClass,
+          stream: classMatch?.[2] || '',
+          subjectCode: selectedSubject.match(/\((?:.*- )?([0-9]+)\)/)?.[1] || '',
+          subjectName: selectedSubject.split(' (')[0]
+        }, currentUser?.id || currentUser?.email || 'local-teacher')
+      };
+      const saved = await saveExamRecord(examRecord);
       if (!saved) return { complete: false, saved: savedCount, total: marksData.length };
       savedCount += 1;
     }
@@ -333,6 +364,56 @@ export const ExamMarksEntryScreen: React.FC = () => {
     }
   };
 
+  const downloadMarksSheet = async () => {
+    if (!selectedAssessment || !marksData.length) {
+      addNotification({ title: 'Nothing to download', message: 'Select an assigned class, subject, and assessment with students first.', type: 'warning' });
+      return;
+    }
+    try {
+      const { default: ExcelJS } = await import('exceljs');
+      const workbook = new ExcelJS.Workbook();
+      const worksheet = workbook.addWorksheet('Exam Marks');
+      worksheet.columns = [
+        { header: 'Admission No', key: 'admissionNo', width: 20 },
+        { header: 'Student Name', key: 'studentName', width: 28 },
+        { header: 'CA (/30)', key: 'continuousAssessment', width: 14 },
+        { header: 'Final Exam (/70)', key: 'finalExamScore', width: 18 },
+        { header: 'Total (/100)', key: 'total', width: 15 },
+        { header: 'Grade', key: 'grade', width: 10 },
+        { header: 'Points', key: 'points', width: 10 },
+        { header: 'Teacher Remarks', key: 'remarks', width: 42 }
+      ];
+      worksheet.addRows(marksData.map(row => ({
+        admissionNo: row.admissionNo,
+        studentName: row.studentName,
+        continuousAssessment: row.continuousAssessment,
+        finalExamScore: row.finalExamScore,
+        total: row.total,
+        grade: row.grade,
+        points: row.points,
+        remarks: row.remarks
+      })));
+      worksheet.getRow(1).font = { bold: true };
+      worksheet.views = [{ state: 'frozen', ySplit: 1 }];
+      const buffer = await workbook.xlsx.writeBuffer();
+      const url = URL.createObjectURL(new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${selectedClass}-${selectedSubject.split(' (')[0]}-${selectedAssessment.year}-marks.xlsx`
+        .replace(/[^a-zA-Z0-9._-]+/g, '-');
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      addNotification({
+        title: 'Download failed',
+        message: error instanceof Error ? error.message : 'The marks sheet could not be generated.',
+        type: 'alert'
+      });
+    }
+  };
+
   const handleSaveDraft = async () => {
     if (isSaving) return;
     setIsSaving(true);
@@ -349,9 +430,39 @@ export const ExamMarksEntryScreen: React.FC = () => {
         return;
       }
       setIsSaved(true);
+      setIsSubmitted(false);
+      setIsPublished(false);
       addNotification({
         title: 'Marks Draft Saved',
         message: `${selectedSubject} marks saved successfully for ${selectedClass}`,
+        type: 'success'
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSubmitForApproval = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      const result = await persistMarks('Pending Approval');
+      if (!result.complete) {
+        if (result.saved > 0) {
+          addNotification({
+            title: 'Submission partially saved',
+            message: `${result.saved} of ${result.total} student records were submitted. Retry to submit the remaining records.`,
+            type: 'warning'
+          });
+        }
+        return;
+      }
+      setIsSaved(true);
+      setIsSubmitted(true);
+      setIsPublished(false);
+      addNotification({
+        title: 'Marks sent for academic review',
+        message: `${selectedSubject} marks for ${selectedClass} are saved and awaiting academic master approval.`,
         type: 'success'
       });
     } finally {
@@ -378,7 +489,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
       setIsPublished(true);
       addNotification({
         title: 'Exam Marks Published',
-        message: `${selectedSubject} scores are now reflected in student records. Send guardian messages separately from the student directory.`,
+        message: `${selectedSubject} scores are now reflected in student records.`,
         type: 'success'
       });
     } finally {
@@ -434,24 +545,43 @@ export const ExamMarksEntryScreen: React.FC = () => {
             <Save className="w-4 h-4 text-slate-500" />
             <span>{isSaving ? t("Saving...", "Inahifadhi...") : isSaved ? t("Draft Saved", "Imehifadhiwa") : t("Save Draft", "Hifadhi")}</span>
           </button>
-          <button
-            id="btn-publish-marks"
-            onClick={handlePublish}
-            disabled={!canEditSubject || isSaving}
-            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <Send className="w-4 h-4" />
-            <span>{isSaving ? t("Publishing...", "Inachapisha...") : isPublished ? t("Published", "Yamechapishwa") : t("Publish Marks", "Chapisha Alama")}</span>
-          </button>
+          {currentUser?.role === 'teacher' ? (
+            <button
+              id="btn-submit-marks-for-approval"
+              onClick={handleSubmitForApproval}
+              disabled={!canEditSubject || isSaving}
+              className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Send className="w-4 h-4" />
+              <span>{isSaving ? t("Submitting...", "Inawasilisha...") : isSubmitted || hasPendingSubmission ? t("Submitted for Review", "Imewasilishwa kwa ukaguzi") : t("Submit for Approval", "Wasilisha kwa idhini")}</span>
+            </button>
+          ) : (
+            <button
+              id="btn-publish-marks"
+              onClick={handlePublish}
+              disabled={!canEditSubject || isSaving}
+              className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Send className="w-4 h-4" />
+              <span>{isSaving ? t("Publishing...", "Inachapisha...") : isPublished ? t("Published", "Yamechapishwa") : t("Publish Marks", "Chapisha Alama")}</span>
+            </button>
+          )}
         </div>
       </div>
 
       {currentUser?.role === 'teacher' && (!teacherAssignment || !assignedClasses.length || !teacherSubjects.length) && (
         <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <p className="font-bold">Teacher assignments are incomplete</p>
+          <p className="font-bold">{t('Teacher assignments are incomplete', 'Mgawanyo wa kazi za mwalimu haujakamilika')}</p>
           <p className="mt-1 text-xs">
-            Ask your school administrator to link your login email to your staff profile and assign your teaching subjects and classes.
+            {t('Ask your school administrator to link your login email to your staff profile and assign your teaching subjects and classes.', 'Mwombe msimamizi wa shule aunganishe barua pepe yako ya kuingia na wasifu wako wa mfanyakazi na akupe masomo na madarasa.')}
           </p>
+        </div>
+      )}
+
+      {currentUser?.role === 'teacher' && rejectedFeedback && (
+        <div role="status" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+          <p className="font-bold">{t('Academic master feedback', 'Maoni ya Mwalimu Mkuu wa Taaluma')}</p>
+          <p className="mt-1 text-xs">{rejectedFeedback}</p>
         </div>
       )}
 
@@ -590,6 +720,9 @@ export const ExamMarksEntryScreen: React.FC = () => {
           {!canEditSubject && <p className="text-amber-700 font-semibold mt-1">View only: this subject is assigned to another teacher.</p>}
         </div>
         <div className="flex items-center gap-2">
+          <button type="button" onClick={downloadMarksSheet} className="px-3 py-2 border border-emerald-300 bg-emerald-50 rounded-lg text-emerald-800 font-semibold flex items-center gap-1.5">
+            <Download className="w-3.5 h-3.5" /> {currentUser?.role === 'teacher' ? 'Download for review' : 'Download marks'}
+          </button>
           <button type="button" onClick={downloadTemplate} className="px-3 py-2 border border-slate-300 rounded-lg text-slate-700 font-semibold flex items-center gap-1.5">
             <Download className="w-3.5 h-3.5" /> Template
           </button>

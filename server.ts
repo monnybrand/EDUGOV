@@ -27,6 +27,8 @@ import {
 import { getPackageEntitlements, normalizePackageName } from './src/lib/packages';
 import { normalizeSchoolSystemRole } from './src/lib/roles';
 import { buildPortalUsername, normalizePortalText } from './src/lib/studentPortal';
+import { getExamSubmissionId } from './src/lib/examReview';
+import type { ExamRecord } from './src/types';
 
 const app = express();
 const port = Number(process.env.PORT || process.env.API_PORT || 8787);
@@ -595,6 +597,46 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
     return;
   }
 
+  let persistedRecord = record as Record<string, unknown>;
+  if (collection === 'examRecords') {
+    const examRecord = record as Partial<ExamRecord>;
+    const totalScore = examRecord.totalScore;
+    const expectedGrade = typeof examRecord.totalScore === 'number'
+      ? totalScore! >= 75 ? 'A'
+        : totalScore! >= 65 ? 'B'
+          : totalScore! >= 45 ? 'C'
+            : totalScore! >= 30 ? 'D'
+              : 'F'
+      : null;
+    const expectedPoints = expectedGrade === 'A' ? 1
+      : expectedGrade === 'B' ? 2
+        : expectedGrade === 'C' ? 3
+          : expectedGrade === 'D' ? 4 : 5;
+    const validExamTypes = ['Midterm 1', 'Terminal 1', 'Midterm 2', 'Annual / Mock'];
+    if (typeof examRecord.id !== 'string' || !examRecord.id.trim()
+      || typeof examRecord.studentId !== 'string' || !examRecord.studentId.trim()
+      || typeof examRecord.classLevel !== 'string' || !examRecord.classLevel.trim()
+      || typeof examRecord.stream !== 'string'
+      || typeof examRecord.subjectCode !== 'string'
+      || typeof examRecord.subjectName !== 'string' || !examRecord.subjectName.trim()
+      || typeof examRecord.term !== 'string' || !examRecord.term.trim()
+      || !validExamTypes.includes(examRecord.examType || '')
+      || !Number.isInteger(examRecord.year)
+      || !Number.isInteger(examRecord.continuousAssessment) || examRecord.continuousAssessment! < 0 || examRecord.continuousAssessment! > 30
+      || !Number.isInteger(examRecord.finalExamScore) || examRecord.finalExamScore! < 0 || examRecord.finalExamScore! > 70
+      || !Number.isFinite(totalScore) || totalScore !== examRecord.continuousAssessment! + examRecord.finalExamScore!
+      || examRecord.grade !== expectedGrade || examRecord.points !== expectedPoints
+      || !['Draft', 'Pending Approval', 'Rejected', 'Published'].includes(examRecord.status || '')) {
+      response.status(400).json({ error: 'The exam record has invalid assessment, score, grade, or status values.' });
+      return;
+    }
+
+    if (membership.role === 'teacher' && !['Draft', 'Pending Approval'].includes(examRecord.status)) {
+      response.status(403).json({ error: 'Teachers can save drafts or submit marks for academic master approval; they cannot publish or reject marks.' });
+      return;
+    }
+  }
+
   if (membership.role === 'teacher') {
     const { data: staffRecords } = await membership.client
       .from('school_records')
@@ -628,7 +670,8 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
     }
 
     if (collection === 'examRecords') {
-      const subjectName = typeof record.subjectName === 'string' ? record.subjectName : '';
+      const examRecord = record as Partial<ExamRecord>;
+      const subjectName = typeof examRecord.subjectName === 'string' ? examRecord.subjectName : '';
       const subjectAllowed = teachingSubjects.some((subject: string) =>
         subjectName.toLowerCase().startsWith(subject.toLowerCase())
       );
@@ -636,10 +679,62 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
         response.status(403).json({ error: 'This subject is not assigned to the teacher.' });
         return;
       }
+
+      const { data: studentRow, error: studentError } = await membership.client
+        .from('school_records')
+        .select('payload')
+        .eq('school_id', membership.schoolId)
+        .eq('collection', 'students')
+        .eq('record_id', examRecord.studentId)
+        .maybeSingle();
+      if (studentError) {
+        response.status(502).json({ error: 'The student record could not be verified before saving marks.' });
+        return;
+      }
+      const studentPayload = studentRow?.payload;
+      if (!studentPayload
+        || studentPayload.classLevel !== examRecord.classLevel
+        || (studentPayload.stream || '') !== (examRecord.stream || '')) {
+        response.status(403).json({ error: 'This student is not registered in the selected class and stream.' });
+        return;
+      }
+
+      const { data: existingRecord, error: existingRecordError } = await membership.client
+        .from('school_records')
+        .select('payload')
+        .eq('school_id', membership.schoolId)
+        .eq('collection', 'examRecords')
+        .eq('record_id', examRecord.id)
+        .maybeSingle();
+      if (existingRecordError) {
+        response.status(502).json({ error: 'The existing exam record could not be checked before saving.' });
+        return;
+      }
+      if (existingRecord?.payload?.status === 'Published') {
+        response.status(403).json({ error: 'Published marks are locked. Ask the academic master to reopen the submission.' });
+        return;
+      }
+      if (typeof existingRecord?.payload?.submittedById === 'string'
+        && existingRecord.payload.submittedById !== membership.user.id) {
+        response.status(403).json({ error: 'This exam record was submitted by another teacher.' });
+        return;
+      }
+
+      persistedRecord = {
+        ...record,
+        submissionId: getExamSubmissionId(examRecord as ExamRecord, membership.user.id),
+        submittedById: membership.user.id,
+        enteredBy: typeof staffMember.fullName === 'string'
+          ? staffMember.fullName
+          : membership.user.email || 'Teacher',
+        ...(examRecord.status === 'Pending Approval'
+          ? { reviewedBy: undefined, reviewedAt: undefined, reviewNotes: undefined }
+          : {})
+      };
     }
   }
 
-  const recordId = typeof record.id === 'string' ? record.id : '';
+  const recordId = typeof persistedRecord.id === 'string' ? persistedRecord.id : '';
   if (!recordId) {
     response.status(400).json({ error: 'Record id is required.' });
     return;
@@ -651,7 +746,7 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
       school_id: membership.schoolId,
       collection,
       record_id: recordId,
-      payload: record,
+      payload: persistedRecord,
       updated_at: new Date().toISOString()
     }, { onConflict: 'school_id,collection,record_id' });
   if (error) {
@@ -659,6 +754,89 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
     return;
   }
   response.status(204).send();
+});
+
+app.post('/api/academic/exam-review', async (request: Request, response: Response) => {
+  const membership = await authenticatedSchoolMembership(request, ['academic_master']);
+  if (!membership) {
+    response.status(403).json({ error: 'Only the school academic master can review teacher mark submissions.' });
+    return;
+  }
+
+  const submissionId = typeof request.body?.submissionId === 'string'
+    ? request.body.submissionId
+    : '';
+  const decision = request.body?.decision;
+  const reviewNotes = typeof request.body?.notes === 'string' ? request.body.notes.trim() : '';
+  if (!submissionId || submissionId.length > 2000
+    || !['approve', 'reject'].includes(decision)
+    || reviewNotes.length > 1000
+    || (decision === 'reject' && !reviewNotes)) {
+    response.status(400).json({ error: 'Choose approve or reject. Rejections require a reason of 1,000 characters or fewer.' });
+    return;
+  }
+
+  const { data: pendingRows, error: pendingError } = await membership.client
+    .from('school_records')
+    .select('record_id, payload')
+    .eq('school_id', membership.schoolId)
+    .eq('collection', 'examRecords');
+  if (pendingError) {
+    response.status(502).json({ error: 'Pending exam submissions could not be loaded.' });
+    return;
+  }
+
+  const records = (pendingRows || []).filter(row =>
+    row.payload?.status === 'Pending Approval'
+    && row.payload?.submissionId === submissionId
+  );
+  if (!records.length) {
+    response.status(404).json({ error: 'This submission is no longer awaiting review. Refresh the review queue.' });
+    return;
+  }
+
+  const reviewedAt = new Date().toISOString();
+  const reviewer = membership.user.email || membership.user.id;
+  const reviewedRecords = records.map(row => {
+    const payload = {
+      ...row.payload,
+      status: decision === 'approve' ? 'Published' : 'Rejected',
+      reviewedBy: reviewer,
+      reviewedAt,
+      reviewNotes: reviewNotes || undefined
+    };
+    return {
+      school_id: membership.schoolId,
+      collection: 'examRecords',
+      record_id: row.record_id,
+      payload,
+      updated_at: reviewedAt
+    };
+  });
+  const auditRecord = {
+    school_id: membership.schoolId,
+    collection: 'auditLogs',
+    record_id: `exam-review-${crypto.randomUUID()}`,
+    payload: {
+      id: `audit_${crypto.randomUUID()}`,
+      action: decision === 'approve' ? 'Exam marks approved' : 'Exam marks rejected',
+      details: `${records.length} exam marks ${decision === 'approve' ? 'approved' : 'returned'} for submission ${submissionId}.`,
+      actor: reviewer,
+      time: reviewedAt
+    },
+    updated_at: reviewedAt
+  };
+  const { error: saveError } = await membership.client
+    .from('school_records')
+    .upsert([...reviewedRecords, auditRecord], { onConflict: 'school_id,collection,record_id' });
+  if (saveError) {
+    response.status(502).json({ error: 'The academic review could not be saved.' });
+    return;
+  }
+
+  response.json({
+    records: reviewedRecords.map(row => row.payload)
+  });
 });
 
 app.post('/api/images/direct-upload', async (request, response) => {
@@ -712,7 +890,7 @@ app.post('/api/staff/accounts', async (request, response) => {
     return;
   }
 
-  const allowedRoles = ['admin', 'teacher', 'bursar', 'receptionist', 'librarian'];
+  const allowedRoles = ['admin', 'academic_master', 'teacher', 'bursar', 'receptionist', 'librarian'];
   const normalizedRole = normalizeSchoolSystemRole(role);
   if (!normalizedRole || !allowedRoles.includes(normalizedRole)) {
     response.status(400).json({ error: 'Invalid staff system role.' });
@@ -752,7 +930,7 @@ app.post('/api/staff/accounts', async (request, response) => {
   }
 
   const adminRoles = new Set(['owner', 'admin']);
-  const staffRoles = new Set(['teacher', 'bursar', 'receptionist', 'librarian']);
+  const staffRoles = new Set(['academic_master', 'teacher', 'bursar', 'receptionist', 'librarian']);
   const adminSeatCount = (members || []).filter(member => adminRoles.has(member.role)).length;
   const staffSeatCount = (members || []).filter(member => staffRoles.has(member.role)).length;
 

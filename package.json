@@ -13,11 +13,12 @@
     "test:storage": "tsx --test tests/database.test.ts",
     "test:packages": "tsx --test tests/packages.test.ts",
     "test:roles": "tsx --test tests/roles.test.ts",
+    "test:exam-review": "tsx --test src/lib/examReview.test.ts",
     "test:progression": "tsx --test src/lib/studentProgression.test.ts",
     "test:portal": "tsx --test src/lib/studentPortal.test.ts",
     "test:library": "tsx --test tests/library-search.test.ts",
     "test:school-settings": "tsx --test src/lib/schoolSettings.test.ts",
-    "test": "npm run test:storage && npm run test:packages && npm run test:roles && npm run test:portal && npm run test:library && npm run test:progression && npm run test:school-settings"
+    "test": "npm run test:storage && npm run test:packages && npm run test:roles && npm run test:exam-review && npm run test:portal && npm run test:library && npm run test:progression && npm run test:school-settings"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

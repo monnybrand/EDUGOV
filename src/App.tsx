@@ -19,6 +19,7 @@ import { RegisterStudentScreen } from './components/screens/RegisterStudentScree
 import { AcademicPerformanceScreen } from './components/screens/AcademicPerformanceScreen';
 import { StudentProgressionScreen } from './components/screens/StudentProgressionScreen';
 import { ExamMarksEntryScreen } from './components/screens/ExamMarksEntryScreen';
+import { AcademicMarksReviewScreen } from './components/screens/AcademicMarksReviewScreen';
 import { AttendanceTrackingScreen } from './components/screens/AttendanceTrackingScreen';
 import { FinanceOverviewScreen } from './components/screens/FinanceOverviewScreen';
 import { FeeStructureScreen } from './components/screens/FeeStructureScreen';
@@ -116,6 +117,8 @@ const AppContent: React.FC = () => {
         return <StudentProgressionScreen />;
       case 'exam_marks_entry':
         return <ExamMarksEntryScreen />;
+      case 'academic_marks_review':
+        return <AcademicMarksReviewScreen />;
       case 'attendance_tracking':
         return <AttendanceTrackingScreen />;
       case 'finance_overview':

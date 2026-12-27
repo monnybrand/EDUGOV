@@ -30,6 +30,7 @@ import { apiFetch } from '../lib/api';
 import { hasEntitlement, normalizePackageName } from '../lib/packages';
 import { ROLE_PERMISSIONS as SHARED_ROLE_PERMISSIONS, ROLE_DEFAULT_SCREENS as SHARED_ROLE_DEFAULT_SCREENS } from '../lib/roles';
 import { getTeacherAssignmentScope, matchesAssignedClass, matchesTeachingSubject } from '../lib/teacherAssignments';
+import { applyPublishedExamRecord } from '../lib/examReview';
 
 const legacyDemoStorageKeys = [
   'sims-demo-school-v1',
@@ -117,6 +118,7 @@ interface AppContextType {
   // Marks / Exams
   examRecords: ExamRecord[];
   saveExamRecord: (record: ExamRecord) => Promise<boolean>;
+  reviewExamSubmission: (submissionId: string, decision: 'approve' | 'reject', notes?: string) => Promise<boolean>;
 
   // Library
   libraryBooks: LibraryBook[];
@@ -468,7 +470,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const candidateRole = membership.role;
-    if (!['owner', 'admin', 'teacher', 'bursar', 'receptionist', 'librarian', 'student', 'parent'].includes(candidateRole)) {
+    if (!['owner', 'admin', 'academic_master', 'teacher', 'bursar', 'receptionist', 'librarian', 'student', 'parent'].includes(candidateRole)) {
       await supabase.auth.signOut({ scope: 'local' });
       return {
         success: false,
@@ -484,6 +486,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : '';
     const roleTitle = customRoleName || (role === 'owner' || role === 'admin'
       ? 'School Administrator'
+      : role === 'academic_master'
+        ? 'Academic Master'
       : role === 'librarian'
         ? 'Librarian'
         : role === 'student'
@@ -573,6 +577,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .eq('school_id', membership.school_id)
       .eq('collection', 'libraryLoans');
     if (libraryLoanRecords?.length) setLibraryLoans(libraryLoanRecords.map(record => record.payload).filter(Boolean));
+    const { data: examRecordRows, error: examRecordsError } = await supabase
+      .from('school_records')
+      .select('payload')
+      .eq('school_id', membership.school_id)
+      .eq('collection', 'examRecords')
+      .order('updated_at', { ascending: true });
+    if (examRecordsError) {
+      await supabase.auth.signOut({ scope: 'local' });
+      return {
+        success: false,
+        targetScreen: 'login',
+        role: 'teacher',
+        error: `Your account signed in, but exam records could not be loaded (${examRecordsError.code || 'request failed'}): ${examRecordsError.message}`
+      };
+    }
+    const loadedExamRecords = (examRecordRows || [])
+      .map(row => row.payload as ExamRecord)
+      .filter(Boolean);
+    setExamRecords(loadedExamRecords);
+    setStudents(previous => loadedExamRecords.reduce(
+      (loadedStudents, record) => loadedStudents.map(student => applyPublishedExamRecord(student, record)),
+      previous
+    ));
     const targetScreen = getDefaultScreenForRole(role);
     setCurrentUser({
       id: data.user.id,
@@ -1092,42 +1119,69 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     if (record.status === 'Published') {
-      setStudents(prev => prev.map(student => {
-        if (student.id !== record.studentId) return student;
-        const subjectName = record.subjectName.toLowerCase();
-        const existingIndex = student.subjects.findIndex(subject =>
-          subject.subjectCode === record.subjectCode || subject.subjectName.toLowerCase() === subjectName
-        );
-        const publishedSubject = {
-          subjectCode: record.subjectCode,
-          subjectName: record.subjectName,
-          subjectNameSw: existingIndex >= 0 ? student.subjects[existingIndex].subjectNameSw : record.subjectName,
-          score: record.totalScore,
-          grade: record.grade,
-          points: record.points,
-          remarks: record.teacherRemarks,
-          teacherName: record.enteredBy
-        };
-        const subjects = [...student.subjects];
-        if (existingIndex >= 0) subjects[existingIndex] = publishedSubject;
-        else subjects.push(publishedSubject);
-
-        const passedPoints = subjects
-          .filter(subject => subject.score >= 30)
-          .map(subject => subject.points)
-          .sort((first, second) => first - second);
-        const hasSevenPassed = passedPoints.length >= 7;
-        const projectedPoints = hasSevenPassed ? passedPoints.slice(0, 7).reduce((sum, points) => sum + points, 0) : 35;
-        const projectedDivision = !hasSevenPassed || projectedPoints > 33 ? 'Division 0'
-          : projectedPoints <= 17 ? 'Division I'
-            : projectedPoints <= 21 ? 'Division II'
-              : projectedPoints <= 25 ? 'Division III'
-                : 'Division IV';
-
-        return { ...student, subjects, projectedPoints, projectedDivision };
-      }));
+      setStudents(prev => prev.map(student => applyPublishedExamRecord(student, record)));
     }
     return true;
+  };
+
+  const reviewExamSubmission = async (
+    submissionId: string,
+    decision: 'approve' | 'reject',
+    notes = ''
+  ): Promise<boolean> => {
+    if (currentUser?.role !== 'academic_master' || !currentUser.schoolId) {
+      addNotification({
+        title: 'Review not allowed',
+        message: 'Only the assigned academic master can approve or reject submitted marks.',
+        type: 'warning'
+      });
+      return false;
+    }
+
+    try {
+      const response = await apiFetch('/api/academic/exam-review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolId: currentUser.schoolId,
+          submissionId,
+          decision,
+          notes
+        })
+      });
+      const result = await response.json().catch(() => null) as {
+        records?: ExamRecord[];
+        error?: string;
+      } | null;
+      if (!response.ok || !result?.records?.length) {
+        throw new Error(result?.error || `The review could not be saved (${response.status}).`);
+      }
+
+      setExamRecords(previous => previous.map(existing =>
+        result.records?.find(record => record.id === existing.id) || existing
+      ));
+      if (decision === 'approve') {
+        setStudents(previous => result.records!.reduce(
+          (updatedStudents, record) => updatedStudents.map(student => applyPublishedExamRecord(student, record)),
+          previous
+        ));
+      }
+      addNotification({
+        title: decision === 'approve' ? 'Marks approved' : 'Marks returned to teacher',
+        message: decision === 'approve'
+          ? `${result.records.length} student marks are now published.`
+          : `${result.records.length} student marks were rejected with review feedback.`,
+        type: decision === 'approve' ? 'success' : 'info'
+      });
+      return true;
+    } catch (error) {
+      addNotification({
+        title: 'Review could not be saved',
+        message: error instanceof Error ? error.message : 'The academic review request failed.',
+        type: 'alert'
+      });
+      return false;
+    }
   };
 
   const markNotificationRead = (id: string) => {
@@ -1285,6 +1339,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       markAttendance,
       examRecords,
       saveExamRecord,
+      reviewExamSubmission,
       libraryBooks,
       libraryLoans,
       saveLibraryBook,

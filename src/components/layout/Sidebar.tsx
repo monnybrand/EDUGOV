@@ -104,6 +104,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
         { id: 'academic_performance', label: 'Class Results', labelSw: 'Matokeo ya Darasa', icon: Award }
       ]
     }
+  ] : currentUser?.role === 'academic_master' ? [
+    {
+      title: 'Academic Master Portal',
+      titleSw: 'Tovuti ya Mkuu wa Taaluma',
+      items: [
+        { id: 'dashboard', label: 'Academic Master Dashboard', labelSw: 'Dashibodi ya Mkuu wa Taaluma', icon: LayoutDashboard },
+        { id: 'academic_marks_review', label: 'Review Teacher Marks', labelSw: 'Kagua Alama za Walimu', icon: FileSpreadsheet },
+        { id: 'academic_performance', label: 'Academic Performance', labelSw: 'Matokeo ya Taaluma', icon: Award }
+      ]
+    }
   ] : [
     {
       title: "Main Portals",
@@ -176,6 +186,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
     switch (role) {
       case 'teacher':
         return { label: 'Teacher Portal (Taaluma)', color: 'bg-purple-950/80 text-purple-300 border-purple-800' };
+      case 'academic_master':
+        return { label: 'Academic Master (Taaluma)', color: 'bg-indigo-950/80 text-indigo-300 border-indigo-800' };
       case 'owner':
         return { label: 'School Administrator', color: 'bg-indigo-950/80 text-indigo-300 border-indigo-800' };
       case 'system_owner':

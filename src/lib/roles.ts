@@ -1,10 +1,10 @@
 import type { ScreenId, UserRole } from '../types';
 
-export type SchoolSystemRole = 'admin' | 'teacher' | 'bursar' | 'receptionist' | 'librarian';
+export type SchoolSystemRole = 'admin' | 'academic_master' | 'teacher' | 'bursar' | 'receptionist' | 'librarian';
 export type ManagedSystemRole = SchoolSystemRole | 'owner';
 
 export const SCHOOL_SYSTEM_ROLES: readonly SchoolSystemRole[] =
-  ['admin', 'teacher', 'bursar', 'receptionist', 'librarian'];
+  ['admin', 'academic_master', 'teacher', 'bursar', 'receptionist', 'librarian'];
 
 export const CUSTOM_ROLE_SYSTEM_ROLES = SCHOOL_SYSTEM_ROLES;
 
@@ -36,6 +36,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
     'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments',
     'ministry_reporting', 'staff_management', 'security_audit', 'library'
   ],
+  academic_master: [
+    'dashboard', 'academic_performance', 'academic_marks_review'
+  ],
   librarian: [
     'dashboard', 'library', 'student_directory', 'student_profile'
   ],
@@ -60,6 +63,7 @@ export const ROLE_DEFAULT_SCREENS: Record<UserRole, ScreenId> = {
   system_owner: 'system_owner',
   owner: 'dashboard',
   admin: 'dashboard',
+  academic_master: 'academic_marks_review',
   teacher: 'exam_marks_entry',
   bursar: 'finance_overview',
   receptionist: 'student_directory',

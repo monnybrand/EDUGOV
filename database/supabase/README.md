@@ -91,6 +91,14 @@ enable persistent school SMS usage/history and platform audit events. SMS
 payloads are encrypted with `SIMS_ENCRYPTION_KEY`; keep that server key stable
 so failed SMS jobs can be retried.
 
+Apply `202612270001_academic_master_marks_review.sql` after the existing
+migrations to add the `academic_master` membership role and constrain teacher
+exam-record writes to the authenticated server endpoint, where class, subject,
+student enrollment, score, and approval status are validated. Academic masters
+can read student and exam records; mark approval is performed by that endpoint,
+not by direct client writes. Teachers must use the application server for exam
+record saves; direct Supabase exam-record writes are denied by row-level security.
+
 The SMS test sends a real one-recipient message and may incur provider charges.
 Live ClickPesa credential verification additionally uses the optional
 `CLICKPESA_TEST_URL` server setting; without it, the owner page reports that

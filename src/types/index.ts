@@ -10,6 +10,7 @@ export type ScreenId =
   | 'student_profile'
   | 'register_student'
   | 'academic_performance'
+  | 'academic_marks_review'
   | 'student_progression'
   | 'exam_marks_entry'
   | 'attendance_tracking'
@@ -24,6 +25,7 @@ export type ScreenId =
 
 export type UserRole =
   | 'admin'
+  | 'academic_master'
   | 'owner'
   | 'system_owner'
   | 'teacher'
@@ -224,7 +226,12 @@ export interface ExamRecord {
   teacherRemarks: string;
   enteredBy: string;
   updatedAt: string;
-  status: 'Draft' | 'Published';
+  status: 'Draft' | 'Pending Approval' | 'Rejected' | 'Published';
+  submissionId?: string;
+  submittedById?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewNotes?: string;
 }
 
 export interface AttendanceRecord {

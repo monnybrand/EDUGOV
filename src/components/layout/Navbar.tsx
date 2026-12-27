@@ -343,6 +343,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
                         <span>{t("Exam Marks & Grades", "Ingiza Alama za Mitihani")}</span>
                       </button>
                     )}
+                    {isScreenAllowed('academic_marks_review', currentUser.role) && (
+                      <button
+                        onClick={() => {
+                          navigateTo('academic_marks_review');
+                          setShowUserMenu(false);
+                        }}
+                        className="w-full flex items-center space-x-2 px-2.5 py-1.5 rounded-md hover:bg-slate-800 text-slate-300 hover:text-white text-left"
+                      >
+                        <Building2 className="w-4 h-4 text-slate-400" />
+                        <span>{t("Review Teacher Marks", "Kagua Alama za Walimu")}</span>
+                      </button>
+                    )}
                     {isScreenAllowed('finance_overview', currentUser.role) && (
                       <button 
                         onClick={() => {

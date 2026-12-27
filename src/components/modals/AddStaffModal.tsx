@@ -50,7 +50,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
     gender: '' as '' | 'Female' | 'Male',
     role: '',
     customRoleName: '',
-    customSystemRole: 'teacher' as 'admin' | 'teacher' | 'bursar' | 'receptionist' | 'librarian',
+    customSystemRole: 'teacher' as 'admin' | 'academic_master' | 'teacher' | 'bursar' | 'receptionist' | 'librarian',
     systemRole: '',
     qualification: '',
     specialization: '',
@@ -129,10 +129,11 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
       return;
     }
 
-    const roleMap: Record<string, 'admin' | 'teacher' | 'bursar' | 'receptionist' | 'librarian'> = {
+    const roleMap: Record<string, 'admin' | 'academic_master' | 'teacher' | 'bursar' | 'receptionist' | 'librarian'> = {
       'Accountant': 'bursar',
       'Receptionist': 'receptionist',
       'Librarian': 'librarian',
+      'Academic Master': 'academic_master',
       'Head of School': 'admin',
       'ICT Administrator': 'admin'
     };
@@ -218,6 +219,8 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
         ? ['dashboard', 'library', 'students']
         : systemRole === 'admin'
         ? ['dashboard', 'students', 'academics', 'finance', 'staff', 'reports', 'settings']
+        : systemRole === 'academic_master'
+        ? ['dashboard', 'academics', 'marks_approval']
         : ['dashboard', 'academics', 'marks_entry', 'attendance']
     };
 
@@ -423,10 +426,11 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
                       </label>
                       <select
                         value={formData.customSystemRole}
-                        onChange={event => setFormData(prev => ({ ...prev, customSystemRole: event.target.value as 'admin' | 'teacher' | 'bursar' | 'receptionist' | 'librarian' }))}
+                        onChange={event => setFormData(prev => ({ ...prev, customSystemRole: event.target.value as 'admin' | 'academic_master' | 'teacher' | 'bursar' | 'receptionist' | 'librarian' }))}
                         className="w-full p-2.5 bg-white border border-slate-300 rounded-xl font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
                       >
                         <option value="teacher">Teacher / Academic access</option>
+                        <option value="academic_master">Academic Master / Mark approval access</option>
                         <option value="bursar">Bursar / Finance access</option>
                         <option value="receptionist">Receptionist / Student registration access</option>
                         <option value="librarian">Librarian / Library and student directory access</option>

@@ -9,11 +9,12 @@ import {
 import { getTeacherSubjectOptions, matchesAssignedClass, matchesTeachingSubject } from '../src/lib/teacherAssignments.ts';
 import type { Student } from '../src/types/index.ts';
 
-test('custom roles map to five unique school staff roles', () => {
-  assert.deepEqual([...CUSTOM_ROLE_SYSTEM_ROLES], ['admin', 'teacher', 'bursar', 'receptionist', 'librarian']);
+test('custom roles map to six unique school staff roles', () => {
+  assert.deepEqual([...CUSTOM_ROLE_SYSTEM_ROLES], ['admin', 'academic_master', 'teacher', 'bursar', 'receptionist', 'librarian']);
   assert.equal(normalizeSchoolSystemRole('Teacher'), 'teacher');
   assert.equal(normalizeSchoolSystemRole('bursar'), 'bursar');
   assert.equal(normalizeSchoolSystemRole('librarian'), 'librarian');
+  assert.equal(normalizeSchoolSystemRole('academic_master'), 'academic_master');
   assert.equal(normalizeSchoolSystemRole('owner'), null);
   assert.equal(normalizeSchoolSystemRole('system_owner'), null);
 });
@@ -43,6 +44,10 @@ test('school role menus use least-privilege module restrictions', () => {
   assert.equal(ROLE_PERMISSIONS.admin.includes('student_progression'), true);
   assert.equal(ROLE_PERMISSIONS.teacher.includes('student_progression'), false);
   assert.equal(ROLE_PERMISSIONS.bursar.includes('student_progression'), false);
+  assert.equal(ROLE_DEFAULT_SCREENS.academic_master, 'academic_marks_review');
+  assert.equal(ROLE_PERMISSIONS.academic_master.includes('academic_marks_review'), true);
+  assert.equal(ROLE_PERMISSIONS.academic_master.includes('finance_overview'), false);
+  assert.equal(ROLE_PERMISSIONS.academic_master.includes('staff_management'), false);
 });
 
 test('teacher assignment matching is restricted to class and subject', () => {

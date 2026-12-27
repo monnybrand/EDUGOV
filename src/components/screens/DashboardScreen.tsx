@@ -40,6 +40,7 @@ export const DashboardScreen: React.FC = () => {
     students, 
     staff, 
     transactions, 
+    examRecords,
     navigateTo, 
     t, 
     setSelectedStudentId,
@@ -118,6 +119,34 @@ export const DashboardScreen: React.FC = () => {
               </button>
             );
           })}
+        </section>
+      </div>
+    );
+  }
+
+  if (currentUser?.role === 'academic_master') {
+    const pendingSubmissions = new Set(
+      examRecords
+        .filter(record => record.status === 'Pending Approval')
+        .map(record => record.submissionId || `${record.year}|${record.term}|${record.examType}|${record.classLevel}|${record.stream}|${record.subjectName}|${record.submittedById || record.enteredBy}`)
+    );
+    return (
+      <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+        <section className="rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-950 to-slate-900 p-6 text-white shadow-xl">
+          <p className="text-xs font-bold uppercase tracking-wider text-indigo-300">{school.name} • Academic Master Portal</p>
+          <h1 className="mt-2 text-2xl font-black">{t('Academic Master Dashboard', 'Dashibodi ya Mkuu wa Taaluma')}</h1>
+          <p className="mt-1 text-sm text-slate-300">{t(`Welcome, ${currentUser.name}.`, `Karibu, ${currentUser.name}.`)}</p>
+        </section>
+        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
+          <p className="text-xs font-bold uppercase tracking-wide text-amber-800">{t('Submissions awaiting review', 'Mawasilisho yanayosubiri ukaguzi')}</p>
+          <p className="mt-2 text-3xl font-black text-slate-900">{pendingSubmissions.size}</p>
+          <button
+            type="button"
+            onClick={() => navigateTo('academic_marks_review')}
+            className="mt-4 rounded-lg bg-indigo-700 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-600"
+          >
+            {t('Open marks review queue', 'Fungua foleni ya ukaguzi wa alama')}
+          </button>
         </section>
       </div>
     );
