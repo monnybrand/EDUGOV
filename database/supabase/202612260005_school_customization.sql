@@ -8,3 +8,4 @@ create unique index if not exists school_records_staff_number_uidx
   on public.school_records (school_id, upper(btrim(payload ->> 'staffNumber')))
   where collection = 'staff'
     and nullif(btrim(payload ->> 'staffNumber'), '') is not null;
+ 
