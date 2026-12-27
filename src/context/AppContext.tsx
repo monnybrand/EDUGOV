@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { 
   ScreenId, 
   User, 
@@ -68,6 +68,8 @@ interface AppContextType {
   // Navigation & User
   activeScreen: ScreenId;
   navigateTo: (screen: ScreenId, studentId?: string) => void;
+  goBack: () => void;
+  canGoBack: boolean;
   currentUser: User | null;
   databaseStatus: 'connecting' | 'connected' | 'unavailable';
   enterLocalWorkspace: () => void;
@@ -145,8 +147,18 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+interface NavigationEntry {
+  id: number;
+  screen: ScreenId;
+  studentId: string;
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeScreen, setActiveScreen] = useState<ScreenId>('login');
+  const [canGoBack, setCanGoBack] = useState(false);
+  const navigationStack = useRef<NavigationEntry[]>([{ id: 0, screen: 'login', studentId: '' }]);
+  const navigationIndex = useRef(0);
+  const nextNavigationId = useRef(1);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [databaseStatus, setDatabaseStatus] = useState<'connecting' | 'connected' | 'unavailable'>('connecting');
   const [databaseLoaded, setDatabaseLoaded] = useState(false);
@@ -166,6 +178,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeReceipt, setActiveReceipt] = useState<PaymentTransaction | null>(null);
   const [activeReportCardStudent, setActiveReportCardStudent] = useState<Student | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+
+  useEffect(() => {
+    window.history.replaceState({ tsmsNavigationId: 0 }, '');
+    const handlePopState = (event: PopStateEvent) => {
+      const stack = navigationStack.current;
+      const destinationIndex = stack.findIndex(entry => entry.id === event.state?.tsmsNavigationId);
+      if (destinationIndex < 0) return;
+
+      const destination = stack[destinationIndex];
+      navigationIndex.current = destinationIndex;
+      setCanGoBack(destinationIndex > 0);
+      setActiveScreen(destination.screen);
+      setSelectedStudentId(destination.studentId);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   useEffect(() => {
     if (supabase) {
@@ -309,11 +339,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return ROLE_DEFAULT_SCREENS[role] || 'login';
   };
 
-  const navigateTo = (screen: ScreenId, studentId?: string) => {
-    if (studentId) {
-      setSelectedStudentId(studentId);
-    }
+  const resetNavigation = (screen: ScreenId, studentId = '') => {
+    const entry = { id: nextNavigationId.current++, screen, studentId };
+    navigationStack.current = [entry];
+    navigationIndex.current = 0;
+    setCanGoBack(false);
+    window.history.replaceState({ tsmsNavigationId: entry.id }, '');
+    setActiveScreen(screen);
+    setSelectedStudentId(studentId);
+  };
 
+  const replaceCurrentNavigation = (screen: ScreenId, studentId?: string) => {
+    const currentEntry = navigationStack.current[navigationIndex.current];
+    const entry = {
+      id: nextNavigationId.current++,
+      screen,
+      studentId: studentId ?? currentEntry?.studentId ?? ''
+    };
+    navigationStack.current[navigationIndex.current] = entry;
+    window.history.replaceState({ tsmsNavigationId: entry.id }, '');
+    setActiveScreen(screen);
+    setSelectedStudentId(entry.studentId);
+  };
+
+  const navigateTo = (screen: ScreenId, studentId?: string) => {
     // Role-based access validation
     if (currentUser && screen !== 'login') {
       if (!isScreenAllowed(screen, currentUser.role)) {
@@ -326,14 +375,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ),
           type: 'warning'
         });
-        setActiveScreen(defaultScreen);
+        replaceCurrentNavigation(defaultScreen);
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
     }
 
+    if (screen === 'login') {
+      resetNavigation(screen);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    const currentEntry = navigationStack.current[navigationIndex.current];
+    const nextEntry = {
+      id: nextNavigationId.current++,
+      screen,
+      studentId: studentId ?? selectedStudentId
+    };
+    if (currentEntry?.screen === screen && currentEntry.studentId === nextEntry.studentId) return;
+
+    navigationStack.current = [
+      ...navigationStack.current.slice(0, navigationIndex.current + 1),
+      nextEntry
+    ];
+    navigationIndex.current += 1;
+    setCanGoBack(true);
+    window.history.pushState({ tsmsNavigationId: nextEntry.id }, '');
+    setSelectedStudentId(nextEntry.studentId);
     setActiveScreen(screen);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const goBack = () => {
+    if (navigationIndex.current > 0) window.history.back();
   };
 
   const loginWithEmail = async (email: string, password?: string): Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean }> => {
@@ -398,7 +473,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         roleTitle: 'System Owner',
         avatar: data.user.user_metadata?.avatar_url || ''
       });
-      setActiveScreen('system_owner');
+      resetNavigation('system_owner');
       setAuditLogs(prev => [{
         id: `audit_${Date.now()}`,
         action: 'Login',
@@ -617,7 +692,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     const mustChangePassword = portalSession?.mustChangePassword
       ?? data.user.user_metadata?.must_change_password === true;
-    setActiveScreen(mustChangePassword ? 'login' : targetScreen);
+    resetNavigation(mustChangePassword ? 'login' : targetScreen);
     setAuditLogs(prev => [{
       id: `audit_${Date.now()}`,
       action: 'Login',
@@ -709,7 +784,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       packageName: 'Starter',
       status: 'Active'
     });
-    setActiveScreen('dashboard');
+    resetNavigation('dashboard');
     return { success: true, needsEmailConfirmation: false };
   };
 
@@ -726,7 +801,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       schoolName: school.name || 'Unconfigured School'
     };
     setCurrentUser(localUser);
-    setActiveScreen('dashboard');
+    resetNavigation('dashboard');
   };
 
   const logout = () => {
@@ -741,7 +816,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     void supabase?.auth.signOut();
     setCurrentUser(null);
-    setActiveScreen('login');
+    resetNavigation('login');
   };
 
   const t = (enText: string, swText: string) => {
@@ -1301,6 +1376,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     <AppContext.Provider value={{
       activeScreen,
       navigateTo,
+      goBack,
+      canGoBack,
       currentUser,
       databaseStatus,
       enterLocalWorkspace,

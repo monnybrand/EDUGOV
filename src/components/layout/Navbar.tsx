@@ -8,6 +8,7 @@ import {
   ShieldCheck, 
   User, 
   Building2,
+  ArrowLeft,
   Camera,
   Save,
   X,
@@ -26,6 +27,8 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
   const { 
     currentUser, 
+    goBack,
+    canGoBack,
     logout, 
     language, 
     setLanguage, 
@@ -144,6 +147,17 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
       <div className="flex items-center justify-between px-4 sm:px-6 py-2.5">
         {/* Left: Brand & Sidebar toggle */}
         <div className="flex items-center space-x-3">
+          <button
+            id="btn-page-back"
+            type="button"
+            onClick={goBack}
+            disabled={!canGoBack}
+            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-35 disabled:cursor-not-allowed"
+            aria-label={t('Go back', 'Rudi ukurasa uliotangulia')}
+            title={t('Go back', 'Rudi ukurasa uliotangulia')}
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
           <button 
             id="btn-sidebar-toggle"
             onClick={() => onToggleSidebar?.()}
