@@ -25,7 +25,7 @@ test('school role menus use least-privilege module restrictions', () => {
   assert.equal(ROLE_PERMISSIONS.admin.includes('system_owner'), false);
   assert.equal(ROLE_PERMISSIONS.owner.includes('system_owner'), false);
   assert.equal(ROLE_PERMISSIONS.teacher.includes('exam_marks_entry'), true);
-  assert.equal(ROLE_DEFAULT_SCREENS.teacher, 'exam_marks_entry');
+  assert.equal(ROLE_DEFAULT_SCREENS.teacher, 'dashboard');
   assert.equal(ROLE_PERMISSIONS.teacher.includes('staff_management'), false);
   assert.equal(ROLE_PERMISSIONS.teacher.includes('school_setup'), false);
   assert.equal(ROLE_PERMISSIONS.teacher.includes('finance_overview'), false);
@@ -66,6 +66,7 @@ test('teacher assignment matching is restricted to class and subject', () => {
     stream: 'A'
   } as Student;
   assert.equal(matchesAssignedClass(student, ['Form 1 A']), true);
+  assert.equal(matchesAssignedClass(student, [' form 1   a ']), true);
   assert.equal(matchesAssignedClass(student, ['Form 1 B']), false);
   assert.equal(matchesAssignedClass(student, ['Form 2 A']), false);
   assert.equal(matchesTeachingSubject('English Language', ['English']), true);

@@ -650,6 +650,14 @@ export const ExamMarksEntryScreen: React.FC = () => {
         </div>
       </div>
 
+      {currentUser?.role === 'teacher' && selectedClass && selectedSubject && !marksData.length
+        && assignedClasses.length > 0 && teacherSubjects.length > 0 && (
+          <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <p className="font-bold">{t('No students were found in this assigned class and stream.', 'Hakuna wanafunzi waliopatikana kwenye darasa na mkondo uliopangiwa.')}</p>
+            <p className="mt-1 text-xs">{t('Ask the administrator to verify student placement and your class assignment.', 'Mwombe msimamizi akague upangaji wa wanafunzi na mgao wa darasa lako.')}</p>
+          </div>
+        )}
+
       {classTeacherSelected && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="p-4 bg-emerald-50 border-b border-emerald-100">

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { getTanzaniaSubjects } from '../data/tanzaniaSubjects';
 import type { TeacherStaff, User } from '../types';
 import {
+  getTeacherClassLevels,
   getSchoolClassOptions,
   getTeacherAssignmentScope,
   getTeacherSubjectsForClass
@@ -57,6 +58,13 @@ test('school class options include configured streams without duplicates', () =>
     classLevels: ['Form 1', 'Form 2'],
     streams: ['A', 'B']
   }), ['Form 1 A', 'Form 1 B', 'Form 2 B']);
+});
+
+test('teacher class result levels include assigned classes even without enrolled students', () => {
+  assert.deepEqual(
+    getTeacherClassLevels(['Form 1 A', 'Standard 3', 'Custom Class Stream A'], ['Form 1', 'Standard 3']),
+    ['Form 1', 'Standard 3', 'Custom Class Stream A']
+  );
 });
 
 test('legacy teacher assignments keep their previous class and subject scope', () => {

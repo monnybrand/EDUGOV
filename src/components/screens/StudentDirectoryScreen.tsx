@@ -198,6 +198,8 @@ export const StudentDirectoryScreen: React.FC = () => {
                   <td colSpan={isTeacher ? 6 : 7} className="p-8 text-center text-slate-400 text-xs">
                     {isTeacher && !assignmentScope.assignedClasses.length
                       ? t('No classes are assigned to your teacher profile. Contact your school administrator.', 'Hakuna darasa lililopangwa kwenye wasifu wako. Wasiliana na msimamizi wa shule.')
+                      : isTeacher && !visibleStudents.length
+                        ? t('No enrolled students match your assigned classes. Ask the administrator to check class and stream placement.', 'Hakuna wanafunzi walioandikishwa wanaolingana na madarasa uliyopewa. Mwombe msimamizi akague madarasa na mikondo.')
                       : t("No students found matching current filters.", "Hakuna mwanafunzi anayelingana na vigezo.")}
                   </td>
                 </tr>

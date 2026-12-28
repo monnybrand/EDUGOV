@@ -34,13 +34,27 @@ export const matchesAssignedClass = (
 ): boolean => {
   if (!assignedClasses.length) return false;
   const fullClass = `${student.classLevel} ${student.stream}`.trim();
+  const normalizedClass = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
   return assignedClasses.some(assigned => {
-    const normalized = assigned.trim();
-    return normalized === student.classLevel
-      || normalized === fullClass
-      || normalized === student.stream;
+    const normalized = normalizedClass(assigned);
+    return normalized === normalizedClass(student.classLevel)
+      || normalized === normalizedClass(fullClass)
+      || normalized === normalizedClass(student.stream);
   });
 };
+
+export const getTeacherClassLevels = (
+  assignedClasses: string[],
+  configuredClassLevels: string[]
+): string[] => Array.from(new Set(assignedClasses.map(assigned => {
+  const normalizedAssignment = assigned.trim().replace(/\s+/g, ' ').toLowerCase();
+  const configuredLevel = configuredClassLevels.find(level => {
+    const normalizedLevel = level.trim().replace(/\s+/g, ' ').toLowerCase();
+    return normalizedAssignment === normalizedLevel || normalizedAssignment.startsWith(`${normalizedLevel} `);
+  });
+  if (configuredLevel) return configuredLevel;
+  return assigned.match(/^(?:form|standard)\s+\d+/i)?.[0] || assigned.trim();
+}).filter(Boolean)));
 
 export const matchesTeachingSubject = (
   subjectName: string,

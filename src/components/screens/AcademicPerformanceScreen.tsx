@@ -27,7 +27,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { ROLE_PERMISSIONS } from '../../lib/roles';
 import { buildAssessmentChoices, getAcademicTerms } from '../../lib/schoolSettings';
-import { getTeacherAssignmentScope, matchesAssignedClass } from '../../lib/teacherAssignments';
+import { getTeacherAssignmentScope, getTeacherClassLevels, matchesAssignedClass } from '../../lib/teacherAssignments';
 
 export const AcademicPerformanceScreen: React.FC = () => {
   const {
@@ -54,8 +54,13 @@ export const AcademicPerformanceScreen: React.FC = () => {
     [assignmentScope.assignedClasses, currentUser?.role, students]
   );
   const classOptions = useMemo(
-    () => Array.from(new Set(visibleStudents.map(student => student.classLevel))),
-    [visibleStudents]
+    () => Array.from(new Set([
+      ...visibleStudents.map(student => student.classLevel),
+      ...(currentUser?.role === 'teacher'
+        ? getTeacherClassLevels(assignmentScope.assignedClasses, school.classLevels)
+        : [])
+    ])),
+    [assignmentScope.assignedClasses, currentUser?.role, school.classLevels, visibleStudents]
   );
 
   useEffect(() => {
@@ -217,6 +222,19 @@ export const AcademicPerformanceScreen: React.FC = () => {
           Pass Target: 100%
         </div>
       </div>
+
+      {currentUser?.role === 'teacher' && (!assignmentScope.assignedClasses.length || (selectedForm && !cohort.length)) && (
+        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-bold">
+            {!assignmentScope.assignedClasses.length
+              ? t('No classes are assigned to your teacher profile.', 'Hakuna darasa lililopangwa kwenye wasifu wako wa ualimu.')
+              : t('No students are currently enrolled in this assigned class.', 'Hakuna wanafunzi walioandikishwa kwenye darasa hili ulilopewa kwa sasa.')}
+          </p>
+          <p className="mt-1 text-xs">
+            {t('Ask the school administrator to verify your assignments and the students’ class and stream records.', 'Mwombe msimamizi wa shule akague mgao wako na taarifa za darasa na mkondo wa wanafunzi.')}
+          </p>
+        </div>
+      )}
 
       {/* Visual Analytics Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

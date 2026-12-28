@@ -33,6 +33,7 @@ import {
 } from 'recharts';
 import { useApp } from '../../context/AppContext';
 import { getTeacherAssignmentScope, matchesAssignedClass } from '../../lib/teacherAssignments';
+import type { ScreenId } from '../../types';
 
 export const DashboardScreen: React.FC = () => {
   const { 
@@ -44,7 +45,8 @@ export const DashboardScreen: React.FC = () => {
     navigateTo, 
     t, 
     setSelectedStudentId,
-    currentUser
+    currentUser,
+    isScreenAllowed
   } = useApp();
 
   if (currentUser?.role === 'teacher') {
@@ -65,6 +67,12 @@ export const DashboardScreen: React.FC = () => {
           <section role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             <p className="font-bold">Your teaching assignments are not complete.</p>
             <p className="mt-1 text-xs">Ask your school administrator to assign your subjects and classes to your staff profile.</p>
+          </section>
+        )}
+        {assignmentScope.assignedClasses.length > 0 && assignedStudents.length === 0 && (
+          <section role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <p className="font-bold">{t('No students are currently matched to your assigned classes.', 'Hakuna wanafunzi wanaolingana na madarasa uliyopewa kwa sasa.')}</p>
+            <p className="mt-1 text-xs">{t('Ask the administrator to verify student class and stream placement and your teacher assignments.', 'Mwombe msimamizi akague darasa na mkondo wa wanafunzi pamoja na mgao wako wa kazi.')}</p>
           </section>
         )}
 
@@ -106,7 +114,7 @@ export const DashboardScreen: React.FC = () => {
             { id: 'attendance_tracking', label: t('Class attendance', 'Mahudhurio ya darasa'), icon: CalendarCheck },
             { id: 'student_directory', label: t('My students', 'Wanafunzi wangu'), icon: Users },
             { id: 'academic_performance', label: t('Class results', 'Matokeo ya darasa'), icon: Award }
-          ].map(action => {
+          ].filter(action => isScreenAllowed(action.id as ScreenId, currentUser.role)).map(action => {
             const Icon = action.icon;
             return (
               <button

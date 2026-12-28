@@ -64,7 +64,7 @@ export const ROLE_DEFAULT_SCREENS: Record<UserRole, ScreenId> = {
   owner: 'dashboard',
   admin: 'dashboard',
   academic_master: 'academic_marks_review',
-  teacher: 'exam_marks_entry',
+  teacher: 'dashboard',
   bursar: 'finance_overview',
   receptionist: 'student_directory',
   librarian: 'library',
