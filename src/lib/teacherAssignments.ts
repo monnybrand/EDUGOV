@@ -8,17 +8,21 @@ export type TeacherAssignmentScope = {
 
 export const getTeacherAssignmentScope = (
   currentUser: User | null,
-  staff: TeacherStaff[]
+  staff: TeacherStaff[],
+  configuredClassLevels: string[] = []
 ): TeacherAssignmentScope => {
   if (!currentUser) return { assignedClasses: [], teachingSubjects: [], classTeacherClasses: [] };
   const member = staff.find(item =>
     item.email?.trim().toLowerCase() === currentUser.email.trim().toLowerCase()
   );
   const teachingAssignments = member?.teachingAssignments || [];
+  const normalizeAssignedClasses = (classes: string[]) => Array.from(new Set(classes.map(className =>
+    getClassLevelFromAssignment(className, configuredClassLevels)
+  )));
   return {
     assignedClasses: teachingAssignments.length
-      ? Array.from(new Set(teachingAssignments.map(assignment => assignment.className)))
-      : member?.assignedClasses || [],
+      ? normalizeAssignedClasses(teachingAssignments.map(assignment => assignment.className))
+      : normalizeAssignedClasses(member?.assignedClasses || []),
     teachingSubjects: teachingAssignments.length
       ? Array.from(new Set(teachingAssignments.map(assignment => assignment.subjectName)))
       : member?.teachingSubjects || [],
@@ -34,25 +38,63 @@ export const hasTeachingAssignments = (
   return scope.assignedClasses.length > 0 && scope.teachingSubjects.length > 0;
 };
 
+export const matchesTeacherScope = (
+  student: Pick<Student, 'classLevel' | 'stream'>,
+  scope: TeacherAssignmentScope
+): boolean => matchesAssignedClass(student, scope.assignedClasses)
+  || matchesAssignedClass(student, scope.classTeacherClasses);
+
 export const isTeachingUser = (
   currentUser: User | null,
   staff: TeacherStaff[]
 ): boolean => currentUser?.role === 'teacher'
-  || (currentUser?.role === 'academic_master' && hasTeachingAssignments(currentUser, staff));
+  || (currentUser?.role === 'academic_master' && (
+    hasTeachingAssignments(currentUser, staff)
+    || getTeacherAssignmentScope(currentUser, staff).classTeacherClasses.length > 0
+  ));
 
 export const matchesAssignedClass = (
-  student: Student,
+  student: Pick<Student, 'classLevel' | 'stream'>,
+  assignedClasses: string[]
+): boolean => matchesClassAssignment(student.classLevel, student.stream, assignedClasses);
+
+const normalizeClassName = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+
+export const matchesClassAssignment = (
+  classLevel: string,
+  stream: string,
   assignedClasses: string[]
 ): boolean => {
   if (!assignedClasses.length) return false;
-  const fullClass = `${student.classLevel} ${student.stream}`.trim();
-  const normalizedClass = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+  const fullClass = `${classLevel} ${stream}`.trim();
   return assignedClasses.some(assigned => {
-    const normalized = normalizedClass(assigned);
-    return normalized === normalizedClass(student.classLevel)
-      || normalized === normalizedClass(fullClass)
-      || normalized === normalizedClass(student.stream);
+    const normalized = normalizeClassName(assigned);
+    return normalized === normalizeClassName(classLevel)
+      || normalized === normalizeClassName(fullClass);
   });
+};
+
+export const getSchoolClassLevelOptions = (
+  school: Pick<SchoolInfo, 'classes' | 'classLevels'>,
+  additionalClassLevels: string[] = []
+): string[] => Array.from(new Set([
+  ...(school.classLevels || []),
+  ...(school.classes || []).map(configuration => configuration.name),
+  ...additionalClassLevels
+].map(level => level.trim()).filter(Boolean)));
+
+export const getClassLevelFromAssignment = (
+  className: string,
+  classLevels: string[]
+): string => {
+  const normalizedClass = normalizeClassName(className);
+  const matchingLevel = [...classLevels]
+    .sort((left, right) => right.length - left.length)
+    .find(level => {
+      const normalizedLevel = normalizeClassName(level);
+      return normalizedClass === normalizedLevel || normalizedClass.startsWith(`${normalizedLevel} `);
+    });
+  return matchingLevel || className.trim();
 };
 
 export const getTeacherClassLevels = (
@@ -90,7 +132,13 @@ export const getTeacherSubjectsForClass = (
 ): string[] => {
   if (!assignments.length) return legacySubjects;
   return Array.from(new Set(assignments
-    .filter(assignment => assignment.className === className)
+    .filter(assignment => {
+      const selectedClass = normalizeClassName(className);
+      const assignedClass = normalizeClassName(assignment.className);
+      return selectedClass === assignedClass
+        || selectedClass.startsWith(`${assignedClass} `)
+        || assignedClass.startsWith(`${selectedClass} `);
+    })
     .map(assignment => assignment.subjectName)
     .filter(Boolean)));
 };

@@ -27,7 +27,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { ROLE_PERMISSIONS } from '../../lib/roles';
 import { buildAssessmentChoices, getAcademicTerms } from '../../lib/schoolSettings';
-import { getTeacherAssignmentScope, getTeacherClassLevels, isTeachingUser, matchesAssignedClass } from '../../lib/teacherAssignments';
+import { getSchoolClassLevelOptions, getTeacherAssignmentScope, getTeacherClassLevels, isTeachingUser, matchesTeacherScope } from '../../lib/teacherAssignments';
 import { calculateTanzaniaDivision } from '../../lib/examReview';
 
 export const AcademicPerformanceScreen: React.FC = () => {
@@ -47,22 +47,29 @@ export const AcademicPerformanceScreen: React.FC = () => {
   const [selectedForm, setSelectedForm] = useState<string>('');
   const [selectedExam, setSelectedExam] = useState<string>('');
   const selectedAssessment = assessmentChoices.find(choice => choice.key === selectedExam);
-  const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
+  const assignmentScope = getTeacherAssignmentScope(
+    currentUser,
+    staff,
+    getSchoolClassLevelOptions(school, students.map(student => student.classLevel))
+  );
   const isTeachingAccount = isTeachingUser(currentUser, staff);
   const visibleStudents = useMemo(
     () => isTeachingAccount
-      ? students.filter(student => matchesAssignedClass(student, assignmentScope.assignedClasses))
+      ? students.filter(student => matchesTeacherScope(student, assignmentScope))
       : students,
-    [assignmentScope.assignedClasses, isTeachingAccount, students]
+    [assignmentScope.assignedClasses, assignmentScope.classTeacherClasses, isTeachingAccount, students]
   );
   const classOptions = useMemo(
     () => Array.from(new Set([
       ...visibleStudents.map(student => student.classLevel),
       ...(isTeachingAccount
-        ? getTeacherClassLevels(assignmentScope.assignedClasses, school.classLevels)
+        ? [
+            ...getTeacherClassLevels(assignmentScope.assignedClasses, school.classLevels),
+            ...getTeacherClassLevels(assignmentScope.classTeacherClasses, school.classLevels)
+          ]
         : [])
     ])),
-    [assignmentScope.assignedClasses, isTeachingAccount, school.classLevels, visibleStudents]
+    [assignmentScope.assignedClasses, assignmentScope.classTeacherClasses, isTeachingAccount, school.classLevels, visibleStudents]
   );
 
   useEffect(() => {

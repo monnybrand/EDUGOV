@@ -676,12 +676,28 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
       : Array.isArray(staffMember.teachingSubjects)
       ? staffMember.teachingSubjects.map((value: unknown) => String(value).trim()).filter(Boolean)
       : [];
+    const classTeacherClasses = Array.isArray(staffMember.classTeacherClasses)
+      ? staffMember.classTeacherClasses.map((value: unknown) => String(value).trim()).filter(Boolean)
+      : [];
+    const normalizeClass = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+    const teachingAssignmentMatchesClass = (assigned: string, classLevel: string, stream: string) => {
+      const normalizedAssigned = normalizeClass(assigned);
+      const normalizedLevel = normalizeClass(classLevel);
+      const normalizedFullClass = normalizeClass(`${classLevel} ${stream}`.trim());
+      return normalizedAssigned === normalizedLevel
+        || normalizedAssigned === normalizedFullClass
+        || Boolean(normalizedLevel && normalizedAssigned.startsWith(`${normalizedLevel} `));
+    };
     const fullClass = `${record.classLevel || ''} ${record.stream || ''}`.trim();
-    const classAllowed = assignedClasses.some((assigned: string) =>
-      assigned === record.classLevel
-      || assigned === fullClass
-      || assigned === record.stream
+    const classAllowedForTeaching = assignedClasses.some((assigned: string) =>
+      teachingAssignmentMatchesClass(assigned, record.classLevel || '', record.stream || '')
     );
+    const classAllowedForClassTeacher = collection === 'attendanceRecords'
+      && classTeacherClasses.some(assigned =>
+        normalizeClass(assigned) === normalizeClass(record.classLevel || '')
+        || normalizeClass(assigned) === normalizeClass(fullClass)
+      );
+    const classAllowed = classAllowedForTeaching || classAllowedForClassTeacher;
     if (!classAllowed) {
       response.status(403).json({ error: 'This class is not assigned to this account.' });
       return;
@@ -695,9 +711,11 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
         ? teachingAssignments.some(assignment => {
             const assignedClass = assignment.className.trim();
             const assignedSubject = assignment.subjectName.trim();
-            const assignedClassMatches = assignedClass === examRecord.classLevel
-              || assignedClass === `${examRecord.classLevel} ${examRecord.stream}`.trim()
-              || assignedClass === examRecord.stream;
+            const assignedClassMatches = teachingAssignmentMatchesClass(
+              assignedClass,
+              examRecord.classLevel || '',
+              examRecord.stream || ''
+            );
             return assignedClassMatches
               && subjectName.toLowerCase().startsWith(assignedSubject.toLowerCase());
           })

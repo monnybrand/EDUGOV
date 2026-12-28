@@ -4,11 +4,15 @@ import { getTanzaniaSubjects } from '../data/tanzaniaSubjects';
 import type { TeacherStaff, User } from '../types';
 import {
   hasTeachingAssignments,
+  getClassLevelFromAssignment,
   getTeacherClassLevels,
   getSchoolClassOptions,
+  getSchoolClassLevelOptions,
   getTeacherAssignmentScope,
   getTeacherSubjectsForClass,
-  isTeachingUser
+  isTeachingUser,
+  matchesClassAssignment,
+  matchesTeacherScope
 } from './teacherAssignments';
 import { getTanzaniaClassLevels } from './tanzaniaEducation';
 
@@ -49,7 +53,27 @@ test('class-subject assignments scope teachers to only their assigned pairs', ()
     classTeacherClasses: []
   });
   assert.deepEqual(getTeacherSubjectsForClass('Form 1 A', teacher.teachingAssignments || [], teacher.teachingSubjects), ['Biology']);
+  assert.deepEqual(getTeacherSubjectsForClass('Form 1', teacher.teachingAssignments || [], teacher.teachingSubjects), ['Biology']);
   assert.deepEqual(getTeacherSubjectsForClass('Form 3 A', teacher.teachingAssignments || [], teacher.teachingSubjects), []);
+});
+
+test('class-level subject assignments cover every stream while class-teacher assignments remain stream-specific', () => {
+  assert.equal(matchesClassAssignment('Form 1', 'A', ['Form 1']), true);
+  assert.equal(matchesClassAssignment('Form 1', 'B', ['Form 1']), true);
+  assert.equal(matchesClassAssignment('Form 1', 'B', ['Form 1 A']), false);
+  assert.equal(matchesClassAssignment('Form 2', 'A', ['A']), false);
+  assert.equal(getClassLevelFromAssignment('Form 1 A', ['Form 1', 'Form 10']), 'Form 1');
+  assert.deepEqual(getSchoolClassLevelOptions({
+    classes: [
+      { id: '1', name: 'Form 1', stream: 'A', capacity: 40 },
+      { id: '2', name: 'Form 1', stream: 'B', capacity: 40 }
+    ],
+    classLevels: ['Form 1']
+  }), ['Form 1']);
+  assert.deepEqual(
+    getTeacherAssignmentScope(user, [teacher], ['Form 1', 'Form 2']).assignedClasses,
+    ['Form 1', 'Form 2']
+  );
 });
 
 test('administrator and academic-master logins can use linked teacher assignments without another account', () => {
@@ -59,6 +83,21 @@ test('administrator and academic-master logins can use linked teacher assignment
   assert.equal(hasTeachingAssignments(administrator, [teacher]), true);
   assert.equal(isTeachingUser(academicMaster, [teacher]), true);
   assert.deepEqual(getTeacherAssignmentScope(administrator, [teacher]).assignedClasses, ['Form 1 A', 'Form 2 B']);
+});
+
+test('a class-teacher-only assignment is limited to the selected stream', () => {
+  const academicMaster = { ...user, role: 'academic_master' as const, roleTitle: 'Academic Master' };
+  const classTeacher = {
+    ...teacher,
+    teachingSubjects: [],
+    assignedClasses: [],
+    teachingAssignments: [],
+    classTeacherClasses: ['Form 1 A']
+  };
+  const scope = getTeacherAssignmentScope(academicMaster, [classTeacher]);
+  assert.equal(isTeachingUser(academicMaster, [classTeacher]), true);
+  assert.equal(matchesTeacherScope({ classLevel: 'Form 1', stream: 'A' }, scope), true);
+  assert.equal(matchesTeacherScope({ classLevel: 'Form 1', stream: 'B' }, scope), false);
 });
 
 test('school class options include configured streams without duplicates', () => {

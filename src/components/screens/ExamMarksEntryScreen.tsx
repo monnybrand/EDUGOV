@@ -13,12 +13,14 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
+  getSchoolClassLevelOptions,
   getTeacherAssignmentScope,
   getTeacherSubjectOptions,
   getTeacherSubjectsForClass,
   hasTeachingAssignments,
   isTeachingUser,
   matchesAssignedClass,
+  matchesClassAssignment,
   matchesTeachingSubject
 } from '../../lib/teacherAssignments';
 import { buildAssessmentChoices, getAcademicTerms } from '../../lib/schoolSettings';
@@ -69,7 +71,11 @@ export const ExamMarksEntryScreen: React.FC = () => {
   const teacherAssignment = isTeachingAccount
     ? staff.find(member => member.email?.trim().toLowerCase() === currentUser.email.trim().toLowerCase())
     : undefined;
-  const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
+  const assignmentScope = getTeacherAssignmentScope(
+    currentUser,
+    staff,
+    getSchoolClassLevelOptions(school, students.map(student => student.classLevel))
+  );
   const classTeachingSubjects = isTeachingAccount
     ? getTeacherSubjectsForClass(
         selectedClass,
@@ -95,7 +101,6 @@ export const ExamMarksEntryScreen: React.FC = () => {
   const teacherSubjects = isTeachingAccount
     ? assignmentScope.teachingSubjects
     : allSubjects;
-  const classTeacherSelected = Boolean(teacherAssignment?.classTeacherClasses?.includes(selectedClass));
   const subjectOptions = isTeachingAccount
     ? getTeacherSubjectOptions(allSubjects, classTeachingSubjects)
     : allSubjects;
@@ -106,8 +111,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
   const selectedClassMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
   const selectedAssessmentRecords = selectedAssessment
     ? examRecords.filter(record =>
-        record.classLevel === (selectedClassMatch?.[1] || selectedClass)
-        && record.stream === (selectedClassMatch?.[2] || '')
+        matchesClassAssignment(record.classLevel, record.stream, [selectedClass])
         && record.subjectName === selectedSubject.split(' (')[0]
         && record.examType === selectedAssessment.examType
         && record.term === selectedAssessment.term
@@ -257,13 +261,22 @@ export const ExamMarksEntryScreen: React.FC = () => {
     const classMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
     let savedCount = 0;
     for (const row of marksData) {
+      const student = students.find(item => item.id === row.studentId);
+      if (!student) {
+        addNotification({
+          title: 'Marks not saved',
+          message: `Student ${row.studentName} is no longer in the current school list.`,
+          type: 'error'
+        });
+        return { complete: false, saved: savedCount, total: marksData.length };
+      }
       const examRecord = {
         id: `${selectedAssessment.label}-${selectedSubject}-${row.studentId}`,
         studentId: row.studentId,
         studentName: row.studentName,
         admissionNumber: row.admissionNo,
-        classLevel: classMatch?.[1] || selectedClass,
-        stream: classMatch?.[2] || '',
+        classLevel: student.classLevel,
+        stream: student.stream,
         subjectCode: selectedSubject.match(/\((?:.*- )?([0-9]+)\)/)?.[1] || '',
         subjectName: selectedSubject.split(' (')[0],
         examType: selectedAssessment.examType,
@@ -512,6 +525,12 @@ export const ExamMarksEntryScreen: React.FC = () => {
   const visibleRows = marksData.filter(row =>
     `${row.studentName} ${row.admissionNo}`.toLowerCase().includes(searchTerm.toLowerCase())
   );
+  const classTeacherClasses = teacherAssignment?.classTeacherClasses || [];
+  const classTeacherRows = visibleRows.filter(row => {
+    const student = students.find(item => item.id === row.studentId);
+    return student && matchesAssignedClass(student, classTeacherClasses);
+  });
+  const classTeacherSelected = classTeacherRows.length > 0;
   const averageScore = marksData.length
     ? Math.round(marksData.reduce((sum, row) => sum + row.total, 0) / marksData.length)
     : 0;
@@ -652,7 +671,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
       {isTeachingAccount && selectedClass && selectedSubject && !marksData.length
         && assignedClasses.length > 0 && teacherSubjects.length > 0 && (
           <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-            <p className="font-bold">{t('No students were found in this assigned class and stream.', 'Hakuna wanafunzi waliopatikana kwenye darasa na mkondo uliopangiwa.')}</p>
+            <p className="font-bold">{t('No students were found in this assigned class.', 'Hakuna wanafunzi waliopatikana kwenye darasa ulilopangiwa.')}</p>
             <p className="mt-1 text-xs">{t('Ask the administrator to verify student placement and your class assignment.', 'Mwombe msimamizi akague upangaji wa wanafunzi na mgao wa darasa lako.')}</p>
           </div>
         )}
@@ -672,7 +691,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {visibleRows.map(row => (
+                {classTeacherRows.map(row => (
                   <tr key={`overview-${row.studentId}`}>
                     <td className="p-3 font-semibold text-slate-900 whitespace-nowrap">{row.studentName}</td>
                     {allSubjects.map(subject => {

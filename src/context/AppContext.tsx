@@ -33,7 +33,7 @@ import {
   ROLE_DEFAULT_SCREENS as SHARED_ROLE_DEFAULT_SCREENS,
   ROLE_SCHOOL_RECORD_COLLECTIONS
 } from '../lib/roles';
-import { getTeacherAssignmentScope, hasTeachingAssignments, isTeachingUser, matchesAssignedClass, matchesTeachingSubject } from '../lib/teacherAssignments';
+import { getSchoolClassLevelOptions, getTeacherAssignmentScope, hasTeachingAssignments, isTeachingUser, matchesAssignedClass, matchesTeacherScope, matchesTeachingSubject } from '../lib/teacherAssignments';
 import { applyPublishedExamRecord, recalculateStudentDivision } from '../lib/examReview';
 
 const legacyDemoStorageKeys = [
@@ -1104,11 +1104,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const markAttendance = (newRecords: AttendanceRecord[]) => {
+    const scope = getTeacherAssignmentScope(currentUser, staff, getSchoolClassLevelOptions(school, students.map(student => student.classLevel)));
     const scopedRecords = isTeachingUser(currentUser, staff)
       ? newRecords.filter(record => {
           const student = students.find(item => item.id === record.studentId);
-          const scope = getTeacherAssignmentScope(currentUser, staff);
-          return student && matchesAssignedClass(student, scope.assignedClasses);
+          return student && matchesTeacherScope(student, scope);
         })
       : newRecords;
     setAttendanceRecords(prev => {
@@ -1154,7 +1154,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const saveExamRecord = async (record: ExamRecord): Promise<boolean> => {
     if (isTeachingUser(currentUser, staff)) {
-      const scope = getTeacherAssignmentScope(currentUser, staff);
+      const scope = getTeacherAssignmentScope(currentUser, staff, getSchoolClassLevelOptions(school, students.map(student => student.classLevel)));
       const student = students.find(item => item.id === record.studentId);
       if (!student
         || !matchesAssignedClass(student, scope.assignedClasses)

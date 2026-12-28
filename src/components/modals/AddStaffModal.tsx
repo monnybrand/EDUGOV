@@ -22,8 +22,9 @@ import {
 import { useApp } from '../../context/AppContext';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
 import { apiFetch } from '../../lib/api';
-import { TeacherStaff } from '../../types';
+import { TeacherStaff, TeacherTeachingAssignment } from '../../types';
 import { createSchoolIdentifier, formatSchoolIdentifierExample, getIdentifierSettings } from '../../lib/schoolSettings';
+import { getSchoolClassLevelOptions } from '../../lib/teacherAssignments';
 
 interface AddStaffModalProps {
   isOpen: boolean;
@@ -42,7 +43,7 @@ const AVATAR_PRESETS = [
 ];
 
 export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose }) => {
-  const { t, school, currentUser, staff, addStaff, addNotification } = useApp();
+  const { t, school, currentUser, staff, students, addStaff, addNotification } = useApp();
 
   const [formData, setFormData] = useState({
     fullName: '',
@@ -54,8 +55,6 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
     systemRole: '',
     qualification: '',
     specialization: '',
-    teachingSubjects: '',
-    assignedClasses: '',
     phone: '',
     email: '',
     avatar: '',
@@ -69,6 +68,9 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
 
   const [activeTab, setActiveTab] = useState<'details' | 'photo' | 'account'>('details');
   const [isCreatingAccount, setIsCreatingAccount] = useState(false);
+  const [teachingAssignments, setTeachingAssignments] = useState<TeacherTeachingAssignment[]>([]);
+  const classLevelOptions = getSchoolClassLevelOptions(school, students.map(student => student.classLevel));
+  const availableSubjects = school.availableSubjects || [];
   const usesCurrentLogin = Boolean(
     currentUser?.email
     && formData.email.trim().toLowerCase() === currentUser.email.trim().toLowerCase()
@@ -86,11 +88,10 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
       ...prev,
       role: selectedRole,
       systemRole: selectedRole,
-      teachingSubjects: '',
-      assignedClasses: '',
       qualification: '',
       specialization: ''
     }));
+    setTeachingAssignments([]);
   };
 
   // Handle local image file upload
@@ -125,6 +126,14 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
     }
     if (formData.role === 'Custom Role' && !formData.customRoleName.trim()) {
       addNotification({ title: 'Custom role name required', message: 'Enter the name of the custom role.', type: 'warning' });
+      return;
+    }
+    if (teachingAssignments.some(assignment => !assignment.className || !assignment.subjectName)) {
+      addNotification({
+        title: 'Complete teacher assignments',
+        message: 'Choose both a class level and subject for each assignment row, or remove the incomplete row.',
+        type: 'warning'
+      });
       return;
     }
 
@@ -197,8 +206,13 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
       }
     }
 
-    const subjectsArray = formData.teachingSubjects.split(',').map(s => s.trim()).filter(Boolean);
-    const classesArray = formData.assignedClasses.split(',').map(c => c.trim()).filter(Boolean);
+    const subjectsArray = Array.from(new Set<string>(teachingAssignments.map(assignment => assignment.subjectName)));
+    const classesArray = Array.from(new Set<string>(teachingAssignments.map(assignment => assignment.className)));
+    const exactTeachingAssignments = teachingAssignments.filter((assignment, index, assignments) =>
+      assignments.findIndex(item =>
+        item.className === assignment.className && item.subjectName === assignment.subjectName
+      ) === index
+    );
     const newStaff: Omit<TeacherStaff, 'id'> = {
       staffNumber,
       fullName: formData.fullName.trim(),
@@ -210,9 +224,8 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
       specialization: formData.specialization.trim(),
       teachingSubjects: subjectsArray,
       assignedClasses: classesArray,
-      teachingAssignments: classesArray.flatMap(className =>
-        subjectsArray.map(subjectName => ({ className, subjectName }))
-      ),
+      teachingAssignments: exactTeachingAssignments,
+      classTeacherClasses: [],
       phone: formData.phone.trim(),
       email: formData.email.trim(),
       avatar: formData.avatar,
@@ -518,33 +531,64 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
                 </div>
 
                 {isAcademicTeacher && (
-                  <>
+                  <section className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
                     <div>
-                      <label className="block text-slate-700 font-bold mb-1">
-                        {t("Teaching Subjects (comma separated)", "Masomo ya Kufundisha")}
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Biology, Chemistry"
-                        value={formData.teachingSubjects}
-                        onChange={(e) => setFormData({ ...formData, teachingSubjects: e.target.value })}
-                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600"
-                      />
+                      <p className="font-bold text-slate-800">{t('Class-level subject assignments', 'Mgao wa masomo kwa ngazi ya darasa')}</p>
+                      <p className="mt-1 text-[11px] text-slate-600">
+                        {t('Choose a class level and subject for each row. Each assignment covers all streams in that class.', 'Chagua ngazi ya darasa na somo kwa kila mstari. Kila mgao unahusu mikondo yote ya darasa hilo.')}
+                      </p>
                     </div>
-
-                    <div>
-                      <label className="block text-slate-700 font-bold mb-1">
-                        {t("Assigned Classes (comma separated)", "Madarasa")}
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Form 2, Form 3 Science"
-                        value={formData.assignedClasses}
-                        onChange={(e) => setFormData({ ...formData, assignedClasses: e.target.value })}
-                        className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600"
-                      />
-                    </div>
-                  </>
+                    {teachingAssignments.map((assignment, index) => (
+                      <div key={`${assignment.className}-${assignment.subjectName}-${index}`} className="grid gap-2 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-[1fr_1fr_auto]">
+                        <label className="font-semibold text-slate-700">
+                          {t('Class level (all streams)', 'Ngazi ya darasa (mikondo yote)')}
+                          <select
+                            value={assignment.className}
+                            onChange={event => setTeachingAssignments(current => current.map((item, itemIndex) =>
+                              itemIndex === index ? { ...item, className: event.target.value } : item
+                            ))}
+                            className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal"
+                          >
+                            <option value="">{t('Choose a class level', 'Chagua ngazi ya darasa')}</option>
+                            {classLevelOptions.map(className => <option key={className} value={className}>{className}</option>)}
+                          </select>
+                        </label>
+                        <label className="font-semibold text-slate-700">
+                          {t('Subject', 'Somo')}
+                          <select
+                            value={assignment.subjectName}
+                            onChange={event => setTeachingAssignments(current => current.map((item, itemIndex) =>
+                              itemIndex === index ? { ...item, subjectName: event.target.value } : item
+                            ))}
+                            className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal"
+                          >
+                            <option value="">{t('Choose a subject', 'Chagua somo')}</option>
+                            {availableSubjects.map(subject => <option key={subject} value={subject}>{subject}</option>)}
+                          </select>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setTeachingAssignments(current => current.filter((_, itemIndex) => itemIndex !== index))}
+                          className="self-end rounded-lg border border-rose-200 px-3 py-2 font-bold text-rose-700"
+                        >
+                          {t('Remove', 'Ondoa')}
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={!classLevelOptions.length || !availableSubjects.length}
+                      onClick={() => setTeachingAssignments(current => [...current, { className: '', subjectName: '' }])}
+                      className="rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {t('Add class and subject', 'Ongeza darasa na somo')}
+                    </button>
+                    {(!classLevelOptions.length || !availableSubjects.length) && (
+                      <p className="text-[11px] text-amber-800">
+                        {t('Configure school classes and offered subjects before adding assignments.', 'Panga madarasa na masomo yanayotolewa kabla ya kuongeza mgao.')}
+                      </p>
+                    )}
+                  </section>
                 )}
 
                 <div>

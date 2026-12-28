@@ -17,7 +17,7 @@ import { useApp } from '../../context/AppContext';
 import { Student } from '../../types';
 import { SendSmsModal } from '../modals/SendSmsModal';
 import { hasEntitlement } from '../../lib/packages';
-import { getTeacherAssignmentScope, matchesAssignedClass } from '../../lib/teacherAssignments';
+import { getSchoolClassLevelOptions, getTeacherAssignmentScope, matchesTeacherScope } from '../../lib/teacherAssignments';
 
 export const StudentDirectoryScreen: React.FC = () => {
   const { 
@@ -33,9 +33,13 @@ export const StudentDirectoryScreen: React.FC = () => {
   } = useApp();
   const smsEnabled = hasEntitlement(school.packageName, 'sms');
   const isTeacher = currentUser?.role === 'teacher';
-  const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
+  const assignmentScope = getTeacherAssignmentScope(
+    currentUser,
+    staff,
+    getSchoolClassLevelOptions(school, students.map(student => student.classLevel))
+  );
   const visibleStudents = isTeacher
-    ? students.filter(student => matchesAssignedClass(student, assignmentScope.assignedClasses))
+    ? students.filter(student => matchesTeacherScope(student, assignmentScope))
     : students;
   const visibleClassLevels = Array.from(new Set(visibleStudents.map(student => student.classLevel)));
 

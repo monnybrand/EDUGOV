@@ -32,7 +32,7 @@ import {
   Line 
 } from 'recharts';
 import { useApp } from '../../context/AppContext';
-import { getTeacherAssignmentScope, matchesAssignedClass } from '../../lib/teacherAssignments';
+import { getSchoolClassLevelOptions, getTeacherAssignmentScope, matchesTeacherScope } from '../../lib/teacherAssignments';
 import type { ScreenId } from '../../types';
 
 export const DashboardScreen: React.FC = () => {
@@ -50,9 +50,13 @@ export const DashboardScreen: React.FC = () => {
   } = useApp();
 
   if (currentUser?.role === 'teacher') {
-    const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
+    const assignmentScope = getTeacherAssignmentScope(
+      currentUser,
+      staff,
+      getSchoolClassLevelOptions(school, students.map(student => student.classLevel))
+    );
     const assignedStudents = students.filter(student =>
-      matchesAssignedClass(student, assignmentScope.assignedClasses)
+      matchesTeacherScope(student, assignmentScope)
     );
 
     return (

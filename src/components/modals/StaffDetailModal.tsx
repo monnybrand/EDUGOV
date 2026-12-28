@@ -34,7 +34,11 @@ import { useApp } from '../../context/AppContext';
 import { TeacherStaff, StaffMember, TeacherTeachingAssignment } from '../../types';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
 import { apiFetch } from '../../lib/api';
-import { getSchoolClassOptions } from '../../lib/teacherAssignments';
+import {
+  getClassLevelFromAssignment,
+  getSchoolClassLevelOptions,
+  getSchoolClassOptions
+} from '../../lib/teacherAssignments';
 
 interface StaffDetailModalProps {
   staffMember: TeacherStaff | StaffMember | null;
@@ -82,7 +86,9 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
       const parts = cleanName.split(/\s+/).filter(Boolean);
       const defaultUsername = parts.length > 1 ? `${parts[0][0]}.${parts[parts.length - 1]}` : (parts[0] || 'staff');
       const teachingSubjects = normalizeStringList(isTeacher ? teacherRecord.teachingSubjects : staffRecord.assignedSubjects);
-      const assignedClasses = normalizeStringList(isTeacher ? teacherRecord.assignedClasses : []);
+      const configuredClassLevels = getSchoolClassLevelOptions(school, students.map(student => student.classLevel));
+      const assignedClasses = normalizeStringList(isTeacher ? teacherRecord.assignedClasses : [])
+        .map(className => getClassLevelFromAssignment(className, configuredClassLevels));
       const existingAssignments = Array.isArray(teacherRecord.teachingAssignments)
         ? teacherRecord.teachingAssignments.filter(assignment =>
             assignment
@@ -92,11 +98,20 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
             && assignment.subjectName.trim()
           )
         : [];
-      const teachingAssignments = existingAssignments.length
+      const teachingAssignments = (existingAssignments.length
         ? existingAssignments
         : assignedClasses.flatMap(className =>
             teachingSubjects.map(subjectName => ({ className, subjectName }))
-          );
+          ))
+        .map(assignment => ({
+          ...assignment,
+          className: getClassLevelFromAssignment(assignment.className, configuredClassLevels)
+        }))
+        .filter((assignment, index, assignments) =>
+          assignments.findIndex(item =>
+            item.className === assignment.className && item.subjectName === assignment.subjectName
+          ) === index
+        );
 
       setFormData({
         fullName: staffMember.fullName,
@@ -110,6 +125,7 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
         teachingSubjects,
         assignedClasses,
         teachingAssignments,
+        classTeacherClasses: normalizeStringList(teacherRecord.classTeacherClasses),
         status: isTeacher ? (staffMember as TeacherStaff).status || 'Active' : 'Active',
         avatar: staffMember.avatar,
         username: (staffMember as any).username || defaultUsername,
@@ -122,7 +138,7 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
       setSmsSent(false);
       setSmsText(`${school.name}: Your staff profile is recorded. Contact the school administrator to arrange secure portal access.`);
     }
-  }, [staffMember, school.name]);
+  }, [staffMember, school, students]);
 
   if (!isOpen || !staffMember) return null;
 
@@ -145,8 +161,18 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
     ...configuredClasses,
     ...students.map(student => `${student.classLevel} ${student.stream}`.trim()).filter(Boolean)
   ]));
+  const configuredClassLevels = getSchoolClassLevelOptions(school, students.map(student => student.classLevel));
   const availableSubjects = school.availableSubjects || [];
   const editAssignments = (formData.teachingAssignments || []) as TeacherTeachingAssignment[];
+  const classLevelOptions = Array.from(new Set([
+    ...configuredClassLevels,
+    ...assignedClasses.map(className => getClassLevelFromAssignment(className, configuredClassLevels)),
+    ...editAssignments.map(assignment => getClassLevelFromAssignment(assignment.className, configuredClassLevels))
+  ]));
+  const classTeacherOptions = Array.from(new Set([
+    ...classOptions,
+    ...normalizeStringList(formData.classTeacherClasses)
+  ]));
   const currentAvatar = formData.avatar || staffMember.avatar || AVATAR_PRESETS[0];
 
   const updateTeachingAssignment = (
@@ -241,11 +267,11 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
       return;
     }
     if (assignmentWasEdited && editedAssignments.some(assignment =>
-      !classOptions.includes(assignment.className) || !availableSubjects.includes(assignment.subjectName)
+      !classLevelOptions.includes(assignment.className) || !availableSubjects.includes(assignment.subjectName)
     )) {
       addNotification({
         title: 'Check teacher assignments',
-        message: 'Assignments must use a configured school class and a subject the school currently offers.',
+        message: 'Assignments must use a configured class level and a subject the school currently offers.',
         type: 'warning'
       });
       return;
@@ -257,7 +283,8 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
           ...formData,
           teachingAssignments,
           assignedClasses: Array.from(new Set(teachingAssignments.map(assignment => assignment.className))),
-          teachingSubjects: Array.from(new Set(teachingAssignments.map(assignment => assignment.subjectName)))
+          teachingSubjects: Array.from(new Set(teachingAssignments.map(assignment => assignment.subjectName))),
+          classTeacherClasses: normalizeStringList(formData.classTeacherClasses)
         }
       : formData;
     try {
@@ -699,7 +726,7 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
                     <div>
                       <h3 className="font-bold text-slate-900">{t('Class and subject assignments', 'Madarasa na masomo aliyopangiwa')}</h3>
                       <p className="mt-1 text-[11px] text-slate-600">
-                        {t('Choose a configured class and a subject this school offers. Teachers can enter marks only for these pairs.', 'Chagua darasa na somo linalotolewa na shule. Walimu wataingiza alama kwa mgao huu pekee.')}
+                        {t('Choose a class level and a subject this school offers. A subject assignment covers every stream in that class.', 'Chagua ngazi ya darasa na somo linalotolewa na shule. Mgao wa somo unahusu mikondo yote ya darasa hilo.')}
                       </p>
                     </div>
                     <button
@@ -716,17 +743,17 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
                   {editAssignments.map((assignment, index) => (
                     <div key={`${assignment.className}-${assignment.subjectName}-${index}`} className="grid gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[1fr_1fr_auto]">
                       <label className="font-semibold text-slate-700">
-                        {t('Class / stream', 'Darasa / mkondo')}
+                        {t('Class level (all streams)', 'Ngazi ya darasa (mikondo yote)')}
                         <select
                           value={assignment.className}
                           onChange={event => updateTeachingAssignment(index, { className: event.target.value })}
                           className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal"
                         >
                           <option value="">{t('Choose a class', 'Chagua darasa')}</option>
-                          {!classOptions.includes(assignment.className) && assignment.className && (
+                          {!classLevelOptions.includes(assignment.className) && assignment.className && (
                             <option value={assignment.className}>{assignment.className} ({t('previous assignment', 'mgao wa awali')})</option>
                           )}
-                          {classOptions.map(className => <option key={className} value={className}>{className}</option>)}
+                          {classLevelOptions.map(className => <option key={className} value={className}>{className}</option>)}
                         </select>
                       </label>
                       <label className="font-semibold text-slate-700">
@@ -758,14 +785,14 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
                       </button>
                     </div>
                   ))}
-                  {(!classOptions.length || !availableSubjects.length) && (
+                  {(!classLevelOptions.length || !availableSubjects.length) && (
                     <p className="rounded-lg bg-amber-50 p-3 text-[11px] text-amber-800">
                       {t('Configure the school classes and select subjects offered before assigning this teacher.', 'Panga madarasa ya shule na uchague masomo yanayotolewa kabla ya kumpangia mwalimu.')}
                     </p>
                   )}
                   <button
                     type="button"
-                    disabled={!classOptions.length || !availableSubjects.length}
+                    disabled={!classLevelOptions.length || !availableSubjects.length}
                     onClick={() => {
                       setAssignmentWasEdited(true);
                       setFormData(current => ({
@@ -778,8 +805,45 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
                     }}
                     className="rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {t('Add class and subject', 'Ongeza darasa na somo')}
+                    {t('Add class-level subject assignment', 'Ongeza mgao wa somo kwa darasa')}
                   </button>
+                  {classTeacherOptions.length > 0 && (
+                    <fieldset className="space-y-2 border-t border-emerald-200 pt-4">
+                      <legend className="px-1 font-bold text-slate-900">
+                        {t('Class teacher streams (optional)', 'Mikondo ya ualimu wa darasa (hiari)')}
+                      </legend>
+                      <p className="text-[11px] text-slate-600">
+                        {t('Select only the specific streams where this staff member is the class teacher. This is separate from subject assignments.', 'Chagua mikondo maalum tu ambayo mwalimu huyu ni mwalimu wa darasa. Huu ni mgao tofauti na masomo.')}
+                      </p>
+                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {classTeacherOptions.map(className => {
+                          const selectedClassTeacherClasses = normalizeStringList(formData.classTeacherClasses);
+                          return (
+                            <label key={className} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white p-2 text-sm text-slate-700">
+                              <input
+                                type="checkbox"
+                                checked={selectedClassTeacherClasses.includes(className)}
+                                onChange={event => {
+                                  setAssignmentWasEdited(true);
+                                  setFormData(current => {
+                                    const currentClasses = normalizeStringList(current.classTeacherClasses);
+                                    return {
+                                      ...current,
+                                      classTeacherClasses: event.target.checked
+                                        ? Array.from(new Set([...currentClasses, className]))
+                                        : currentClasses.filter(item => item !== className)
+                                    };
+                                  });
+                                }}
+                                className="accent-emerald-700"
+                              />
+                              <span>{className}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  )}
                 </section>
               )}
 

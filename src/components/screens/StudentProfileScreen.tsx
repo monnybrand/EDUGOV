@@ -37,7 +37,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { SendSmsModal } from '../modals/SendSmsModal';
 import { hasEntitlement } from '../../lib/packages';
-import { getTeacherAssignmentScope, matchesAssignedClass } from '../../lib/teacherAssignments';
+import { getSchoolClassLevelOptions, getTeacherAssignmentScope, matchesTeacherScope } from '../../lib/teacherAssignments';
 
 export const StudentProfileScreen: React.FC = () => {
   const { 
@@ -60,7 +60,11 @@ export const StudentProfileScreen: React.FC = () => {
   const [showSmsModal, setShowSmsModal] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const isTeacher = currentUser?.role === 'teacher';
-  const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
+  const assignmentScope = getTeacherAssignmentScope(
+    currentUser,
+    staff,
+    getSchoolClassLevelOptions(school, students.map(item => item.classLevel))
+  );
 
   // Fallback to first student if not selected
   const student = selectedStudent || students[0];
@@ -146,7 +150,7 @@ export const StudentProfileScreen: React.FC = () => {
     });
   }, [student.id]);
 
-  if (isTeacher && !matchesAssignedClass(student, assignmentScope.assignedClasses)) {
+  if (isTeacher && !matchesTeacherScope(student, assignmentScope)) {
     return (
       <div role="alert" className="m-6 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
         <p className="font-bold">This student is outside your assigned classes.</p>
