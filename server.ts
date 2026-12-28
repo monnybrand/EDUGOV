@@ -27,7 +27,7 @@ import {
 import { getPackageEntitlements, normalizePackageName } from './src/lib/packages';
 import { normalizeSchoolSystemRole } from './src/lib/roles';
 import { buildPortalUsername, normalizePortalText } from './src/lib/studentPortal';
-import { getExamSubmissionId } from './src/lib/examReview';
+import { formatExamReviewAuditDetails, getExamSubmissionId } from './src/lib/examReview';
 import type { ExamRecord } from './src/types';
 
 const app = express();
@@ -972,7 +972,11 @@ app.post('/api/academic/exam-review', async (request: Request, response: Respons
     payload: {
       id: `audit_${crypto.randomUUID()}`,
       action: decision === 'approve' ? 'Exam marks approved' : 'Exam marks rejected',
-      details: `${records.length} exam marks ${decision === 'approve' ? 'approved' : 'returned'} for submission ${submissionId}.`,
+      details: formatExamReviewAuditDetails(
+        records.length,
+        decision,
+        records[0].payload as Partial<ExamRecord>
+      ),
       actor: reviewer,
       time: reviewedAt
     },

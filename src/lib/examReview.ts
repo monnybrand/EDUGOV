@@ -63,6 +63,61 @@ type ExamSubmissionFields = Pick<
   'year' | 'term' | 'examType' | 'classLevel' | 'stream' | 'subjectCode' | 'subjectName'
 >;
 
+type ExamReviewAuditContext = {
+  year?: number;
+  term?: string;
+  examType?: string;
+  classLevel?: string;
+  stream?: string;
+  subjectName?: string;
+};
+
+export const formatExamReviewAuditDetails = (
+  count: number,
+  decision: 'approve' | 'reject',
+  context: ExamReviewAuditContext
+): string => {
+  const subject = context.subjectName?.trim();
+  const className = [context.classLevel, context.stream].filter(Boolean).join(' ').trim();
+  const assessment = [context.term, context.examType, context.year]
+    .filter(value => value !== undefined && value !== null && String(value).trim())
+    .join(', ');
+  const action = decision === 'approve' ? 'approved' : 'returned for correction';
+  const quantity = `${count} exam mark${count === 1 ? '' : 's'} ${action}`;
+  const description = [
+    subject ? `: ${subject}` : '',
+    className ? ` for ${className}` : '',
+    assessment ? ` (${assessment})` : ''
+  ].join('');
+  return description
+    ? `${quantity}${description}.`
+    : `${quantity} after academic review.`;
+};
+
+export const formatLegacyExamReviewAuditDetails = (details: string): string => {
+  const match = details.match(/^(\d+)\s+exam marks\s+(approved|returned)\s+for submission\s+(.+)\.$/i);
+  if (!match) return details;
+
+  const count = Number(match[1]);
+  const decision = match[2].toLowerCase() === 'approved' ? 'approve' : 'reject';
+  try {
+    const submission = JSON.parse(match[3]) as unknown;
+    if (!Array.isArray(submission)) {
+      return formatExamReviewAuditDetails(count, decision, {});
+    }
+    return formatExamReviewAuditDetails(count, decision, {
+      year: typeof submission[1] === 'number' ? submission[1] : undefined,
+      term: typeof submission[2] === 'string' ? submission[2] : undefined,
+      examType: typeof submission[3] === 'string' ? submission[3] : undefined,
+      classLevel: typeof submission[4] === 'string' ? submission[4] : undefined,
+      stream: typeof submission[5] === 'string' ? submission[5] : undefined,
+      subjectName: typeof submission[7] === 'string' ? submission[7] : undefined
+    });
+  } catch {
+    return formatExamReviewAuditDetails(count, decision, {});
+  }
+};
+
 export const getExamSubmissionId = (
   record: ExamSubmissionFields,
   submittedById: string

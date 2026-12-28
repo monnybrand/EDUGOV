@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ExamRecord, Student } from '../types';
 import { INITIAL_STUDENTS } from '../data/initialData';
-import { applyPublishedExamRecord, calculateTanzaniaDivision, getExamSubmissionId } from './examReview';
+import {
+  applyPublishedExamRecord,
+  calculateTanzaniaDivision,
+  formatExamReviewAuditDetails,
+  formatLegacyExamReviewAuditDetails,
+  getExamSubmissionId
+} from './examReview';
 
 const record: ExamRecord = {
   id: 'terminal-english-student-1',
@@ -31,6 +37,17 @@ test('submission identifiers group the same assessment and separate teachers', (
   assert.equal(getExamSubmissionId(record, 'teacher-1'), getExamSubmissionId(record, 'teacher-1'));
   assert.notEqual(getExamSubmissionId(record, 'teacher-1'), getExamSubmissionId(record, 'teacher-2'));
   assert.notEqual(getExamSubmissionId(record, 'teacher-1'), getExamSubmissionId({ ...record, stream: 'B' }, 'teacher-1'));
+});
+
+test('exam review audit details show assessment context without submission identifiers', () => {
+  const legacyDetails = '1 exam marks approved for submission ["8975aa0f-b790-4e18-addd-5ea000b71b06",2026,"Term 1","Terminal 1","Form 1","kino a","","English Language"].';
+  const formattedLegacy = formatLegacyExamReviewAuditDetails(legacyDetails);
+  assert.equal(
+    formattedLegacy,
+    '1 exam mark approved: English Language for Form 1 kino a (Term 1, Terminal 1, 2026).'
+  );
+  assert.equal(formattedLegacy.includes('8975aa0f-b790-4e18-addd-5ea000b71b06'), false);
+  assert.equal(formatExamReviewAuditDetails(2, 'reject', record), '2 exam marks returned for correction: English for Form 1 A (Term 1, Terminal 1, 2026).');
 });
 
 test('only approved marks update the student academic summary', () => {
