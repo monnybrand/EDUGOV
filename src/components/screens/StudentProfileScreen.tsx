@@ -38,6 +38,7 @@ import { useApp } from '../../context/AppContext';
 import { SendSmsModal } from '../modals/SendSmsModal';
 import { hasEntitlement } from '../../lib/packages';
 import { getSchoolClassLevelOptions, getTeacherAssignmentScope, matchesTeacherScope } from '../../lib/teacherAssignments';
+import { summarizeStudentAttendance } from '../../lib/attendance';
 
 export const StudentProfileScreen: React.FC = () => {
   const { 
@@ -49,6 +50,7 @@ export const StudentProfileScreen: React.FC = () => {
     setActiveReceipt,
     transactions,
     examRecords,
+    attendanceRecords,
     updateStudent,
     addNotification,
     currentUser,
@@ -84,6 +86,15 @@ export const StudentProfileScreen: React.FC = () => {
   }
 
   const studentTransactions = (transactions || []).filter(t => t.studentId === student.id || t.gepgControlNumber === student.gepgControlNumber);
+  const studentAttendanceRecords = attendanceRecords.filter(record => record.studentId === student.id);
+  const attendanceSummary = studentAttendanceRecords.length > 0
+    ? summarizeStudentAttendance(studentAttendanceRecords)
+    : {
+        attendanceRate: student.attendanceRate ?? 0,
+        daysPresent: student.daysPresent ?? 0,
+        daysExcused: student.daysExcused ?? 0,
+        daysAbsent: student.daysAbsent ?? 0
+      };
 
   // Subject marks for radar & charts
   const radarData = (student.subjects || []).map(s => ({
@@ -261,7 +272,7 @@ export const StudentProfileScreen: React.FC = () => {
             </div>
             <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
               <span className="text-[10px] text-slate-400 uppercase font-semibold">{t("Attendance", "Mahudhurio")}</span>
-              <p className="text-lg font-black text-blue-400 font-mono">{student.attendanceRate ?? 100}%</p>
+              <p className="text-lg font-black text-blue-400 font-mono">{attendanceSummary.attendanceRate}%</p>
             </div>
             {!isTeacher && <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
               <span className="text-[10px] text-slate-400 uppercase font-semibold">{t("Fee Status", "Ada")}</span>
@@ -501,19 +512,19 @@ export const StudentProfileScreen: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 text-center">
                 <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
                   <span className="text-slate-500 font-semibold">{t("Overall Attendance", "Mahudhurio")}</span>
-                  <p className="text-2xl font-black text-emerald-800 font-mono mt-1">{student.attendanceRate}%</p>
+                  <p className="text-2xl font-black text-emerald-800 font-mono mt-1">{attendanceSummary.attendanceRate}%</p>
                 </div>
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
                   <span className="text-slate-500 font-semibold">{t("Days Present", "Siku Alizohudhuria")}</span>
-                  <p className="text-2xl font-black text-slate-900 font-mono mt-1">{student.daysPresent}</p>
+                  <p className="text-2xl font-black text-slate-900 font-mono mt-1">{attendanceSummary.daysPresent}</p>
                 </div>
                 <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl">
                   <span className="text-slate-500 font-semibold">{t("Excused Absences", "Uduru wa Ruhusa")}</span>
-                  <p className="text-2xl font-black text-amber-800 font-mono mt-1">{student.daysExcused}</p>
+                  <p className="text-2xl font-black text-amber-800 font-mono mt-1">{attendanceSummary.daysExcused}</p>
                 </div>
                 <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl">
                   <span className="text-slate-500 font-semibold">{t("Unexcused Absences", "Kutohudhuria")}</span>
-                  <p className="text-2xl font-black text-rose-800 font-mono mt-1">{student.daysAbsent}</p>
+                  <p className="text-2xl font-black text-rose-800 font-mono mt-1">{attendanceSummary.daysAbsent}</p>
                 </div>
               </div>
 
