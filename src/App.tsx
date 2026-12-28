@@ -48,7 +48,8 @@ const AppContent: React.FC = () => {
     getDefaultScreenForRole,
     navigateTo,
     t,
-    school
+    school,
+    authInitializing
   } = useApp();
 
   React.useEffect(() => {
@@ -138,6 +139,17 @@ const AppContent: React.FC = () => {
         return <DashboardScreen />;
     }
   };
+
+  if (authInitializing) {
+    return (
+      <main className="h-screen h-[100dvh] flex items-center justify-center bg-slate-950 text-white">
+        <div className="flex items-center gap-3 text-sm font-semibold">
+          <span className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-300 border-t-transparent" />
+          {t('Restoring your secure session...', 'Inarejesha kipindi chako salama...')}
+        </div>
+      </main>
+    );
+  }
 
   // Full-bleed portal screens without internal school sidebar
   if (activeScreen === 'login' || activeScreen === 'school_registration' || activeScreen === 'system_owner') {

@@ -75,10 +75,11 @@ interface AppContextType {
   goBack: () => void;
   canGoBack: boolean;
   currentUser: User | null;
+  authInitializing: boolean;
   databaseStatus: 'connecting' | 'connected' | 'unavailable';
   enterLocalWorkspace: () => void;
   setCurrentUser: (user: User | null) => void;
-  loginWithEmail: (email: string, password?: string) => Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean }>;
+  loginWithEmail: (email: string, password?: string, restoreSession?: boolean) => Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean }>;
   signUpSchoolOwner: (fullName: string, email: string, password: string, schoolName: string) => Promise<{ success: boolean; needsEmailConfirmation: boolean; error?: string }>;
   logout: () => void;
   language: Language;
@@ -157,6 +158,30 @@ interface NavigationEntry {
   studentId: string;
 }
 
+const sessionNavigationStorageKey = 'tsms-session-navigation-v1';
+const knownScreens: ScreenId[] = [
+  'login', 'school_registration', 'system_owner', 'subscription', 'payment_settings',
+  'school_setup', 'dashboard', 'student_directory', 'student_profile', 'register_student',
+  'academic_performance', 'academic_marks_review', 'student_progression', 'exam_marks_entry',
+  'attendance_tracking', 'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments',
+  'ministry_reporting', 'staff_management', 'library', 'security_audit'
+];
+
+const getSavedNavigation = (): { screen: ScreenId; studentId: string } | null => {
+  try {
+    const saved = window.sessionStorage.getItem(sessionNavigationStorageKey);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved) as { screen?: unknown; studentId?: unknown };
+    if (typeof parsed.screen !== 'string' || !knownScreens.includes(parsed.screen as ScreenId)) return null;
+    return {
+      screen: parsed.screen as ScreenId,
+      studentId: typeof parsed.studentId === 'string' ? parsed.studentId : ''
+    };
+  } catch {
+    return null;
+  }
+};
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeScreen, setActiveScreen] = useState<ScreenId>('login');
   const [canGoBack, setCanGoBack] = useState(false);
@@ -164,6 +189,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const navigationIndex = useRef(0);
   const nextNavigationId = useRef(1);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authInitializing, setAuthInitializing] = useState(Boolean(supabase));
+  const sessionRestoreStarted = useRef(false);
   const [databaseStatus, setDatabaseStatus] = useState<'connecting' | 'connected' | 'unavailable'>('connecting');
   const [databaseLoaded, setDatabaseLoaded] = useState(false);
   const [language, setLanguage] = useState<Language>('en');
@@ -182,6 +209,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeReceipt, setActiveReceipt] = useState<PaymentTransaction | null>(null);
   const [activeReportCardStudent, setActiveReportCardStudent] = useState<Student | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+
+  useEffect(() => {
+    if (!currentUser || activeScreen === 'login') return;
+    try {
+      window.sessionStorage.setItem(sessionNavigationStorageKey, JSON.stringify({
+        screen: activeScreen,
+        studentId: selectedStudentId
+      }));
+    } catch {
+      // Session restoration is best-effort when browser storage is unavailable.
+    }
+  }, [activeScreen, currentUser, selectedStudentId]);
 
   useEffect(() => {
     window.history.replaceState({ tsmsNavigationId: 0 }, '');
@@ -337,16 +376,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return ROLE_PERMISSIONS[role] || ['login'];
   };
 
-  const isScreenAllowed = (screen: ScreenId, role?: UserRole): boolean => {
+  const isScreenAllowed = (
+    screen: ScreenId,
+    role?: UserRole,
+    user: User | null = currentUser,
+    staffMembers: TeacherStaff[] = staff,
+    schoolInfo: SchoolInfo = school
+  ): boolean => {
+    if (!knownScreens.includes(screen)) return false;
     if (screen === 'login') return true;
     if (!role) return false;
     const allowed = ROLE_PERMISSIONS[role] || [];
-    const assignedTeacher = hasTeachingAssignments(currentUser, staff);
+    const assignedTeacher = hasTeachingAssignments(user, staffMembers)
+      || getTeacherAssignmentScope(user, staffMembers).classTeacherClasses.length > 0;
     const teacherDutyScreen = ['student_directory', 'student_profile', 'academic_performance', 'exam_marks_entry', 'attendance_tracking'].includes(screen);
     if (!allowed.includes(screen) && !(role === 'academic_master' && assignedTeacher && teacherDutyScreen)) return false;
     if (role === 'system_owner') return true;
 
-    const packageName = normalizePackageName(school.packageName);
+    const packageName = normalizePackageName(schoolInfo.packageName);
     let entitlementRequired: Parameters<typeof hasEntitlement>[1] | null = null;
     if (screen === 'attendance_tracking') entitlementRequired = 'attendance';
     if (screen === 'exam_marks_entry') entitlementRequired = 'examMarks';
@@ -436,14 +483,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (navigationIndex.current > 0) window.history.back();
   };
 
-  const loginWithEmail = async (email: string, password?: string): Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean }> => {
-    if (!supabase || !password) return { success: false, targetScreen: 'login', role: 'teacher', error: 'Supabase is not configured or the password is missing.' };
+  const loginWithEmail = async (
+    email: string,
+    password?: string,
+    restoreSession = false
+  ): Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean }> => {
+    if (!supabase) return { success: false, targetScreen: 'login', role: 'teacher', error: 'Supabase is not configured.' };
 
     let authData: Awaited<ReturnType<typeof supabase.auth.signInWithPassword>>['data'] | null = null;
     let authError: Awaited<ReturnType<typeof supabase.auth.signInWithPassword>>['error'] = null;
     let portalSession: { mustChangePassword?: boolean; schoolId?: string; studentId?: string } | null = null;
 
-    if (!email.trim().includes('@')) {
+    if (restoreSession) {
+      const sessionResult = await supabase.auth.getSession();
+      authError = sessionResult.error;
+      authData = sessionResult.data.session
+        ? { user: sessionResult.data.session.user, session: sessionResult.data.session }
+        : null;
+    } else if (!password) {
+      return { success: false, targetScreen: 'login', role: 'teacher', error: 'The password is missing.' };
+    } else if (!email.trim().includes('@')) {
       const response = await apiFetch('/api/auth/portal/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -491,7 +550,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (data.user.user_metadata?.role === 'system_owner') {
       const role: UserRole = 'system_owner';
-      setCurrentUser({
+      const ownerUser: User = {
         id: data.user.id,
         name: data.user.user_metadata?.full_name || data.user.email?.split('@')[0] || 'System Owner',
         email: data.user.email || email.trim(),
@@ -499,15 +558,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         role,
         roleTitle: 'System Owner',
         avatar: data.user.user_metadata?.avatar_url || ''
-      });
-      resetNavigation('system_owner');
-      setAuditLogs(prev => [{
-        id: `audit_${Date.now()}`,
-        action: 'Login',
-        details: 'System owner signed in',
-        actor: data.user.email || email.trim(),
-        time: new Date().toLocaleString()
-      }, ...prev].slice(0, 500));
+      };
+      setCurrentUser(ownerUser);
+      const savedNavigation = restoreSession ? getSavedNavigation() : null;
+      const destination = savedNavigation
+        && isScreenAllowed(savedNavigation.screen, role, ownerUser, [], INITIAL_SCHOOL)
+        ? savedNavigation
+        : { screen: 'system_owner' as const, studentId: '' };
+      resetNavigation(destination.screen, destination.studentId);
+      if (!restoreSession) {
+        setAuditLogs(prev => [{
+          id: `audit_${Date.now()}`,
+          action: 'Login',
+          details: 'System owner signed in',
+          actor: data.user.email || email.trim(),
+          time: new Date().toLocaleString()
+        }, ...prev].slice(0, 500));
+      }
       return { success: true, targetScreen: 'system_owner', role };
     }
 
@@ -686,7 +753,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       || (typeof data.user.user_metadata?.student_id === 'string' ? data.user.user_metadata.student_id : '')
     );
     const targetScreen = getDefaultScreenForRole(role);
-    setCurrentUser({
+    const restoredUser: User = {
       id: data.user.id,
       name: data.user.user_metadata?.full_name || data.user.email?.split('@')[0] || 'School user',
       email: data.user.email || email.trim(),
@@ -699,17 +766,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       studentId: portalSession?.studentId || (typeof data.user.user_metadata?.student_id === 'string'
         ? data.user.user_metadata.student_id
         : undefined)
-    });
+    };
+    setCurrentUser(restoredUser);
     const mustChangePassword = portalSession?.mustChangePassword
       ?? data.user.user_metadata?.must_change_password === true;
-    resetNavigation(mustChangePassword ? 'login' : targetScreen);
-    setAuditLogs(prev => [{
-      id: `audit_${Date.now()}`,
-      action: 'Login',
-      details: `Signed in to ${schoolName} as ${role}`,
-      actor: data.user.email || email.trim(),
-      time: new Date().toLocaleString()
-    }, ...prev].slice(0, 500));
+    const savedNavigation = restoreSession && !mustChangePassword ? getSavedNavigation() : null;
+    const destination = savedNavigation
+      && isScreenAllowed(savedNavigation.screen, role, restoredUser, loadedStaff, {
+        ...INITIAL_SCHOOL,
+        ...(schoolProfile || {}),
+        packageName: normalizePackageName(schoolProfile?.packageName),
+        id: membership.school_id,
+        name: schoolName
+      })
+      ? savedNavigation
+      : { screen: mustChangePassword ? 'login' as const : targetScreen, studentId: '' };
+    resetNavigation(destination.screen, destination.studentId);
+    if (!restoreSession) {
+      setAuditLogs(prev => [{
+        id: `audit_${Date.now()}`,
+        action: 'Login',
+        details: `Signed in to ${schoolName} as ${role}`,
+        actor: data.user.email || email.trim(),
+        time: new Date().toLocaleString()
+      }, ...prev].slice(0, 500));
+    }
     return {
       success: true,
       targetScreen,
@@ -825,10 +906,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }, ...prev].slice(0, 500));
     }
     void supabase?.auth.signOut();
+    try {
+      window.sessionStorage.removeItem(sessionNavigationStorageKey);
+    } catch {
+      // Signing out must still work when browser storage is unavailable.
+    }
     if (supabase) clearSchoolScopedState();
     else setCurrentUser(null);
     resetNavigation('login');
   };
+
+  useEffect(() => {
+    if (!supabase || sessionRestoreStarted.current) return;
+    sessionRestoreStarted.current = true;
+
+    void (async () => {
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (!data.session?.user) return;
+
+        const result = await loginWithEmail(data.session.user.email || '', undefined, true);
+        if (!result.success) {
+          addNotification({
+            title: 'Session could not be restored',
+            message: result.error || 'Please sign in again to continue.',
+            type: 'warning'
+          });
+        }
+      } catch (error) {
+        addNotification({
+          title: 'Session could not be restored',
+          message: error instanceof Error ? error.message : 'Please sign in again to continue.',
+          type: 'warning'
+        });
+      } finally {
+        setAuthInitializing(false);
+      }
+    })();
+  }, []);
 
   const t = (enText: string, swText: string) => {
     return language === 'sw' ? swText : enText;
@@ -1401,6 +1517,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       goBack,
       canGoBack,
       currentUser,
+      authInitializing,
       databaseStatus,
       enterLocalWorkspace,
       setCurrentUser,
