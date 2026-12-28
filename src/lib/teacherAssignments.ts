@@ -10,9 +10,7 @@ export const getTeacherAssignmentScope = (
   currentUser: User | null,
   staff: TeacherStaff[]
 ): TeacherAssignmentScope => {
-  if (!currentUser || currentUser.role !== 'teacher') {
-    return { assignedClasses: [], teachingSubjects: [], classTeacherClasses: [] };
-  }
+  if (!currentUser) return { assignedClasses: [], teachingSubjects: [], classTeacherClasses: [] };
   const member = staff.find(item =>
     item.email?.trim().toLowerCase() === currentUser.email.trim().toLowerCase()
   );
@@ -27,6 +25,20 @@ export const getTeacherAssignmentScope = (
     classTeacherClasses: member?.classTeacherClasses || []
   };
 };
+
+export const hasTeachingAssignments = (
+  currentUser: User | null,
+  staff: TeacherStaff[]
+): boolean => {
+  const scope = getTeacherAssignmentScope(currentUser, staff);
+  return scope.assignedClasses.length > 0 && scope.teachingSubjects.length > 0;
+};
+
+export const isTeachingUser = (
+  currentUser: User | null,
+  staff: TeacherStaff[]
+): boolean => currentUser?.role === 'teacher'
+  || (currentUser?.role === 'academic_master' && hasTeachingAssignments(currentUser, staff));
 
 export const matchesAssignedClass = (
   student: Student,

@@ -40,10 +40,18 @@ export const INITIAL_SCHOOL: SchoolInfo = {
 };
 
 export const TANZANIA_EDUCATION_LEVELS = [
+  'Nursery / Pre-primary',
+  'Pre-primary and Primary',
   'Primary',
   'Secondary (O-Level)',
   'High School (A-Level)',
-  'Combined O & A Level'
+  'Primary and Secondary',
+  'Primary, O-Level and A-Level',
+  'Pre-primary, Primary and Secondary',
+  'Combined O & A Level',
+  'Nursery, Primary and Secondary',
+  'All Levels',
+  'Other / Custom'
 ] as const;
 
 export const TANZANIA_STREAM_OPTIONS = [

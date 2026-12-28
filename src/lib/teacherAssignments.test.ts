@@ -3,11 +3,14 @@ import test from 'node:test';
 import { getTanzaniaSubjects } from '../data/tanzaniaSubjects';
 import type { TeacherStaff, User } from '../types';
 import {
+  hasTeachingAssignments,
   getTeacherClassLevels,
   getSchoolClassOptions,
   getTeacherAssignmentScope,
-  getTeacherSubjectsForClass
+  getTeacherSubjectsForClass,
+  isTeachingUser
 } from './teacherAssignments';
+import { getTanzaniaClassLevels } from './tanzaniaEducation';
 
 const teacher: TeacherStaff = {
   id: 'staff-1',
@@ -49,6 +52,15 @@ test('class-subject assignments scope teachers to only their assigned pairs', ()
   assert.deepEqual(getTeacherSubjectsForClass('Form 3 A', teacher.teachingAssignments || [], teacher.teachingSubjects), []);
 });
 
+test('administrator and academic-master logins can use linked teacher assignments without another account', () => {
+  const administrator = { ...user, role: 'admin' as const, roleTitle: 'School Administrator' };
+  const academicMaster = { ...user, role: 'academic_master' as const, roleTitle: 'Academic Master' };
+  assert.equal(isTeachingUser(administrator, [teacher]), false);
+  assert.equal(hasTeachingAssignments(administrator, [teacher]), true);
+  assert.equal(isTeachingUser(academicMaster, [teacher]), true);
+  assert.deepEqual(getTeacherAssignmentScope(administrator, [teacher]).assignedClasses, ['Form 1 A', 'Form 2 B']);
+});
+
 test('school class options include configured streams without duplicates', () => {
   assert.deepEqual(getSchoolClassOptions({
     classes: [
@@ -81,4 +93,11 @@ test('subject catalogue includes the selected curriculum level and combined scho
   assert.ok(combined.includes('Basic Mathematics'));
   assert.ok(combined.includes('General Studies'));
   assert.equal(new Set(combined).size, combined.length);
+});
+
+test('education stages generate default class levels and pre-primary subjects', () => {
+  assert.deepEqual(getTanzaniaClassLevels('Nursery / Pre-primary'), ['Pre-primary']);
+  assert.equal(getTanzaniaClassLevels('Primary and Secondary').length, 11);
+  assert.ok(getTanzaniaSubjects('Nursery / Pre-primary').includes('Numeracy'));
+  assert.equal(getTanzaniaClassLevels('Other / Custom').length, 0);
 });

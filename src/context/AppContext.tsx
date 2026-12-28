@@ -33,8 +33,8 @@ import {
   ROLE_DEFAULT_SCREENS as SHARED_ROLE_DEFAULT_SCREENS,
   ROLE_SCHOOL_RECORD_COLLECTIONS
 } from '../lib/roles';
-import { getTeacherAssignmentScope, matchesAssignedClass, matchesTeachingSubject } from '../lib/teacherAssignments';
-import { applyPublishedExamRecord } from '../lib/examReview';
+import { getTeacherAssignmentScope, hasTeachingAssignments, isTeachingUser, matchesAssignedClass, matchesTeachingSubject } from '../lib/teacherAssignments';
+import { applyPublishedExamRecord, recalculateStudentDivision } from '../lib/examReview';
 
 const legacyDemoStorageKeys = [
   'sims-demo-school-v1',
@@ -341,7 +341,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (screen === 'login') return true;
     if (!role) return false;
     const allowed = ROLE_PERMISSIONS[role] || [];
-    if (!allowed.includes(screen)) return false;
+    const assignedTeacher = hasTeachingAssignments(currentUser, staff);
+    const teacherDutyScreen = ['student_directory', 'student_profile', 'academic_performance', 'exam_marks_entry', 'attendance_tracking'].includes(screen);
+    if (!allowed.includes(screen) && !(role === 'academic_master' && assignedTeacher && teacherDutyScreen)) return false;
     if (role === 'system_owner') return true;
 
     const packageName = normalizePackageName(school.packageName);
@@ -643,11 +645,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .filter(Boolean);
     const loadedStudents = recordsFor('students') as Student[];
     const loadedExamRecords = recordsFor('examRecords') as ExamRecord[];
+    const loadedStaff = recordsFor('staff') as TeacherStaff[];
+    if (role === 'academic_master') {
+      try {
+        const response = await apiFetch(`/api/teacher/assignment?schoolId=${encodeURIComponent(membership.school_id)}`);
+        if (response.ok) {
+          const assignmentData = await response.json() as { staff?: TeacherStaff };
+          if (assignmentData.staff) loadedStaff.push(assignmentData.staff);
+        } else if (response.status !== 404) {
+          const errorData = await response.json().catch(() => ({}));
+          addNotification({
+            title: 'Teaching assignments unavailable',
+            message: errorData.error || 'Your optional teaching assignments could not be loaded.',
+            type: 'warning'
+          });
+        }
+      } catch {
+        addNotification({
+          title: 'Teaching assignments unavailable',
+          message: 'Your academic account signed in, but optional teaching assignments could not be loaded.',
+          type: 'warning'
+        });
+      }
+    }
     setStudents(loadedExamRecords.reduce(
       (schoolStudents, record) => schoolStudents.map(student => applyPublishedExamRecord(student, record)),
-      loadedStudents
+      loadedStudents.map(recalculateStudentDivision)
     ));
-    setStaff(recordsFor('staff') as TeacherStaff[]);
+    setStaff(loadedStaff);
     setFeeStructure(recordsFor('feeStructure') as FeeStructureItem[]);
     setAuditLogs(recordsFor('auditLogs').reverse() as AuditLogEntry[]);
     setInvoices(recordsFor('invoices') as Invoice[]);
@@ -1079,7 +1104,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const markAttendance = (newRecords: AttendanceRecord[]) => {
-    const scopedRecords = currentUser?.role === 'teacher'
+    const scopedRecords = isTeachingUser(currentUser, staff)
       ? newRecords.filter(record => {
           const student = students.find(item => item.id === record.studentId);
           const scope = getTeacherAssignmentScope(currentUser, staff);
@@ -1093,7 +1118,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     if (supabase && currentUser?.schoolId) {
       void Promise.all(scopedRecords.map(async record => {
-        if (currentUser.role === 'teacher') {
+        if (isTeachingUser(currentUser, staff)) {
           const response = await apiFetch('/api/teacher/academic-write', {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
@@ -1128,7 +1153,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const saveExamRecord = async (record: ExamRecord): Promise<boolean> => {
-    if (currentUser?.role === 'teacher') {
+    if (isTeachingUser(currentUser, staff)) {
       const scope = getTeacherAssignmentScope(currentUser, staff);
       const student = students.find(item => item.id === record.studentId);
       if (!student
@@ -1146,7 +1171,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (supabase && currentUser?.schoolId) {
       try {
-        if (currentUser.role === 'teacher') {
+        if (isTeachingUser(currentUser, staff)) {
           const response = await apiFetch('/api/teacher/academic-write', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },

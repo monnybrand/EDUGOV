@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ScreenId } from '../../types';
+import { getTeacherAssignmentScope } from '../../lib/teacherAssignments';
 
 interface SidebarProps {
   isOpen?: boolean;
@@ -50,6 +51,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
     navigateTo, 
     t, 
     school, 
+    staff,
     selectedStudent, 
     currentUser, 
     isScreenAllowed,
@@ -167,6 +169,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
       ]
     }
   ];
+
+  const teachingScope = getTeacherAssignmentScope(currentUser, staff);
+  if (currentUser?.role === 'academic_master'
+    && teachingScope.assignedClasses.length
+    && teachingScope.teachingSubjects.length) {
+    navSections.push({
+      title: 'Teacher Duties',
+      titleSw: 'Majukumu ya Ualimu',
+      items: [
+        { id: 'exam_marks_entry', label: 'Enter Exam Marks', labelSw: 'Ingiza Alama za Mitihani', icon: FileSpreadsheet },
+        { id: 'attendance_tracking', label: 'Class Attendance', labelSw: 'Mahudhurio ya Darasa', icon: CalendarCheck },
+        { id: 'student_directory', label: 'My Students', labelSw: 'Wanafunzi Wangu', icon: Users },
+        { id: 'academic_performance', label: 'Class Results', labelSw: 'Matokeo ya Darasa', icon: Award }
+      ]
+    });
+  }
 
   // Filter sections and items strictly based on the current user's role
   const visibleNavSections = (navSections || [])

@@ -257,7 +257,9 @@ export const StudentDirectoryScreen: React.FC = () => {
                       <span className={`inline-block px-2 py-0.5 rounded font-bold text-[11px] ${
                         student.projectedDivision === 'Division I' ? 'bg-emerald-100 text-emerald-800' :
                         student.projectedDivision === 'Division II' ? 'bg-blue-100 text-blue-800' :
-                        student.projectedDivision === 'Division III' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
+                        student.projectedDivision === 'Division III' ? 'bg-amber-100 text-amber-800' :
+                        student.projectedDivision === 'Division IV' ? 'bg-orange-100 text-orange-800' :
+                        student.projectedDivision === 'Division 0' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-700'
                       }`}>
                         {student.projectedDivision}
                       </span>

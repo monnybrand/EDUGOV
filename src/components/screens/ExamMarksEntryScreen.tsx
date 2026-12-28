@@ -16,6 +16,8 @@ import {
   getTeacherAssignmentScope,
   getTeacherSubjectOptions,
   getTeacherSubjectsForClass,
+  hasTeachingAssignments,
+  isTeachingUser,
   matchesAssignedClass,
   matchesTeachingSubject
 } from '../../lib/teacherAssignments';
@@ -55,6 +57,8 @@ export const ExamMarksEntryScreen: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const selectedAssessment = assessmentChoices.find(choice => choice.key === selectedExamType);
+  const isTeachingAccount = isTeachingUser(currentUser, staff)
+    || (['admin', 'owner'].includes(currentUser?.role || '') && hasTeachingAssignments(currentUser, staff));
 
   useEffect(() => {
     if (!assessmentChoices.some(choice => choice.key === selectedExamType)) {
@@ -62,11 +66,11 @@ export const ExamMarksEntryScreen: React.FC = () => {
     }
   }, [assessmentChoices, selectedExamType]);
 
-  const teacherAssignment = currentUser?.role === 'teacher'
+  const teacherAssignment = isTeachingAccount
     ? staff.find(member => member.email?.trim().toLowerCase() === currentUser.email.trim().toLowerCase())
     : undefined;
   const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
-  const classTeachingSubjects = currentUser?.role === 'teacher'
+  const classTeachingSubjects = isTeachingAccount
     ? getTeacherSubjectsForClass(
         selectedClass,
         teacherAssignment?.teachingAssignments || [],
@@ -75,28 +79,28 @@ export const ExamMarksEntryScreen: React.FC = () => {
     : assignmentScope.teachingSubjects;
 
   useEffect(() => {
-    if (currentUser?.role !== 'teacher') return;
+    if (!isTeachingAccount) return;
     if (!assignmentScope.assignedClasses.includes(selectedClass)) {
       setSelectedClass(assignmentScope.assignedClasses[0] || '');
     }
-  }, [assignmentScope.assignedClasses, currentUser?.role, selectedClass]);
+  }, [assignmentScope.assignedClasses, isTeachingAccount, selectedClass]);
   const allClasses: string[] = Array.from(new Set<string>(students.map(student => `${student.classLevel} ${student.stream}`.trim())));
   const allSubjects: string[] = Array.from(new Set<string>([
     ...students.flatMap(student => student.subjects.map(subject => `${subject.subjectName} (${subject.subjectCode})`)),
-    ...(currentUser?.role === 'teacher' ? assignmentScope.teachingSubjects : [])
+    ...(isTeachingAccount ? assignmentScope.teachingSubjects : [])
   ]));
-  const assignedClasses = currentUser?.role === 'teacher'
+  const assignedClasses = isTeachingAccount
     ? assignmentScope.assignedClasses
     : allClasses;
-  const teacherSubjects = currentUser?.role === 'teacher'
+  const teacherSubjects = isTeachingAccount
     ? assignmentScope.teachingSubjects
     : allSubjects;
   const classTeacherSelected = Boolean(teacherAssignment?.classTeacherClasses?.includes(selectedClass));
-  const subjectOptions = currentUser?.role === 'teacher'
+  const subjectOptions = isTeachingAccount
     ? getTeacherSubjectOptions(allSubjects, classTeachingSubjects)
     : allSubjects;
   const canEditSubject = Boolean(selectedAssessment && selectedSubject && selectedClass) && (
-    currentUser?.role !== 'teacher'
+    !isTeachingAccount
     || matchesTeachingSubject(selectedSubject, classTeachingSubjects)
   );
   const selectedClassMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
@@ -140,14 +144,9 @@ export const ExamMarksEntryScreen: React.FC = () => {
   const buildMarksData = (): MarkRow[] => {
     if (!selectedClass || !selectedSubject) return [];
     const subjectName = selectedSubject.split(' (')[0].toLowerCase();
-    const classMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
-    const classLevel = classMatch?.[1];
-    const stream = classMatch?.[2];
-
     return students
-      .filter(student => currentUser?.role !== 'teacher' || matchesAssignedClass(student, assignmentScope.assignedClasses))
-      .filter(student => !classLevel || student.classLevel === classLevel)
-      .filter(student => !stream || !student.stream || student.stream === stream)
+      .filter(student => !isTeachingAccount || matchesAssignedClass(student, assignmentScope.assignedClasses))
+      .filter(student => matchesAssignedClass(student, [selectedClass]))
       .map(student => {
         const subjects = student.subjects || [];
         const subjectScores = Object.fromEntries(allSubjects.map(subject => {
@@ -243,7 +242,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
       });
       return { complete: false, saved: 0, total: marksData.length };
     }
-    if (currentUser?.role === 'teacher' && !marksData.every(row =>
+    if (isTeachingAccount && !marksData.every(row =>
       students.find(student => student.id === row.studentId &&
         matchesAssignedClass(student, assignmentScope.assignedClasses))
     )) {
@@ -558,7 +557,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
             <Save className="w-4 h-4 text-slate-500" />
             <span>{isSaving ? t("Saving...", "Inahifadhi...") : isSaved ? t("Draft Saved", "Imehifadhiwa") : t("Save Draft", "Hifadhi")}</span>
           </button>
-          {currentUser?.role === 'teacher' ? (
+          {isTeachingAccount ? (
             <button
               id="btn-submit-marks-for-approval"
               onClick={handleSubmitForApproval}
@@ -582,7 +581,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
         </div>
       </div>
 
-      {currentUser?.role === 'teacher' && (!teacherAssignment || !assignedClasses.length || !teacherSubjects.length) && (
+      {isTeachingAccount && (!teacherAssignment || !assignedClasses.length || !teacherSubjects.length) && (
         <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <p className="font-bold">{t('Teacher assignments are incomplete', 'Mgawanyo wa kazi za mwalimu haujakamilika')}</p>
           <p className="mt-1 text-xs">
@@ -591,7 +590,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
         </div>
       )}
 
-      {currentUser?.role === 'teacher' && rejectedFeedback && (
+      {isTeachingAccount && rejectedFeedback && (
         <div role="status" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
           <p className="font-bold">{t('Academic master feedback', 'Maoni ya Mwalimu Mkuu wa Taaluma')}</p>
           <p className="mt-1 text-xs">{rejectedFeedback}</p>
@@ -650,7 +649,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
         </div>
       </div>
 
-      {currentUser?.role === 'teacher' && selectedClass && selectedSubject && !marksData.length
+      {isTeachingAccount && selectedClass && selectedSubject && !marksData.length
         && assignedClasses.length > 0 && teacherSubjects.length > 0 && (
           <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             <p className="font-bold">{t('No students were found in this assigned class and stream.', 'Hakuna wanafunzi waliopatikana kwenye darasa na mkondo uliopangiwa.')}</p>
@@ -742,7 +741,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
         </div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={downloadMarksSheet} className="px-3 py-2 border border-emerald-300 bg-emerald-50 rounded-lg text-emerald-800 font-semibold flex items-center gap-1.5">
-            <Download className="w-3.5 h-3.5" /> {currentUser?.role === 'teacher' ? 'Download for review' : 'Download marks'}
+            <Download className="w-3.5 h-3.5" /> {isTeachingAccount ? 'Download for review' : 'Download marks'}
           </button>
           <button type="button" onClick={downloadTemplate} className="px-3 py-2 border border-slate-300 rounded-lg text-slate-700 font-semibold flex items-center gap-1.5">
             <Download className="w-3.5 h-3.5" /> Template

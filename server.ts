@@ -584,7 +584,7 @@ app.put('/api/library/write', async (request: Request, response: Response) => {
 });
 
 app.put('/api/teacher/academic-write', async (request: Request, response: Response) => {
-  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'teacher']);
+  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'academic_master', 'teacher']);
   if (!membership) {
     response.status(403).json({ error: 'You do not belong to this school with permission to write academic records.' });
     return;
@@ -631,14 +631,14 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
       return;
     }
 
-    if (membership.role === 'teacher' && !['Draft', 'Pending Approval'].includes(examRecord.status)) {
+    if (['teacher', 'academic_master'].includes(membership.role) && !['Draft', 'Pending Approval'].includes(examRecord.status)) {
       response.status(403).json({ error: 'Teachers can save drafts or submit marks for academic master approval; they cannot publish or reject marks.' });
       return;
     }
   }
 
   let activityActor = membership.user.email || membership.user.id;
-  if (membership.role === 'teacher') {
+  if (['teacher', 'academic_master'].includes(membership.role)) {
     const { data: staffRecords } = await membership.client
       .from('school_records')
       .select('payload')
@@ -649,7 +649,7 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
       .find(payload => typeof payload?.email === 'string'
         && payload.email.trim().toLowerCase() === membership.user.email?.trim().toLowerCase());
     if (!staffMember) {
-      response.status(403).json({ error: 'No teacher assignment record was found for this account.' });
+      response.status(403).json({ error: 'No teaching assignment record was found for this account.' });
       return;
     }
 
@@ -683,7 +683,7 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
       || assigned === record.stream
     );
     if (!classAllowed) {
-      response.status(403).json({ error: 'This class is not assigned to the teacher.' });
+      response.status(403).json({ error: 'This class is not assigned to this account.' });
       return;
     }
 
@@ -705,7 +705,7 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
             subjectName.toLowerCase().startsWith(subject.toLowerCase())
           );
       if (!subjectAllowed) {
-        response.status(403).json({ error: 'This subject is not assigned to the teacher.' });
+        response.status(403).json({ error: 'This subject is not assigned to this account.' });
         return;
       }
 
@@ -805,9 +805,9 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
       ? activityRecord.studentId
       : 'student';
   const activityAction = collection === 'attendanceRecords'
-    ? membership.role === 'teacher' ? 'Teacher attendance recorded' : 'Attendance recorded'
-    : membership.role === 'teacher'
-      ? activityRecord.status === 'Pending Approval' ? 'Teacher marks submitted for approval' : 'Teacher marks draft saved'
+    ? ['teacher', 'academic_master'].includes(membership.role) ? 'Teacher attendance recorded' : 'Attendance recorded'
+    : ['teacher', 'academic_master'].includes(membership.role)
+      ? activityRecord.status === 'Pending Approval'       ? 'Teacher marks submitted for approval' : 'Teacher marks draft saved'
       : 'Exam marks saved';
   const activityDetails = collection === 'attendanceRecords'
     ? `${studentName} in ${className || 'an unlabelled class'} on ${String(activityRecord.date || 'an unspecified date')}.`
@@ -842,6 +842,52 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
     return;
   }
   response.status(204).send();
+});
+
+app.get('/api/teacher/assignment', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to load teaching assignments.' });
+    return;
+  }
+  const schoolId = typeof request.query.schoolId === 'string' ? request.query.schoolId.trim() : '';
+  if (!schoolId) {
+    response.status(400).json({ error: 'schoolId is required.' });
+    return;
+  }
+  const client = adminSupabaseClient();
+  if (!client) {
+    response.status(503).json({ error: 'Supabase is not configured.' });
+    return;
+  }
+  const { data: membership, error: membershipError } = await client
+    .from('school_members')
+    .select('role')
+    .eq('auth_user_id', user.id)
+    .eq('school_id', schoolId)
+    .maybeSingle();
+  if (membershipError || !membership || !['admin', 'owner', 'academic_master'].includes(membership.role)) {
+    response.status(403).json({ error: 'You do not have permission to load teaching assignments.' });
+    return;
+  }
+  const { data: staffRecords, error: staffError } = await client
+    .from('school_records')
+    .select('payload')
+    .eq('school_id', schoolId)
+    .eq('collection', 'staff');
+  if (staffError) {
+    response.status(502).json({ error: 'Teaching assignments could not be loaded.' });
+    return;
+  }
+  const staffMember = (staffRecords || [])
+    .map(row => row.payload)
+    .find(payload => typeof payload?.email === 'string'
+      && payload.email.trim().toLowerCase() === user.email?.trim().toLowerCase());
+  if (!staffMember) {
+    response.status(404).json({ error: 'No staff profile is linked to this login.' });
+    return;
+  }
+  response.json({ staff: staffMember });
 });
 
 app.post('/api/academic/exam-review', async (request: Request, response: Response) => {

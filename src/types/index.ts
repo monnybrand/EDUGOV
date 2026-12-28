@@ -119,7 +119,7 @@ export interface ClassConfiguration {
   femaleCapacity?: number;
 }
 
-export type GradeDivision = 'Division I' | 'Division II' | 'Division III' | 'Division IV' | 'Division 0' | 'Pending';
+export type GradeDivision = 'Division I' | 'Division II' | 'Division III' | 'Division IV' | 'Division 0' | 'Not Applicable' | 'Pending';
 
 export interface SubjectGrade {
   subjectCode: string;

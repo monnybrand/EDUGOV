@@ -13,7 +13,7 @@ import {
   HeartPulse
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { getTeacherAssignmentScope, matchesAssignedClass } from '../../lib/teacherAssignments';
+import { getTeacherAssignmentScope, isTeachingUser, matchesAssignedClass } from '../../lib/teacherAssignments';
 import { apiFetch } from '../../lib/api';
 
 export const AttendanceTrackingScreen: React.FC = () => {
@@ -29,20 +29,21 @@ export const AttendanceTrackingScreen: React.FC = () => {
 
   const classMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
   const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
-  const visibleStudents = currentUser?.role === 'teacher'
+  const isTeachingAccount = isTeachingUser(currentUser, staff);
+  const visibleStudents = isTeachingAccount
     ? students.filter(student => matchesAssignedClass(student, assignmentScope.assignedClasses))
     : students;
   const classOptions = Array.from(new Set(
     visibleStudents.map(student => `${student.classLevel} ${student.stream}`.trim())
   ));
   useEffect(() => {
-    if (currentUser?.role === 'teacher' && !classOptions.includes(selectedClass)) {
+    if (isTeachingAccount && !classOptions.includes(selectedClass)) {
       setSelectedClass(classOptions[0] || '');
     }
-  }, [classOptions, currentUser?.role, selectedClass]);
+  }, [classOptions, isTeachingAccount, selectedClass]);
   const selectedClassStudents = selectedClass ? visibleStudents.filter(student =>
-    (!classMatch?.[1] || student.classLevel === classMatch[1]) &&
-    (!classMatch?.[2] || student.stream === classMatch[2])
+    `${student.classLevel} ${student.stream}`.trim().replace(/\s+/g, ' ').toLowerCase()
+      === selectedClass.trim().replace(/\s+/g, ' ').toLowerCase()
   ) : [];
 
   useEffect(() => {
@@ -287,7 +288,7 @@ export const AttendanceTrackingScreen: React.FC = () => {
       {/* Student Attendance List */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="divide-y divide-slate-100 text-xs">
-          {currentUser?.role === 'teacher' && classOptions.length === 0 && (
+          {isTeachingAccount && classOptions.length === 0 && (
             <div className="p-5 text-sm text-amber-800 bg-amber-50">
               No assigned class roster is available. Ask a school administrator to assign you to a class and ensure its students are registered.
             </div>

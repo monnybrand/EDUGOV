@@ -18,6 +18,8 @@ import { SchoolInfo } from '../../types';
 import { supabase } from '../../lib/supabase';
 import { SchoolSubjectsChecklist } from '../forms/SchoolSubjectsChecklist';
 import { getTanzaniaSubjects } from '../../data/tanzaniaSubjects';
+import { getTanzaniaClassLevels } from '../../lib/tanzaniaEducation';
+import { TANZANIA_EDUCATION_LEVELS } from '../../data/initialData';
 
 export const SchoolRegistrationScreen: React.FC = () => {
   const { school, updateSchool, currentUser, navigateTo, t, addNotification } = useApp();
@@ -32,25 +34,13 @@ export const SchoolRegistrationScreen: React.FC = () => {
     "Iringa", "Ruvuma", "Shinyanga", "Singida", "Manyara", "Zanzibar Urban/West"
   ];
 
-  const classLevelsFor = (level: string): string[] => {
-    const includesPrimary = level.includes('Primary');
-    const includesSecondary = level.includes('Secondary');
-    const includesHighSchool = level.includes('High School') || level.includes('A-Level');
-    return [
-      ...(includesPrimary ? Array.from({ length: 7 }, (_, index) => `Standard ${index + 1}`) : []),
-      ...(includesSecondary ? Array.from({ length: 4 }, (_, index) => `Form ${index + 1}`) : []),
-      ...(includesHighSchool ? ['Form 5', 'Form 6'] : [])
-    ];
-  };
-
   const handleChange = (field: keyof SchoolInfo, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
   const handleComplete = async (e: React.FormEvent) => {
     e.preventDefault();
-    const allowedSubjects = getTanzaniaSubjects(formData.level);
-    const availableSubjects = (formData.availableSubjects || []).filter(subject => allowedSubjects.includes(subject));
+    const availableSubjects = formData.availableSubjects || [];
     if (!availableSubjects.length) {
       addNotification({
         title: 'Select school subjects',
@@ -62,7 +52,7 @@ export const SchoolRegistrationScreen: React.FC = () => {
     const savedProfile = {
       ...formData,
       availableSubjects,
-      classLevels: formData.classLevels?.length ? formData.classLevels : classLevelsFor(formData.level)
+      classLevels: formData.classLevels?.length ? formData.classLevels : getTanzaniaClassLevels(formData.level)
     };
     updateSchool(savedProfile);
 
@@ -305,19 +295,14 @@ export const SchoolRegistrationScreen: React.FC = () => {
                         setFormData(current => ({
                           ...current,
                           level,
-                          classLevels: classLevelsFor(level),
+                          classLevels: getTanzaniaClassLevels(level),
                           availableSubjects: (current.availableSubjects || [])
                             .filter(subject => subjectsForLevel.includes(subject))
                         }));
                       }}
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                     >
-                      <option value="Primary">Primary School (Standard 1 - 7)</option>
-                      <option value="Secondary (O-Level)">Secondary School (Form 1 - 4)</option>
-                      <option value="High School (A-Level)">High School (Form 5 - 6)</option>
-                      <option value="Primary and Secondary">Primary and Secondary (Standard 1 - Form 4)</option>
-                      <option value="Secondary and Primary">Secondary and Primary (Form 1 - Standard 7)</option>
-                      <option value="Combined O & A Level">Secondary and High School (Form 1 - 6)</option>
+                      {TANZANIA_EDUCATION_LEVELS.map(level => <option key={level} value={level}>{level}</option>)}
                     </select>
                   </div>
 

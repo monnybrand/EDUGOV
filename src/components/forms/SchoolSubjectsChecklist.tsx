@@ -14,6 +14,7 @@ export const SchoolSubjectsChecklist: React.FC<SchoolSubjectsChecklistProps> = (
   onChange
 }) => {
   const { t } = useApp();
+  const [customSubject, setCustomSubject] = React.useState('');
   const subjects = getTanzaniaSubjects(level);
 
   const toggleSubject = (subject: string) => {
@@ -48,6 +49,37 @@ export const SchoolSubjectsChecklist: React.FC<SchoolSubjectsChecklistProps> = (
       ) : (
         <p className="text-[11px] text-amber-700">{t('Choose a school education level to configure its subjects.', 'Chagua kiwango cha elimu cha shule ili kupanga masomo yake.')}</p>
       )}
+      <form
+        className="flex flex-col gap-2 sm:flex-row"
+        onSubmit={event => {
+          event.preventDefault();
+          const subject = customSubject.trim();
+          if (!subject || selectedSubjects.some(selected => selected.toLowerCase() === subject.toLowerCase())) return;
+          onChange([...selectedSubjects, subject]);
+          setCustomSubject('');
+        }}
+      >
+        <input
+          value={customSubject}
+          onChange={event => setCustomSubject(event.target.value)}
+          placeholder={t('Add another or school-specific subject', 'Ongeza somo maalum la shule')}
+          className="min-w-0 flex-1 rounded-lg border border-slate-300 p-2 text-sm"
+        />
+        <button type="submit" className="rounded-lg border border-emerald-700 px-3 py-2 text-xs font-bold text-emerald-800">
+          {t('Add subject', 'Ongeza somo')}
+        </button>
+      </form>
+      {selectedSubjects.filter(subject => !subjects.includes(subject)).map(subject => (
+        <button
+          key={subject}
+          type="button"
+          onClick={() => onChange(selectedSubjects.filter(selected => selected !== subject))}
+          className="mr-2 rounded-full bg-emerald-50 px-3 py-1 text-xs text-emerald-900"
+          aria-label={`${t('Remove', 'Ondoa')} ${subject}`}
+        >
+          {subject} ×
+        </button>
+      ))}
     </section>
   );
 };

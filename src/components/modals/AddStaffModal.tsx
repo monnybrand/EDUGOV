@@ -69,6 +69,10 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
 
   const [activeTab, setActiveTab] = useState<'details' | 'photo' | 'account'>('details');
   const [isCreatingAccount, setIsCreatingAccount] = useState(false);
+  const usesCurrentLogin = Boolean(
+    currentUser?.email
+    && formData.email.trim().toLowerCase() === currentUser.email.trim().toLowerCase()
+  );
 
   if (!isOpen) return null;
 
@@ -157,38 +161,40 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
       return;
     }
 
-    if (formData.password.length < 8) {
+    if (!usesCurrentLogin && formData.password.length < 8) {
       addNotification({ title: 'Password required', message: 'Create a staff password with at least 8 characters.', type: 'warning' });
       setActiveTab('account');
       return;
     }
 
-    setIsCreatingAccount(true);
-    try {
-      const response = await apiFetch('/api/staff/accounts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          schoolId: currentUser.schoolId,
-          fullName: formData.fullName.trim(),
-          email: formData.email.trim(),
-          password: formData.password,
-          role: systemRole,
-          customRoleName: formData.role === 'Custom Role' ? formData.customRoleName.trim() : undefined
-        })
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'Could not create the staff account.');
-    } catch (error) {
-      addNotification({
-        title: 'Staff account not created',
-        message: error instanceof Error ? error.message : 'Could not create the staff account.',
-        type: 'error'
-      });
-      setIsCreatingAccount(false);
-      return;
-    } finally {
-      setIsCreatingAccount(false);
+    if (!usesCurrentLogin) {
+      setIsCreatingAccount(true);
+      try {
+        const response = await apiFetch('/api/staff/accounts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            schoolId: currentUser.schoolId,
+            fullName: formData.fullName.trim(),
+            email: formData.email.trim(),
+            password: formData.password,
+            role: systemRole,
+            customRoleName: formData.role === 'Custom Role' ? formData.customRoleName.trim() : undefined
+          })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'Could not create the staff account.');
+      } catch (error) {
+        addNotification({
+          title: 'Staff account not created',
+          message: error instanceof Error ? error.message : 'Could not create the staff account.',
+          type: 'error'
+        });
+        setIsCreatingAccount(false);
+        return;
+      } finally {
+        setIsCreatingAccount(false);
+      }
     }
 
     const subjectsArray = formData.teachingSubjects.split(',').map(s => s.trim()).filter(Boolean);
@@ -204,6 +210,9 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
       specialization: formData.specialization.trim(),
       teachingSubjects: subjectsArray,
       assignedClasses: classesArray,
+      teachingAssignments: classesArray.flatMap(className =>
+        subjectsArray.map(subjectName => ({ className, subjectName }))
+      ),
       phone: formData.phone.trim(),
       email: formData.email.trim(),
       avatar: formData.avatar,
@@ -716,10 +725,16 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
 
                 <div>
                   <label className="block text-slate-700 font-bold mb-1">{t("Temporary Password", "Nenosiri la Muda")}</label>
+                  {usesCurrentLogin && (
+                    <p className="mb-2 rounded-lg bg-emerald-50 p-2 text-[11px] text-emerald-800">
+                      This email is your signed-in account. Your existing login will be linked; no second account or password is needed.
+                    </p>
+                  )}
                   <input
                     type="password"
-                    required
-                    minLength={8}
+                    required={!usesCurrentLogin}
+                    minLength={usesCurrentLogin ? undefined : 8}
+                    disabled={usesCurrentLogin}
                     value={formData.password}
                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                     placeholder="At least 8 characters"

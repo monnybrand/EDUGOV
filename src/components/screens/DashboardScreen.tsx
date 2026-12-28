@@ -133,6 +133,7 @@ export const DashboardScreen: React.FC = () => {
   }
 
   if (currentUser?.role === 'academic_master') {
+    const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
     const pendingSubmissions = new Set(
       examRecords
         .filter(record => record.status === 'Pending Approval')
@@ -156,6 +157,34 @@ export const DashboardScreen: React.FC = () => {
             {t('Open marks review queue', 'Fungua foleni ya ukaguzi wa alama')}
           </button>
         </section>
+        {assignmentScope.assignedClasses.length > 0 && assignmentScope.teachingSubjects.length > 0 && (
+          <section className="rounded-2xl border border-slate-200 bg-white p-5">
+            <h2 className="font-bold text-slate-900">{t('Your teaching assignments', 'Majukumu yako ya ualimu')}</h2>
+            <p className="mt-1 text-xs text-slate-600">
+              {assignmentScope.assignedClasses.join(', ')} · {assignmentScope.teachingSubjects.join(', ')}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {[
+                { id: 'exam_marks_entry', label: t('Enter marks', 'Ingiza alama'), icon: FileSpreadsheet },
+                { id: 'attendance_tracking', label: t('Take attendance', 'Weka mahudhurio'), icon: CalendarCheck },
+                { id: 'academic_performance', label: t('View class results', 'Angalia matokeo'), icon: Award }
+              ].filter(action => isScreenAllowed(action.id as ScreenId, currentUser.role)).map(action => {
+                const Icon = action.icon;
+                return (
+                  <button
+                    key={action.id}
+                    type="button"
+                    onClick={() => navigateTo(action.id as ScreenId)}
+                    className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800 hover:border-indigo-400 hover:bg-indigo-50"
+                  >
+                    <Icon className="h-4 w-4 text-indigo-700" />
+                    {action.label}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </div>
     );
   }

@@ -11,6 +11,15 @@ const PRIMARY_SUBJECTS = [
   'Arabic'
 ];
 
+const PRE_PRIMARY_SUBJECTS = [
+  'Kiswahili and Communication',
+  'English Language Activities',
+  'Numeracy',
+  'Environmental Awareness',
+  'Creative Arts and Play',
+  'Health and Personal Care'
+];
+
 const O_LEVEL_SUBJECTS = [
   'Kiswahili',
   'English Language',
@@ -73,10 +82,13 @@ const A_LEVEL_SUBJECTS = [
 
 export const getTanzaniaSubjects = (level: string): string[] => {
   const normalizedLevel = level.toLowerCase();
-  const hasPrimary = normalizedLevel.includes('primary');
-  const hasSecondary = normalizedLevel.includes('secondary') || normalizedLevel.includes('o-level');
-  const hasHighSchool = normalizedLevel.includes('high school') || normalizedLevel.includes('a-level');
+  const allLevels = normalizedLevel.includes('all levels');
+  const hasPrePrimary = allLevels || normalizedLevel.includes('nursery') || normalizedLevel.includes('pre-primary');
+  const hasPrimary = normalizedLevel.replaceAll('pre-primary', '').includes('primary');
+  const hasSecondary = allLevels || normalizedLevel.includes('secondary') || normalizedLevel.includes('o-level');
+  const hasHighSchool = allLevels || normalizedLevel.includes('high school') || normalizedLevel.includes('a-level');
   const subjects = [
+    ...(hasPrePrimary ? PRE_PRIMARY_SUBJECTS : []),
     ...(hasPrimary ? PRIMARY_SUBJECTS : []),
     ...(hasSecondary ? O_LEVEL_SUBJECTS : []),
     ...(hasHighSchool ? A_LEVEL_SUBJECTS : [])

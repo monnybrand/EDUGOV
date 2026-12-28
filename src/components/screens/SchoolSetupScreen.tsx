@@ -7,6 +7,7 @@ import { AcademicTerm, ClassConfiguration } from '../../types';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
 import { SchoolSubjectsChecklist } from '../forms/SchoolSubjectsChecklist';
 import { getTanzaniaSubjects } from '../../data/tanzaniaSubjects';
+import { getTanzaniaClassLevels } from '../../lib/tanzaniaEducation';
 import {
   allocateEqualTermShares,
   buildFeeTermSplit,
@@ -375,7 +376,13 @@ export const SchoolSetupScreen: React.FC = () => {
                 setForm(current => ({
                   ...current,
                   educationLevel,
-                  availableSubjects: current.availableSubjects.filter(subject => subjectsForLevel.includes(subject))
+                  availableSubjects: current.availableSubjects.filter(subject => subjectsForLevel.includes(subject)),
+                  classes: current.classes.length ? current.classes : getTanzaniaClassLevels(educationLevel).map(name => ({
+                    id: `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`,
+                    name,
+                    stream: '',
+                    capacity: 40
+                  }))
                 }));
               }}
               className="mt-1 w-full p-2.5 border rounded-xl font-normal"

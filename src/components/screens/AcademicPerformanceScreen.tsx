@@ -27,7 +27,8 @@ import {
 import { useApp } from '../../context/AppContext';
 import { ROLE_PERMISSIONS } from '../../lib/roles';
 import { buildAssessmentChoices, getAcademicTerms } from '../../lib/schoolSettings';
-import { getTeacherAssignmentScope, getTeacherClassLevels, matchesAssignedClass } from '../../lib/teacherAssignments';
+import { getTeacherAssignmentScope, getTeacherClassLevels, isTeachingUser, matchesAssignedClass } from '../../lib/teacherAssignments';
+import { calculateTanzaniaDivision } from '../../lib/examReview';
 
 export const AcademicPerformanceScreen: React.FC = () => {
   const {
@@ -47,20 +48,21 @@ export const AcademicPerformanceScreen: React.FC = () => {
   const [selectedExam, setSelectedExam] = useState<string>('');
   const selectedAssessment = assessmentChoices.find(choice => choice.key === selectedExam);
   const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
+  const isTeachingAccount = isTeachingUser(currentUser, staff);
   const visibleStudents = useMemo(
-    () => currentUser?.role === 'teacher'
+    () => isTeachingAccount
       ? students.filter(student => matchesAssignedClass(student, assignmentScope.assignedClasses))
       : students,
-    [assignmentScope.assignedClasses, currentUser?.role, students]
+    [assignmentScope.assignedClasses, isTeachingAccount, students]
   );
   const classOptions = useMemo(
     () => Array.from(new Set([
       ...visibleStudents.map(student => student.classLevel),
-      ...(currentUser?.role === 'teacher'
+      ...(isTeachingAccount
         ? getTeacherClassLevels(assignmentScope.assignedClasses, school.classLevels)
         : [])
     ])),
-    [assignmentScope.assignedClasses, currentUser?.role, school.classLevels, visibleStudents]
+    [assignmentScope.assignedClasses, isTeachingAccount, school.classLevels, visibleStudents]
   );
 
   useEffect(() => {
@@ -69,13 +71,13 @@ export const AcademicPerformanceScreen: React.FC = () => {
     }
   }, [assessmentChoices, selectedExam]);
   useEffect(() => {
-    if (currentUser?.role === 'teacher' && !classOptions.includes(selectedForm)) {
+    if (isTeachingAccount && !classOptions.includes(selectedForm)) {
       setSelectedForm(classOptions[0] || '');
     }
-  }, [classOptions, currentUser?.role, selectedForm]);
+  }, [classOptions, isTeachingAccount, selectedForm]);
 
   const canEnterExamMarksByRole = currentUser
-    ? ROLE_PERMISSIONS[currentUser.role].includes('exam_marks_entry')
+    ? ROLE_PERMISSIONS[currentUser.role].includes('exam_marks_entry') || isTeachingAccount
     : false;
   const canEnterExamMarks = canEnterExamMarksByRole
     && isScreenAllowed('exam_marks_entry', currentUser?.role);
@@ -98,10 +100,12 @@ export const AcademicPerformanceScreen: React.FC = () => {
   const getProjectedDivision = (studentId: string, fallback: string) => {
     const records = assessmentRecords.filter(record => record.studentId === studentId);
     if (!records.length) return fallback;
-    const passedPoints = records.filter(record => record.totalScore >= 30).map(record => record.points).sort((a, b) => a - b);
-    if (passedPoints.length < 7) return 'Division 0';
-    const points = passedPoints.slice(0, 7).reduce((sum, value) => sum + value, 0);
-    return points <= 17 ? 'Division I' : points <= 21 ? 'Division II' : points <= 25 ? 'Division III' : points <= 33 ? 'Division IV' : 'Division 0';
+    const classLevel = cohort.find(student => student.id === studentId)?.classLevel || selectedForm;
+    return calculateTanzaniaDivision(classLevel, records.map(record => ({
+      subjectName: record.subjectName,
+      score: record.totalScore,
+      points: record.points
+    }))).division;
   };
 
   const subjectColors = ['#059669', '#10b981', '#06b6d4', '#3b82f6', '#6366f1', '#d97706', '#ec4899', '#f59e0b', '#f97316'];
@@ -223,7 +227,7 @@ export const AcademicPerformanceScreen: React.FC = () => {
         </div>
       </div>
 
-      {currentUser?.role === 'teacher' && (!assignmentScope.assignedClasses.length || (selectedForm && !cohort.length)) && (
+      {isTeachingAccount && (!assignmentScope.assignedClasses.length || (selectedForm && !cohort.length)) && (
         <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <p className="font-bold">
             {!assignmentScope.assignedClasses.length

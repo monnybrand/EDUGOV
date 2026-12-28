@@ -130,7 +130,13 @@ export const ReportCardModal: React.FC = () => {
                 {t("Projected Division", "Makadirio ya Daraja")}
               </span>
               <p className="text-xl font-black text-emerald-950 mt-1">{student.projectedDivision}</p>
-              <p className="text-xs text-emerald-800 font-bold mt-0.5">Points: {student.projectedPoints} (Best 7 Subjects)</p>
+              <p className="text-xs text-emerald-800 font-bold mt-0.5">
+                {student.projectedDivision === 'Not Applicable'
+                  ? 'Division is calculated for Form 4 and Form 6 examination classes.'
+                  : student.classLevel === 'Form 6'
+                    ? `ACSEE estimate: ${student.projectedPoints} points (best 3 principal subjects)`
+                    : `CSEE estimate: ${student.projectedPoints} points (best 7 subjects)`}
+              </p>
             </div>
 
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">

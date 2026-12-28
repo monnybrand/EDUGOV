@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ExamRecord, Student } from '../types';
 import { INITIAL_STUDENTS } from '../data/initialData';
-import { applyPublishedExamRecord, getExamSubmissionId } from './examReview';
+import { applyPublishedExamRecord, calculateTanzaniaDivision, getExamSubmissionId } from './examReview';
 
 const record: ExamRecord = {
   id: 'terminal-english-student-1',
@@ -37,6 +37,7 @@ test('only approved marks update the student academic summary', () => {
   const student: Student = {
     ...INITIAL_STUDENTS[0],
     id: 'student-1',
+    classLevel: 'Form 1',
     subjects: [],
     projectedPoints: 35,
     projectedDivision: 'Division 0'
@@ -46,4 +47,35 @@ test('only approved marks update the student academic summary', () => {
   const published = applyPublishedExamRecord(student, { ...record, status: 'Published' });
   assert.equal(published.subjects[0].score, 70);
   assert.equal(published.subjects[0].grade, 'B');
+  assert.equal(published.projectedDivision, 'Not Applicable');
+});
+
+test('Tanzania divisions use best seven CSEE results and classify failures as Division 0', () => {
+  const cseeSubjects = Array.from({ length: 7 }, (_, index) => ({
+    subjectName: `Subject ${index + 1}`,
+    score: 60,
+    points: 2
+  }));
+  assert.deepEqual(calculateTanzaniaDivision('Form 4', cseeSubjects), {
+    points: 14,
+    division: 'Division I'
+  });
+  assert.deepEqual(calculateTanzaniaDivision('Form 4', cseeSubjects.slice(0, 6)), {
+    points: 35,
+    division: 'Division 0'
+  });
+});
+
+test('A-Level division uses three principal subjects and lower school stages have no division', () => {
+  const acseeSubjects = [
+    { subjectName: 'Physics', score: 85 },
+    { subjectName: 'Chemistry', score: 75 },
+    { subjectName: 'Mathematics', score: 65 },
+    { subjectName: 'General Studies', score: 95 }
+  ];
+  assert.deepEqual(calculateTanzaniaDivision('Form 6', acseeSubjects), {
+    points: 6,
+    division: 'Division I'
+  });
+  assert.equal(calculateTanzaniaDivision('Standard 7', acseeSubjects).division, 'Not Applicable');
 });
