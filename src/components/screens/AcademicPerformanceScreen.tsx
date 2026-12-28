@@ -74,6 +74,7 @@ export const AcademicPerformanceScreen: React.FC = () => {
     : false;
   const canEnterExamMarks = canEnterExamMarksByRole
     && isScreenAllowed('exam_marks_entry', currentUser?.role);
+  const canSeeExamPlanNotice = currentUser?.role === 'owner' || currentUser?.role === 'admin';
   const cohort = selectedForm ? visibleStudents.filter(student => student.classLevel === selectedForm) : [];
   const selectedYear = selectedAssessment?.year || new Date().getFullYear();
   const selectedExamKind = selectedAssessment?.examType || assessmentChoices[0]?.examType;
@@ -160,7 +161,7 @@ export const AcademicPerformanceScreen: React.FC = () => {
               type="button"
               onClick={() => navigateTo('exam_marks_entry')}
               disabled={!canEnterExamMarks}
-              aria-describedby={!canEnterExamMarks ? 'exam-marks-plan-notice' : undefined}
+              aria-describedby={!canEnterExamMarks && canSeeExamPlanNotice ? 'exam-marks-plan-notice' : undefined}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5 ${
                 canEnterExamMarks
                   ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
@@ -170,7 +171,7 @@ export const AcademicPerformanceScreen: React.FC = () => {
               <FileSpreadsheet className="w-4 h-4" />
               <span>{t("Input Exam Marks", "Weka Alama")}</span>
             </button>
-            {!canEnterExamMarks && (
+            {!canEnterExamMarks && canSeeExamPlanNotice && (
               <p id="exam-marks-plan-notice" className="text-[11px] text-slate-500">
                 {t(
                   "Exam entry is available on Growth and Enterprise plans.",
