@@ -140,6 +140,7 @@ export const SystemOwnerScreen: React.FC = () => {
   const [gatewayTestPhone, setGatewayTestPhone] = useState('');
   const [gatewayTesting, setGatewayTesting] = useState<'payment' | 'sms' | null>(null);
   const [editingSchoolId, setEditingSchoolId] = useState<string | null>(null);
+  const [schoolSaving, setSchoolSaving] = useState(false);
     const [schoolQuery, setSchoolQuery] = useState('');
     const [schoolStatusFilter, setSchoolStatusFilter] = useState<'All' | OwnerSchool['status']>('All');
   const [schoolEdit, setSchoolEdit] = useState({
@@ -364,54 +365,63 @@ export const SystemOwnerScreen: React.FC = () => {
 
   const saveSchoolEdit = async () => {
     if (!editingSchoolId) return;
+    const selected = schools.find(school => school.id === editingSchoolId);
+    if (!selected) {
+      addNotification({ title: 'School not found', message: 'Reload registered schools before trying again.', type: 'error' });
+      return;
+    }
     const plan = packagePlans.find(item => item.name === schoolEdit.packageName);
     const monthlyFee = plan?.monthlyFee || 0;
-    setSchools(prev => prev.map(school => school.id === editingSchoolId ? {
-      ...school,
-      packageName: schoolEdit.packageName,
-      monthlyFee,
-      billingCycle: schoolEdit.billingCycle,
-      billedAmount: schoolEdit.billingCycle === 'yearly' ? annualPrice(monthlyFee) : monthlyFee,
-      status: schoolEdit.status,
-      contactName: schoolEdit.contactName.trim(),
-      contactEmail: schoolEdit.contactEmail.trim(),
-      assistantName: schoolEdit.assistantName.trim(),
-      assistantEmail: schoolEdit.assistantEmail.trim()
-    } : school));
-    if (supabase) {
-      const selected = schools.find(school => school.id === editingSchoolId);
-      if (selected) {
-        const { error } = await supabase
-          .from('schools')
-          .update({
-            profile: {
-              name: selected.name,
-              region: selected.region,
-              packageName: schoolEdit.packageName,
-              monthlyFee,
-              billingCycle: schoolEdit.billingCycle,
-              status: schoolEdit.status,
-              subscriptionStatus: schoolEdit.status === 'Suspended' ? 'Suspended' : 'Active',
-              headOfSchool: schoolEdit.contactName.trim(),
-              headEmail: schoolEdit.contactEmail.trim(),
-              assistantName: schoolEdit.assistantName.trim(),
-              assistantEmail: schoolEdit.assistantEmail.trim()
-            },
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', editingSchoolId);
-        if (error) {
-          addNotification({ title: 'School changes not saved', message: error.message, type: 'error' });
-          return;
-        }
+    setSchoolSaving(true);
+    try {
+      const response = await apiFetch(`/api/system-owner/schools/${encodeURIComponent(editingSchoolId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          packageName: schoolEdit.packageName,
+          monthlyFee,
+          billingCycle: schoolEdit.billingCycle,
+          status: schoolEdit.status,
+          contactName: schoolEdit.contactName.trim(),
+          contactEmail: schoolEdit.contactEmail.trim(),
+          assistantName: schoolEdit.assistantName.trim(),
+          assistantEmail: schoolEdit.assistantEmail.trim()
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'School changes could not be saved.');
+
+      setSchools(prev => prev.map(school => school.id === editingSchoolId ? {
+        ...school,
+        packageName: schoolEdit.packageName,
+        monthlyFee,
+        billingCycle: schoolEdit.billingCycle,
+        billedAmount: schoolEdit.billingCycle === 'yearly' ? annualPrice(monthlyFee) : monthlyFee,
+        status: schoolEdit.status,
+        contactName: schoolEdit.contactName.trim(),
+        contactEmail: schoolEdit.contactEmail.trim(),
+        assistantName: schoolEdit.assistantName.trim(),
+        assistantEmail: schoolEdit.assistantEmail.trim()
+      } : school));
+      addAuditLog('School account updated', `Updated package, billing, contacts, and status for ${editingSchoolId}.`);
+      if (data.auditWarning) {
+        addNotification({ title: 'School updated with audit warning', message: data.auditWarning, type: 'warning' });
+      } else {
+        addNotification({ title: 'School updated', message: 'Package, assistant, contacts, and account settings were saved.', type: 'success' });
       }
+      setEditingSchoolId(null);
+      void refreshPlatformAudit().catch(() => {
+        addNotification({ title: 'Audit view needs refresh', message: 'School changes were saved, but the platform audit list could not be refreshed.', type: 'warning' });
+      });
+    } catch (error) {
+      addNotification({
+        title: 'School changes not saved',
+        message: error instanceof Error ? error.message : 'School changes could not be saved.',
+        type: 'error'
+      });
+    } finally {
+      setSchoolSaving(false);
     }
-    addAuditLog('School account updated', `Updated package, billing, contacts, and status for ${editingSchoolId}.`);
-    if (schoolEdit.newPassword.trim()) {
-      addAuditLog('School admin password reset', `Password reset requested for ${editingSchoolId}.`);
-    }
-    addNotification({ title: 'School updated', message: 'Package, assistant, contacts, and account settings were saved.', type: 'success' });
-    setEditingSchoolId(null);
   };
 
   const totalMonthlyRevenue = useMemo(
@@ -1054,7 +1064,7 @@ export const SystemOwnerScreen: React.FC = () => {
                 <label className="font-semibold text-slate-700">Assistant email<input type="email" value={schoolEdit.assistantEmail} onChange={event => setSchoolEdit({ ...schoolEdit, assistantEmail: event.target.value })} placeholder="assistant@school.ac.tz" className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
                 <label className="font-semibold text-slate-700">Reset admin password<input type="password" value={schoolEdit.newPassword} onChange={event => setSchoolEdit({ ...schoolEdit, newPassword: event.target.value })} placeholder="Leave blank to keep current password" className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /><span className="block mt-1 text-[10px] font-normal text-slate-500">The password is never displayed or logged.</span></label>
               </div>
-              <div className="mt-4 flex justify-end"><button type="button" onClick={saveSchoolEdit} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"><Save className="w-4 h-4" /> Save school changes</button></div>
+              <div className="mt-4 flex justify-end"><button type="button" onClick={saveSchoolEdit} disabled={schoolSaving} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold"><Save className="w-4 h-4" /> {schoolSaving ? 'Saving...' : 'Save school changes'}</button></div>
             </div>
           )}
         </div>

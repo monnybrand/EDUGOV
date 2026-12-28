@@ -1997,6 +1997,91 @@ app.get('/api/system-owner/schools', async (request: Request, response: Response
   response.json({ schools });
 });
 
+app.put('/api/system-owner/schools/:schoolId', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to update school accounts.' });
+    return;
+  }
+  if (user.user_metadata?.role !== 'system_owner') {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
+
+  const client = adminSupabaseClient();
+  if (!client) {
+    response.status(503).json({ error: 'Supabase is not configured.' });
+    return;
+  }
+
+  const schoolId = request.params.schoolId.trim();
+  const { packageName, billingCycle, status } = request.body || {};
+  const monthlyFee = Number(request.body?.monthlyFee);
+  const profileFields = ['contactName', 'contactEmail', 'assistantName', 'assistantEmail'] as const;
+  const fieldsAreValid = profileFields.every(field =>
+    typeof request.body?.[field] === 'string' && request.body[field].length <= 200
+  );
+
+  if (!schoolId || !['Starter', 'Growth', 'Enterprise'].includes(packageName)
+    || !['monthly', 'yearly'].includes(billingCycle)
+    || !['Active', 'Pending Approval', 'Trial', 'Expired', 'Suspended'].includes(status)
+    || !Number.isSafeInteger(monthlyFee) || monthlyFee <= 0 || !fieldsAreValid) {
+    response.status(400).json({ error: 'Enter a valid package, billing cycle, status, monthly fee, and contact details.' });
+    return;
+  }
+
+  const { data: schoolRow, error: loadError } = await client
+    .from('schools')
+    .select('id, profile')
+    .eq('id', schoolId)
+    .maybeSingle();
+  if (loadError) {
+    response.status(502).json({ error: 'The school account could not be loaded for editing.' });
+    return;
+  }
+  if (!schoolRow) {
+    response.status(404).json({ error: 'School account not found.' });
+    return;
+  }
+
+  const currentProfile = schoolRow.profile && typeof schoolRow.profile === 'object' && !Array.isArray(schoolRow.profile)
+    ? schoolRow.profile as Record<string, unknown>
+    : {};
+  const nextProfile = {
+    ...currentProfile,
+    packageName,
+    monthlyFee,
+    billingCycle,
+    status,
+    subscriptionStatus: status === 'Suspended' ? 'Suspended' : 'Active',
+    headOfSchool: request.body.contactName.trim(),
+    headEmail: request.body.contactEmail.trim(),
+    assistantName: request.body.assistantName.trim(),
+    assistantEmail: request.body.assistantEmail.trim()
+  };
+  const { error: updateError } = await client
+    .from('schools')
+    .update({ profile: nextProfile, updated_at: new Date().toISOString() })
+    .eq('id', schoolId);
+  if (updateError) {
+    response.status(502).json({ error: 'School account changes could not be saved.' });
+    return;
+  }
+
+  let auditWarning: string | undefined;
+  try {
+    await recordPlatformAudit(
+      { id: user.id, email: user.email },
+      'School account updated',
+      `${schoolId} changed from ${String(currentProfile.packageName || 'Growth')} to ${packageName} (${billingCycle}, TZS ${monthlyFee.toLocaleString()}); status set to ${status}.`
+    );
+  } catch (error) {
+    auditWarning = error instanceof Error ? error.message : 'The platform audit event could not be saved.';
+  }
+
+  response.json({ success: true, auditWarning });
+});
+
 app.post('/api/payments/confirm', async (request: Request, response: Response) => {
   const user = await authenticatedUser(request);
   if (!user) {
