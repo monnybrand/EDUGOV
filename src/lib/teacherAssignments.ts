@@ -60,6 +60,14 @@ export const matchesAssignedClass = (
 
 const normalizeClassName = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 
+export const sameClassLocation = (
+  classLevel: string,
+  stream: string,
+  otherClassLevel: string,
+  otherStream: string
+): boolean => normalizeClassName(classLevel) === normalizeClassName(otherClassLevel)
+  && normalizeClassName(stream) === normalizeClassName(otherStream);
+
 export const matchesClassAssignment = (
   classLevel: string,
   stream: string,

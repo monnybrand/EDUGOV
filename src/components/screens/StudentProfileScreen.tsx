@@ -39,6 +39,8 @@ import { SendSmsModal } from '../modals/SendSmsModal';
 import { hasEntitlement } from '../../lib/packages';
 import { getSchoolClassLevelOptions, getTeacherAssignmentScope, matchesTeacherScope } from '../../lib/teacherAssignments';
 import { summarizeStudentAttendance } from '../../lib/attendance';
+import { apiFetch } from '../../lib/api';
+import { generateTemporaryPassword } from '../../lib/studentPortal';
 
 export const StudentProfileScreen: React.FC = () => {
   const { 
@@ -61,7 +63,11 @@ export const StudentProfileScreen: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'academics' | 'bio' | 'attendance' | 'finance'>('academics');
   const [showSmsModal, setShowSmsModal] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [showPortalAccessForm, setShowPortalAccessForm] = useState(false);
+  const [portalTemporaryPassword, setPortalTemporaryPassword] = useState('');
+  const [isActivatingPortal, setIsActivatingPortal] = useState(false);
   const isTeacher = currentUser?.role === 'teacher';
+  const canManageStudentPortal = ['owner', 'admin', 'receptionist'].includes(currentUser?.role || '');
   const assignmentScope = getTeacherAssignmentScope(
     currentUser,
     staff,
@@ -185,6 +191,55 @@ export const StudentProfileScreen: React.FC = () => {
     });
   };
 
+  const handleActivateStudentPortal = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!currentUser?.schoolId) {
+      addNotification({
+        title: 'Portal account not activated',
+        message: 'Your signed-in account is not linked to a school.',
+        type: 'error'
+      });
+      return;
+    }
+
+    setIsActivatingPortal(true);
+    try {
+      const response = await apiFetch('/api/student-portal/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolId: currentUser.schoolId,
+          studentId: student.id,
+          temporaryPassword: portalTemporaryPassword
+        })
+      });
+      const result = await response.json().catch(() => null) as {
+        portalUsername?: string;
+        temporaryPassword?: string;
+        error?: string;
+      } | null;
+      if (!response.ok || !result?.portalUsername || !result.temporaryPassword) {
+        throw new Error(result?.error || 'The student portal account could not be activated.');
+      }
+
+      addNotification({
+        title: 'Student & guardian account activated',
+        message: `Portal username: ${result.portalUsername} • Temporary password: ${result.temporaryPassword} • Give these credentials securely to the student and guardian; password change is required on first login.`,
+        type: 'success'
+      });
+      setPortalTemporaryPassword('');
+      setShowPortalAccessForm(false);
+    } catch (error) {
+      addNotification({
+        title: 'Student portal activation failed',
+        message: error instanceof Error ? error.message : 'The student portal account could not be activated.',
+        type: 'error'
+      });
+    } finally {
+      setIsActivatingPortal(false);
+    }
+  };
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       {/* Back Navigation Bar */}
@@ -209,6 +264,16 @@ export const StudentProfileScreen: React.FC = () => {
             {isEditing ? <Save className="w-4 h-4" /> : <Pencil className="w-4 h-4" />}
             <span>{isEditing ? t('Cancel Editing', 'Ghairi Uhariri') : t('Edit Student', 'Hariri Mwanafunzi')}</span>
           </button>}
+          {canManageStudentPortal && <button
+            type="button"
+            onClick={() => {
+              setPortalTemporaryPassword(generateTemporaryPassword());
+              setShowPortalAccessForm(true);
+            }}
+            className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-semibold shadow-xs"
+          >
+            {t('Issue / Reset Portal Access', 'Weka / Badilisha Taarifa za Portal')}
+          </button>}
           {hasEntitlement(school.packageName, 'sms') && !isTeacher && <button
             onClick={() => setShowSmsModal(true)}
             className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold shadow-xs flex items-center space-x-1.5 transition-colors"
@@ -226,6 +291,62 @@ export const StudentProfileScreen: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {showPortalAccessForm && canManageStudentPortal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="student-portal-access-title"
+            onSubmit={handleActivateStudentPortal}
+            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div>
+              <h2 id="student-portal-access-title" className="text-lg font-bold text-slate-900">
+                {t('Issue or reset portal access', 'Weka au badilisha ufikiaji wa portal')}
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                {t(
+                  'This creates or resets the shared student and guardian login. The new temporary password must be changed on first login.',
+                  'Hii huunda au kubadilisha akaunti ya pamoja ya mwanafunzi na mzazi. Nenosiri la muda litabadilishwa wakati wa kuingia kwa mara ya kwanza.'
+                )}
+              </p>
+            </div>
+            <label htmlFor="student-portal-temporary-password" className="block text-sm font-semibold text-slate-700">
+              {t('Temporary password (at least 12 characters)', 'Nenosiri la muda (angalau herufi 12)')}
+            </label>
+            <input
+              id="student-portal-temporary-password"
+              type="text"
+              required
+              minLength={12}
+              maxLength={128}
+              value={portalTemporaryPassword}
+              onChange={event => setPortalTemporaryPassword(event.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={isActivatingPortal}
+                onClick={() => setShowPortalAccessForm(false)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50"
+              >
+                {t('Cancel', 'Ghairi')}
+              </button>
+              <button
+                type="submit"
+                disabled={isActivatingPortal}
+                className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+              >
+                {isActivatingPortal
+                  ? t('Saving...', 'Inahifadhi...')
+                  : t('Activate / Reset Login', 'Weka / Badilisha Akaunti')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Hero Dossier Header */}
       <div className="bg-gradient-to-r from-slate-900 via-slate-850 to-emerald-950 border border-slate-800 rounded-2xl p-6 sm:p-8 text-white shadow-xl">

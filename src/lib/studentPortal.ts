@@ -14,6 +14,9 @@ export const generateTemporaryPassword = (): string => {
   return `Portal-${Array.from(random, value => alphabet[value % alphabet.length]).join('')}-9`;
 };
 
+export const buildPortalInternalEmail = (uniqueId: string): string =>
+  `portal-${uniqueId.toLowerCase()}@portal.edugov.local`;
+
 export const buildPortalUsername = (
   surname: string,
   admissionNumber: string,

@@ -12,7 +12,8 @@ import {
   getTeacherSubjectsForClass,
   isTeachingUser,
   matchesClassAssignment,
-  matchesTeacherScope
+  matchesTeacherScope,
+  sameClassLocation
 } from './teacherAssignments';
 import { getTanzaniaClassLevels } from './tanzaniaEducation';
 
@@ -74,6 +75,12 @@ test('class-level subject assignments cover every stream while class-teacher ass
     getTeacherAssignmentScope(user, [teacher], ['Form 1', 'Form 2']).assignedClasses,
     ['Form 1', 'Form 2']
   );
+});
+
+test('class location comparisons ignore capitalization and extra whitespace but require the same stream', () => {
+  assert.equal(sameClassLocation('Form 1', 'Kino A', 'form 1', ' kino   a '), true);
+  assert.equal(sameClassLocation('Form 1', 'Kino A', 'Form 1', 'Kino B'), false);
+  assert.equal(sameClassLocation('Form 1', 'Kino A', 'Form 2', 'Kino A'), false);
 });
 
 test('administrator and academic-master logins can use linked teacher assignments without another account', () => {

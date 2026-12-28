@@ -26,7 +26,8 @@ import {
 } from './database/database';
 import { getPackageEntitlements, normalizePackageName } from './src/lib/packages';
 import { normalizeSchoolSystemRole } from './src/lib/roles';
-import { buildPortalUsername, normalizePortalText } from './src/lib/studentPortal';
+import { buildPortalInternalEmail, buildPortalUsername, normalizePortalText } from './src/lib/studentPortal';
+import { sameClassLocation } from './src/lib/teacherAssignments';
 import { formatExamReviewAuditDetails, getExamSubmissionId } from './src/lib/examReview';
 import type { ExamRecord } from './src/types';
 
@@ -740,8 +741,13 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
       }
       const studentPayload = studentRow?.payload;
       if (!studentPayload
-        || studentPayload.classLevel !== examRecord.classLevel
-        || (studentPayload.stream || '') !== (examRecord.stream || '')) {
+        || typeof studentPayload.classLevel !== 'string'
+        || !sameClassLocation(
+          studentPayload.classLevel,
+          typeof studentPayload.stream === 'string' ? studentPayload.stream : '',
+          examRecord.classLevel,
+          examRecord.stream
+        )) {
         response.status(403).json({ error: 'This student is not registered in the selected class and stream.' });
         return;
       }
@@ -1248,7 +1254,7 @@ app.post('/api/student-portal/accounts', async (request, response) => {
 
   const nonce = crypto.randomBytes(4).toString('hex').toUpperCase();
   const portalUsername = existing?.portal_username || buildPortalUsername(surname, admissionNumber, schoolId, nonce);
-  const internalEmail = existing?.internal_email || `${normalizePortalText(`${schoolId}-${portalUsername}`)}@portal.edugov.local`;
+  const internalEmail = existing?.internal_email || buildPortalInternalEmail(crypto.randomUUID());
   const temporaryPassword = assignedPassword || `Portal-${crypto.randomBytes(12).toString('base64url')}-9`;
 
   let authUserId = existing?.auth_user_id as string | undefined;
