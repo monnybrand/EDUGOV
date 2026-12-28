@@ -970,12 +970,45 @@ app.post('/api/staff/accounts', async (request, response) => {
 
   const { error: linkError } = await adminClient
     .from('school_members')
-    .insert({ school_id: schoolId, auth_user_id: created.user.id, role: normalizedRole });
+    .upsert(
+      { school_id: schoolId, auth_user_id: created.user.id, role: normalizedRole },
+      { onConflict: 'school_id,auth_user_id' }
+    );
 
   if (linkError) {
-    await adminClient.auth.admin.deleteUser(created.user.id);
-    response.status(400).json({ error: 'The account was created but could not be linked to the school.' });
-    return;
+    console.error('Could not link staff Auth user to school membership:', {
+      schoolId,
+      authUserId: created.user.id,
+      role: normalizedRole,
+      code: linkError.code,
+      message: linkError.message,
+      details: linkError.details,
+      hint: linkError.hint
+    });
+
+    const { data: linkedMembership, error: verifyError } = await adminClient
+      .from('school_members')
+      .select('role')
+      .eq('school_id', schoolId)
+      .eq('auth_user_id', created.user.id)
+      .maybeSingle();
+    if (verifyError || linkedMembership?.role !== normalizedRole) {
+      const { error: cleanupError } = await adminClient.auth.admin.deleteUser(created.user.id);
+      if (cleanupError) {
+        console.error('Could not remove unlinked staff Auth user:', {
+          authUserId: created.user.id,
+          code: cleanupError.status,
+          message: cleanupError.message
+        });
+      }
+
+      response.status(502).json({
+        error: cleanupError
+          ? `School membership failed (${linkError.code || 'unknown'}: ${linkError.message}); the temporary account could not be removed. Check server logs before retrying.`
+          : `School membership failed (${linkError.code || 'unknown'}: ${linkError.message}); the temporary account was removed.`
+      });
+      return;
+    }
   }
 
   response.status(201).json({
