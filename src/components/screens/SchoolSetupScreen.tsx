@@ -5,6 +5,8 @@ import { supabase } from '../../lib/supabase';
 import { TANZANIA_A_LEVEL_COMBINATIONS, TANZANIA_EDUCATION_LEVELS, TANZANIA_STREAM_OPTIONS } from '../../data/initialData';
 import { AcademicTerm, ClassConfiguration } from '../../types';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
+import { SchoolSubjectsChecklist } from '../forms/SchoolSubjectsChecklist';
+import { getTanzaniaSubjects } from '../../data/tanzaniaSubjects';
 import {
   allocateEqualTermShares,
   buildFeeTermSplit,
@@ -37,6 +39,7 @@ export const SchoolSetupScreen: React.FC = () => {
     postalAddress: school.postalAddress,
     motto: school.motto,
     educationLevel: school.level || 'Secondary (O-Level)',
+    availableSubjects: school.availableSubjects || [],
     classes: school.classes || [] as ClassConfiguration[],
     firstFeeName: '',
     firstFeeAmount: ''
@@ -97,6 +100,10 @@ export const SchoolSetupScreen: React.FC = () => {
       addNotification({ title: 'Add classes', message: 'Configure at least one class, capacity, and stream.', type: 'warning' });
       return;
     }
+    if (step === 1 && !form.availableSubjects.length) {
+      addNotification({ title: 'Select school subjects', message: 'Choose at least one subject your school offers.', type: 'warning' });
+      return;
+    }
     if (step === 1) {
       const normalizedTermNames = form.academicTerms.map(term => term.name.trim().toLowerCase());
       if (!form.academicTerms.length || normalizedTermNames.some(name => !name) || new Set(normalizedTermNames).size !== normalizedTermNames.length) {
@@ -136,6 +143,7 @@ export const SchoolSetupScreen: React.FC = () => {
       postalAddress: form.postalAddress.trim(),
       motto: form.motto.trim(),
       level: form.educationLevel,
+      availableSubjects: form.availableSubjects,
       classLevels: form.classes.map(configuration => configuration.name),
       classes: form.classes,
       academicTerms: form.academicTerms,
@@ -361,7 +369,15 @@ export const SchoolSetupScreen: React.FC = () => {
             Education level
             <select
               value={form.educationLevel}
-              onChange={event => setForm({ ...form, educationLevel: event.target.value })}
+              onChange={event => {
+                const educationLevel = event.target.value;
+                const subjectsForLevel = getTanzaniaSubjects(educationLevel);
+                setForm(current => ({
+                  ...current,
+                  educationLevel,
+                  availableSubjects: current.availableSubjects.filter(subject => subjectsForLevel.includes(subject))
+                }));
+              }}
               className="mt-1 w-full p-2.5 border rounded-xl font-normal"
             >
               {TANZANIA_EDUCATION_LEVELS.map(level => (
@@ -369,6 +385,12 @@ export const SchoolSetupScreen: React.FC = () => {
               ))}
             </select>
           </label>
+
+          <SchoolSubjectsChecklist
+            level={form.educationLevel}
+            selectedSubjects={form.availableSubjects}
+            onChange={availableSubjects => setForm(current => ({ ...current, availableSubjects }))}
+          />
 
           <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
             <div className="flex items-start justify-between gap-3">

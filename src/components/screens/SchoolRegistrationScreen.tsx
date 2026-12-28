@@ -16,6 +16,8 @@ import {
 import { useApp } from '../../context/AppContext';
 import { SchoolInfo } from '../../types';
 import { supabase } from '../../lib/supabase';
+import { SchoolSubjectsChecklist } from '../forms/SchoolSubjectsChecklist';
+import { getTanzaniaSubjects } from '../../data/tanzaniaSubjects';
 
 export const SchoolRegistrationScreen: React.FC = () => {
   const { school, updateSchool, currentUser, navigateTo, t, addNotification } = useApp();
@@ -47,7 +49,21 @@ export const SchoolRegistrationScreen: React.FC = () => {
 
   const handleComplete = async (e: React.FormEvent) => {
     e.preventDefault();
-    const savedProfile = { ...formData, classLevels: formData.classLevels?.length ? formData.classLevels : classLevelsFor(formData.level) };
+    const allowedSubjects = getTanzaniaSubjects(formData.level);
+    const availableSubjects = (formData.availableSubjects || []).filter(subject => allowedSubjects.includes(subject));
+    if (!availableSubjects.length) {
+      addNotification({
+        title: 'Select school subjects',
+        message: 'Choose at least one subject your school offers.',
+        type: 'warning'
+      });
+      return;
+    }
+    const savedProfile = {
+      ...formData,
+      availableSubjects,
+      classLevels: formData.classLevels?.length ? formData.classLevels : classLevelsFor(formData.level)
+    };
     updateSchool(savedProfile);
 
     if (supabase && currentUser?.schoolId) {
@@ -186,6 +202,10 @@ export const SchoolRegistrationScreen: React.FC = () => {
               <span className="text-slate-500">{t("Configured Classes", "Madarasa Yaliyowekwa")}:</span>
               <p className="font-semibold text-slate-800 mt-1">{(school.classLevels || []).join(', ')}</p>
             </div>
+            <div className="col-span-2">
+              <span className="text-slate-500">{t("Subjects Offered", "Masomo Yanayotolewa")}:</span>
+              <p className="font-semibold text-slate-800 mt-1">{school.availableSubjects?.join(', ') || 'Not configured yet'}</p>
+            </div>
           </div>
           <button
             type="button"
@@ -281,8 +301,14 @@ export const SchoolRegistrationScreen: React.FC = () => {
                       value={formData.level}
                       onChange={(e) => {
                         const level = e.target.value;
-                        handleChange('level', level);
-                        handleChange('classLevels', classLevelsFor(level));
+                        const subjectsForLevel = getTanzaniaSubjects(level);
+                        setFormData(current => ({
+                          ...current,
+                          level,
+                          classLevels: classLevelsFor(level),
+                          availableSubjects: (current.availableSubjects || [])
+                            .filter(subject => subjectsForLevel.includes(subject))
+                        }));
                       }}
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                     >
@@ -293,6 +319,14 @@ export const SchoolRegistrationScreen: React.FC = () => {
                       <option value="Secondary and Primary">Secondary and Primary (Form 1 - Standard 7)</option>
                       <option value="Combined O & A Level">Secondary and High School (Form 1 - 6)</option>
                     </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <SchoolSubjectsChecklist
+                      level={formData.level}
+                      selectedSubjects={formData.availableSubjects || []}
+                      onChange={availableSubjects => handleChange('availableSubjects', availableSubjects)}
+                    />
                   </div>
 
                   <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">

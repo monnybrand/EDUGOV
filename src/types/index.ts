@@ -88,6 +88,7 @@ export interface SchoolInfo {
   accreditedBy: string;
   status: 'Active' | 'Pending Approval' | 'Audited' | string;
   classLevels: string[];
+  availableSubjects?: string[];
   boardingHouses?: string[];
   streams?: string[];
   combinations?: string[];
@@ -389,6 +390,7 @@ export interface TeacherStaff {
   specialization: string; // e.g. "Physics & Mathematics"
   teachingSubjects: string[];
   assignedClasses: string[];
+  teachingAssignments?: TeacherTeachingAssignment[];
   classTeacherClasses?: string[];
   role: 'Teacher' | 'Accountant' | 'Receptionist' | 'Head of School' | 'Academic Master' | 'Discipline Master' | 'Head of Department' | 'Senior Teacher' | 'Chief Bursar' | 'ICT Administrator' | string;
   phone: string;
@@ -401,6 +403,11 @@ export interface TeacherStaff {
   password?: string;
   accountStatus?: 'Active' | 'Disabled' | 'Pending';
   accessPermissions?: string[];
+}
+
+export interface TeacherTeachingAssignment {
+  className: string;
+  subjectName: string;
 }
 
 export interface NotificationItem {

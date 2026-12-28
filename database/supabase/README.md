@@ -106,6 +106,15 @@ The application also replaces all school-scoped client state on every
 authenticated school switch, including collections that are empty for the new
 school.
 
+Apply `202612280002_repair_school_member_role_check.sql` if staff membership
+creation fails with a `school_members_role_check` constraint error. It restores
+the supported owner, administrator, staff, student, and parent role values.
+
+The school subject checklist is stored in `schools.profile.availableSubjects`.
+The academic-write endpoint validates marks against the current offered-subject
+list and writes a school-scoped audit event alongside each successful academic
+record update. School administrators can refresh and export that audit history.
+
 The SMS test sends a real one-recipient message and may incur provider charges.
 Live ClickPesa credential verification additionally uses the optional
 `CLICKPESA_TEST_URL` server setting; without it, the owner page reports that

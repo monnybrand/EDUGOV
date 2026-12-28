@@ -1,22 +1,86 @@
-import React, { useMemo, useState } from 'react';
-import { Download, Search, ShieldCheck } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Download, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { AuditLogEntry } from '../../types';
+import { supabase } from '../../lib/supabase';
+
+const isAuditLogEntry = (value: unknown): value is AuditLogEntry =>
+  Boolean(value)
+  && typeof value === 'object'
+  && typeof (value as AuditLogEntry).id === 'string'
+  && typeof (value as AuditLogEntry).action === 'string'
+  && typeof (value as AuditLogEntry).details === 'string'
+  && typeof (value as AuditLogEntry).actor === 'string'
+  && typeof (value as AuditLogEntry).time === 'string';
+
+interface LoadedAuditEntry {
+  entry: AuditLogEntry;
+  sortTime: number;
+}
 
 export const SecurityAuditScreen: React.FC = () => {
-  const { auditLogs, school, t } = useApp();
+  const { auditLogs, currentUser, school, t } = useApp();
   const [query, setQuery] = useState('');
   const [actionFilter, setActionFilter] = useState('All');
+  const [databaseLogs, setDatabaseLogs] = useState<LoadedAuditEntry[] | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
+
+  const refreshAuditLogs = useCallback(async () => {
+    if (!supabase || !currentUser?.schoolId || !['owner', 'admin'].includes(currentUser.role)) return;
+    setIsRefreshing(true);
+    setLoadError('');
+    try {
+      const { data, error } = await supabase
+        .from('school_records')
+        .select('payload, updated_at')
+        .eq('school_id', currentUser.schoolId)
+        .eq('collection', 'auditLogs')
+        .order('updated_at', { ascending: false })
+        .limit(500);
+      if (error) throw new Error(error.message);
+      setDatabaseLogs((data || [])
+        .map(row => ({
+          entry: row.payload,
+          sortTime: Date.parse(row.updated_at)
+        }))
+        .filter((row): row is LoadedAuditEntry => isAuditLogEntry(row.entry)));
+    } catch (error) {
+      setLoadError(`Audit history could not be refreshed: ${error instanceof Error ? error.message : 'Database request failed.'}`);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [currentUser?.role, currentUser?.schoolId]);
+
+  useEffect(() => {
+    void refreshAuditLogs();
+  }, [refreshAuditLogs]);
+
+  const displayedLogs = useMemo(() => {
+    const uniqueLogs = new Map<string, LoadedAuditEntry>();
+    auditLogs.forEach(entry => {
+      uniqueLogs.set(entry.id, { entry, sortTime: Date.parse(entry.time) || 0 });
+    });
+    (databaseLogs || []).forEach(entry => {
+      const existing = uniqueLogs.get(entry.entry.id);
+      if (!existing || entry.sortTime > existing.sortTime) uniqueLogs.set(entry.entry.id, entry);
+    });
+    return Array.from(uniqueLogs.values())
+      .sort((first, second) => (Number.isFinite(second.sortTime) ? second.sortTime : 0)
+        - (Number.isFinite(first.sortTime) ? first.sortTime : 0))
+      .map(entry => entry.entry);
+  }, [auditLogs, databaseLogs]);
 
   const actions = useMemo(
-    () => ['All', ...Array.from(new Set(auditLogs.map(entry => entry.action))).sort()],
-    [auditLogs]
+    () => ['All', ...Array.from(new Set(displayedLogs.map(entry => entry.action))).sort()],
+    [displayedLogs]
   );
 
-  const filteredLogs = useMemo(() => auditLogs.filter(entry => {
+  const filteredLogs = useMemo(() => displayedLogs.filter(entry => {
     const matchesAction = actionFilter === 'All' || entry.action === actionFilter;
     const haystack = `${entry.action} ${entry.details} ${entry.actor} ${entry.time}`.toLowerCase();
     return matchesAction && haystack.includes(query.trim().toLowerCase());
-  }), [auditLogs, actionFilter, query]);
+  }), [displayedLogs, actionFilter, query]);
 
   const exportAuditLog = () => {
     const rows = [
@@ -69,15 +133,29 @@ export const SecurityAuditScreen: React.FC = () => {
               {actions.map(action => <option key={action}>{action}</option>)}
             </select>
           </div>
-          <button
-            type="button"
-            onClick={exportAuditLog}
-            disabled={!filteredLogs.length}
-            className="inline-flex items-center justify-center gap-2 px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-700 disabled:opacity-50"
-          >
-            <Download className="w-4 h-4" /> Export CSV
-          </button>
+          <div className="flex gap-2">
+            {currentUser?.schoolId && ['owner', 'admin'].includes(currentUser.role) && (
+              <button
+                type="button"
+                onClick={() => void refreshAuditLogs()}
+                disabled={isRefreshing}
+                className="inline-flex items-center justify-center gap-2 px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-700 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} /> {t('Refresh', 'Onyesha upya')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={exportAuditLog}
+              disabled={!filteredLogs.length}
+              className="inline-flex items-center justify-center gap-2 px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-700 disabled:opacity-50"
+            >
+              <Download className="w-4 h-4" /> Export CSV
+            </button>
+          </div>
         </div>
+
+        {loadError && <p role="alert" className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">{loadError}</p>}
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">

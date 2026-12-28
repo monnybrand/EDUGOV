@@ -637,6 +637,7 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
     }
   }
 
+  let activityActor = membership.user.email || membership.user.id;
   if (membership.role === 'teacher') {
     const { data: staffRecords } = await membership.client
       .from('school_records')
@@ -652,10 +653,27 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
       return;
     }
 
-    const assignedClasses = Array.isArray(staffMember.assignedClasses)
+    activityActor = typeof staffMember.fullName === 'string' && membership.user.email
+      ? `${staffMember.fullName} (${membership.user.email})`
+      : typeof staffMember.fullName === 'string'
+        ? staffMember.fullName
+        : activityActor;
+    const teachingAssignments = Array.isArray(staffMember.teachingAssignments)
+      ? staffMember.teachingAssignments.filter((assignment: unknown): assignment is { className: string; subjectName: string } =>
+          Boolean(assignment)
+          && typeof assignment === 'object'
+          && typeof (assignment as { className?: unknown }).className === 'string'
+          && typeof (assignment as { subjectName?: unknown }).subjectName === 'string'
+        )
+      : [];
+    const assignedClasses = teachingAssignments.length
+      ? Array.from(new Set(teachingAssignments.map(assignment => assignment.className.trim()).filter(Boolean)))
+      : Array.isArray(staffMember.assignedClasses)
       ? staffMember.assignedClasses.map((value: unknown) => String(value).trim()).filter(Boolean)
       : [];
-    const teachingSubjects = Array.isArray(staffMember.teachingSubjects)
+    const teachingSubjects = teachingAssignments.length
+      ? Array.from(new Set(teachingAssignments.map(assignment => assignment.subjectName.trim()).filter(Boolean)))
+      : Array.isArray(staffMember.teachingSubjects)
       ? staffMember.teachingSubjects.map((value: unknown) => String(value).trim()).filter(Boolean)
       : [];
     const fullClass = `${record.classLevel || ''} ${record.stream || ''}`.trim();
@@ -672,9 +690,20 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
     if (collection === 'examRecords') {
       const examRecord = record as Partial<ExamRecord>;
       const subjectName = typeof examRecord.subjectName === 'string' ? examRecord.subjectName : '';
-      const subjectAllowed = teachingSubjects.some((subject: string) =>
-        subjectName.toLowerCase().startsWith(subject.toLowerCase())
-      );
+      const hasSpecificAssignments = teachingAssignments.length > 0;
+      const subjectAllowed = hasSpecificAssignments
+        ? teachingAssignments.some(assignment => {
+            const assignedClass = assignment.className.trim();
+            const assignedSubject = assignment.subjectName.trim();
+            const assignedClassMatches = assignedClass === examRecord.classLevel
+              || assignedClass === `${examRecord.classLevel} ${examRecord.stream}`.trim()
+              || assignedClass === examRecord.stream;
+            return assignedClassMatches
+              && subjectName.toLowerCase().startsWith(assignedSubject.toLowerCase());
+          })
+        : teachingSubjects.some((subject: string) =>
+            subjectName.toLowerCase().startsWith(subject.toLowerCase())
+          );
       if (!subjectAllowed) {
         response.status(403).json({ error: 'This subject is not assigned to the teacher.' });
         return;
@@ -734,21 +763,80 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
     }
   }
 
+  if (collection === 'examRecords') {
+    const { data: schoolRow, error: schoolError } = await membership.client
+      .from('schools')
+      .select('profile')
+      .eq('id', membership.schoolId)
+      .maybeSingle();
+    if (schoolError || !schoolRow) {
+      response.status(502).json({ error: 'The school subject settings could not be verified before saving marks.' });
+      return;
+    }
+    const profile = schoolRow.profile && typeof schoolRow.profile === 'object'
+      ? schoolRow.profile as Record<string, unknown>
+      : {};
+    const offeredSubjects = Array.isArray(profile.availableSubjects)
+      ? profile.availableSubjects.filter((subject): subject is string => typeof subject === 'string')
+      : null;
+    const requestedSubject = typeof record.subjectName === 'string' ? record.subjectName.trim() : '';
+    if (offeredSubjects && !offeredSubjects.some(subject =>
+      requestedSubject.toLowerCase().startsWith(subject.trim().toLowerCase())
+    )) {
+      response.status(403).json({ error: 'This subject is not currently offered by the school.' });
+      return;
+    }
+  }
+
   const recordId = typeof persistedRecord.id === 'string' ? persistedRecord.id : '';
   if (!recordId) {
     response.status(400).json({ error: 'Record id is required.' });
     return;
   }
 
+  const activityTime = new Date();
+  const activityRecord = persistedRecord as Record<string, unknown>;
+  const className = [activityRecord.classLevel, activityRecord.stream]
+    .filter((value): value is string => typeof value === 'string' && Boolean(value.trim()))
+    .join(' ');
+  const studentName = typeof activityRecord.studentName === 'string'
+    ? activityRecord.studentName
+    : typeof activityRecord.studentId === 'string'
+      ? activityRecord.studentId
+      : 'student';
+  const activityAction = collection === 'attendanceRecords'
+    ? membership.role === 'teacher' ? 'Teacher attendance recorded' : 'Attendance recorded'
+    : membership.role === 'teacher'
+      ? activityRecord.status === 'Pending Approval' ? 'Teacher marks submitted for approval' : 'Teacher marks draft saved'
+      : 'Exam marks saved';
+  const activityDetails = collection === 'attendanceRecords'
+    ? `${studentName} in ${className || 'an unlabelled class'} on ${String(activityRecord.date || 'an unspecified date')}.`
+    : `${studentName} - ${String(activityRecord.subjectName || 'subject')} in ${className || 'an unlabelled class'}; ${String(activityRecord.term || 'term')} ${String(activityRecord.examType || 'assessment')} ${String(activityRecord.year || '')}; ${String(activityRecord.status || 'saved')}.`;
+  const auditId = crypto.randomUUID();
   const { error } = await membership.client
     .from('school_records')
-    .upsert({
-      school_id: membership.schoolId,
-      collection,
-      record_id: recordId,
-      payload: persistedRecord,
-      updated_at: new Date().toISOString()
-    }, { onConflict: 'school_id,collection,record_id' });
+    .upsert([
+      {
+        school_id: membership.schoolId,
+        collection,
+        record_id: recordId,
+        payload: persistedRecord,
+        updated_at: activityTime.toISOString()
+      },
+      {
+        school_id: membership.schoolId,
+        collection: 'auditLogs',
+        record_id: `academic-write-${auditId}`,
+        payload: {
+          id: `audit_${auditId}`,
+          action: activityAction,
+          details: activityDetails,
+          actor: activityActor,
+          time: activityTime.toLocaleString()
+        },
+        updated_at: activityTime.toISOString()
+      }
+    ], { onConflict: 'school_id,collection,record_id' });
   if (error) {
     response.status(502).json({ error: 'The academic record could not be saved.' });
     return;

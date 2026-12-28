@@ -12,7 +12,13 @@ import {
   Download
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { getTeacherAssignmentScope, getTeacherSubjectOptions, matchesAssignedClass, matchesTeachingSubject } from '../../lib/teacherAssignments';
+import {
+  getTeacherAssignmentScope,
+  getTeacherSubjectOptions,
+  getTeacherSubjectsForClass,
+  matchesAssignedClass,
+  matchesTeachingSubject
+} from '../../lib/teacherAssignments';
 import { buildAssessmentChoices, getAcademicTerms } from '../../lib/schoolSettings';
 import { getExamSubmissionId } from '../../lib/examReview';
 
@@ -60,6 +66,13 @@ export const ExamMarksEntryScreen: React.FC = () => {
     ? staff.find(member => member.email?.trim().toLowerCase() === currentUser.email.trim().toLowerCase())
     : undefined;
   const assignmentScope = getTeacherAssignmentScope(currentUser, staff);
+  const classTeachingSubjects = currentUser?.role === 'teacher'
+    ? getTeacherSubjectsForClass(
+        selectedClass,
+        teacherAssignment?.teachingAssignments || [],
+        assignmentScope.teachingSubjects
+      )
+    : assignmentScope.teachingSubjects;
 
   useEffect(() => {
     if (currentUser?.role !== 'teacher') return;
@@ -80,11 +93,11 @@ export const ExamMarksEntryScreen: React.FC = () => {
     : allSubjects;
   const classTeacherSelected = Boolean(teacherAssignment?.classTeacherClasses?.includes(selectedClass));
   const subjectOptions = currentUser?.role === 'teacher'
-    ? getTeacherSubjectOptions(allSubjects, teacherSubjects)
+    ? getTeacherSubjectOptions(allSubjects, classTeachingSubjects)
     : allSubjects;
   const canEditSubject = Boolean(selectedAssessment && selectedSubject && selectedClass) && (
     currentUser?.role !== 'teacher'
-    || matchesTeachingSubject(selectedSubject, teacherSubjects)
+    || matchesTeachingSubject(selectedSubject, classTeachingSubjects)
   );
   const selectedClassMatch = selectedClass.match(/^((?:Form|Standard) \d+)\s*(.*)$/);
   const selectedAssessmentRecords = selectedAssessment

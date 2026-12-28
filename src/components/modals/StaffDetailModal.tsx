@@ -31,9 +31,10 @@ import {
   EyeOff
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { TeacherStaff, StaffMember } from '../../types';
+import { TeacherStaff, StaffMember, TeacherTeachingAssignment } from '../../types';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
 import { apiFetch } from '../../lib/api';
+import { getSchoolClassOptions } from '../../lib/teacherAssignments';
 
 interface StaffDetailModalProps {
   staffMember: TeacherStaff | StaffMember | null;
@@ -52,10 +53,17 @@ const AVATAR_PRESETS = [
   'https://images.unsplash.com/photo-1594744803329-e58b31de8bf5?w=200&auto=format&fit=crop&q=80'
 ];
 
+const normalizeStringList = (value: unknown): string[] => Array.isArray(value)
+  ? value.map(item => String(item).trim()).filter(Boolean)
+  : typeof value === 'string'
+    ? value.split(',').map(item => item.trim()).filter(Boolean)
+    : [];
+
 export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember, isOpen, onClose }) => {
-  const { t, school, currentUser, updateStaff, deleteStaff, navigateTo, addNotification, loginWithEmail } = useApp();
+  const { t, school, students, currentUser, updateStaff, deleteStaff, navigateTo, addNotification, addAuditLog, loginWithEmail } = useApp();
   const [activeTab, setActiveTab] = useState<'profile' | 'teaching' | 'schedule' | 'account' | 'message'>('profile');
   const [isEditing, setIsEditing] = useState(false);
+  const [assignmentWasEdited, setAssignmentWasEdited] = useState(false);
   const [showPhotoPicker, setShowPhotoPicker] = useState(false);
   const [smsSending, setSmsSending] = useState(false);
   const [smsText, setSmsText] = useState('');
@@ -68,9 +76,27 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
   React.useEffect(() => {
     if (staffMember) {
       const isTeacher = 'teachingSubjects' in staffMember;
+      const teacherRecord = staffMember as TeacherStaff;
+      const staffRecord = staffMember as StaffMember;
       const cleanName = staffMember.fullName.toLowerCase().replace(/^(mwl\.|dr\.|madam|mr\.|mrs\.|cpa)\s+/i, '').trim();
       const parts = cleanName.split(/\s+/).filter(Boolean);
       const defaultUsername = parts.length > 1 ? `${parts[0][0]}.${parts[parts.length - 1]}` : (parts[0] || 'staff');
+      const teachingSubjects = normalizeStringList(isTeacher ? teacherRecord.teachingSubjects : staffRecord.assignedSubjects);
+      const assignedClasses = normalizeStringList(isTeacher ? teacherRecord.assignedClasses : []);
+      const existingAssignments = Array.isArray(teacherRecord.teachingAssignments)
+        ? teacherRecord.teachingAssignments.filter(assignment =>
+            assignment
+            && typeof assignment.className === 'string'
+            && typeof assignment.subjectName === 'string'
+            && assignment.className.trim()
+            && assignment.subjectName.trim()
+          )
+        : [];
+      const teachingAssignments = existingAssignments.length
+        ? existingAssignments
+        : assignedClasses.flatMap(className =>
+            teachingSubjects.map(subjectName => ({ className, subjectName }))
+          );
 
       setFormData({
         fullName: staffMember.fullName,
@@ -81,8 +107,9 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
         email: staffMember.email,
         qualification: staffMember.qualification,
         specialization: staffMember.specialization || '',
-        teachingSubjects: isTeacher ? (staffMember as TeacherStaff).teachingSubjects : staffMember.assignedSubjects || [],
-        assignedClasses: isTeacher ? (staffMember as TeacherStaff).assignedClasses || [] : ['Form 3 Science', 'Form 4 Science A'],
+        teachingSubjects,
+        assignedClasses,
+        teachingAssignments,
         status: isTeacher ? (staffMember as TeacherStaff).status || 'Active' : 'Active',
         avatar: staffMember.avatar,
         username: (staffMember as any).username || defaultUsername,
@@ -90,6 +117,7 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
         accountStatus: (staffMember as any).accountStatus || 'Active'
       });
       setIsEditing(false);
+      setAssignmentWasEdited(false);
       setShowPhotoPicker(false);
       setSmsSent(false);
       setSmsText(`${school.name}: Your staff profile is recorded. Contact the school administrator to arrange secure portal access.`);
@@ -106,13 +134,33 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
       ? (rawSubjects as string).split(',').map(s => s.trim()).filter(Boolean)
       : [];
 
-  const rawClasses = formData.assignedClasses || ((staffMember as any).assignedClasses) || ['Form 3 Science', 'Form 4 Science A'];
+  const rawClasses = formData.assignedClasses || ((staffMember as any).assignedClasses) || [];
   const assignedClasses: string[] = Array.isArray(rawClasses)
     ? rawClasses
     : typeof rawClasses === 'string'
       ? (rawClasses as string).split(',').map(c => c.trim()).filter(Boolean)
-      : ['Form 3 Science', 'Form 4 Science A'];
+      : [];
+  const configuredClasses = getSchoolClassOptions(school);
+  const classOptions = Array.from(new Set([
+    ...configuredClasses,
+    ...students.map(student => `${student.classLevel} ${student.stream}`.trim()).filter(Boolean)
+  ]));
+  const availableSubjects = school.availableSubjects || [];
+  const editAssignments = (formData.teachingAssignments || []) as TeacherTeachingAssignment[];
   const currentAvatar = formData.avatar || staffMember.avatar || AVATAR_PRESETS[0];
+
+  const updateTeachingAssignment = (
+    index: number,
+    changes: Partial<TeacherTeachingAssignment>
+  ) => {
+    setAssignmentWasEdited(true);
+    setFormData(current => ({
+      ...current,
+      teachingAssignments: (current.teachingAssignments || []).map((assignment, assignmentIndex) =>
+        assignmentIndex === index ? { ...assignment, ...changes } : assignment
+      )
+    }));
+  };
 
   // Handle image upload from PC/phone
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -121,8 +169,8 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
       if (import.meta.env.VITE_CLOUDFLARE_IMAGES_HASH) {
         try {
           const newAvatar = await uploadProfileImage(file);
+          await updateStaff(staffMember.id, { avatar: newAvatar });
           setFormData(prev => ({ ...prev, avatar: newAvatar }));
-          updateStaff(staffMember.id, { avatar: newAvatar });
           addNotification({
             title: t("Photo Updated", "Picha Imebadilishwa"),
             message: `${formData.fullName || staffMember.fullName}'s profile photo has been updated.`,
@@ -130,7 +178,7 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
           });
         } catch (error) {
           addNotification({
-            title: 'Photo upload failed',
+            title: 'Photo could not be saved',
             message: error instanceof Error ? error.message : 'Could not upload the photo.',
             type: 'error'
           });
@@ -138,37 +186,96 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
         return;
       }
       const reader = new FileReader();
-      reader.onloadend = () => {
+      reader.onloadend = async () => {
         if (typeof reader.result === 'string') {
           const newAvatar = reader.result as string;
-          setFormData(prev => ({ ...prev, avatar: newAvatar }));
-          updateStaff(staffMember.id, { avatar: newAvatar });
-          addNotification({
-            title: t("Photo Updated", "Picha Imebadilishwa"),
-            message: `${formData.fullName || staffMember.fullName}'s profile photo has been updated.`,
-            type: 'success'
-          });
+          try {
+            await updateStaff(staffMember.id, { avatar: newAvatar });
+            setFormData(prev => ({ ...prev, avatar: newAvatar }));
+            addNotification({
+              title: t("Photo Updated", "Picha Imebadilishwa"),
+              message: `${formData.fullName || staffMember.fullName}'s profile photo has been updated.`,
+              type: 'success'
+            });
+          } catch (error) {
+            addNotification({
+              title: 'Photo could not be saved',
+              message: error instanceof Error ? error.message : 'Could not save the photo.',
+              type: 'error'
+            });
+          }
         }
       };
       reader.readAsDataURL(file);
     }
   };
 
-  const handleSelectPresetAvatar = (url: string) => {
-    setFormData(prev => ({ ...prev, avatar: url }));
-    updateStaff(staffMember.id, { avatar: url });
-    addNotification({
-      title: t("Photo Updated", "Picha Imebadilishwa"),
-      message: `${formData.fullName || staffMember.fullName}'s avatar updated.`,
-      type: 'success'
-    });
+  const handleSelectPresetAvatar = async (url: string) => {
+    try {
+      await updateStaff(staffMember.id, { avatar: url });
+      setFormData(prev => ({ ...prev, avatar: url }));
+      addNotification({
+        title: t("Photo Updated", "Picha Imebadilishwa"),
+        message: `${formData.fullName || staffMember.fullName}'s avatar updated.`,
+        type: 'success'
+      });
+    } catch (error) {
+      addNotification({
+        title: 'Photo could not be saved',
+        message: error instanceof Error ? error.message : 'Could not save the photo.',
+        type: 'error'
+      });
+    }
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!staffMember) return;
-    updateStaff(staffMember.id, formData);
+    const editedAssignments = formData.teachingAssignments || [];
+    if (assignmentWasEdited && editedAssignments.some(assignment => !assignment.className || !assignment.subjectName)) {
+      addNotification({
+        title: 'Complete each teacher assignment',
+        message: 'Choose both a class and a subject for every row, or remove the incomplete row.',
+        type: 'warning'
+      });
+      return;
+    }
+    if (assignmentWasEdited && editedAssignments.some(assignment =>
+      !classOptions.includes(assignment.className) || !availableSubjects.includes(assignment.subjectName)
+    )) {
+      addNotification({
+        title: 'Check teacher assignments',
+        message: 'Assignments must use a configured school class and a subject the school currently offers.',
+        type: 'warning'
+      });
+      return;
+    }
+    const teachingAssignments = (formData.teachingAssignments || [])
+      .filter(assignment => assignment.className && assignment.subjectName);
+    const savedFormData: Partial<TeacherStaff> = assignmentWasEdited
+      ? {
+          ...formData,
+          teachingAssignments,
+          assignedClasses: Array.from(new Set(teachingAssignments.map(assignment => assignment.className))),
+          teachingSubjects: Array.from(new Set(teachingAssignments.map(assignment => assignment.subjectName)))
+        }
+      : formData;
+    try {
+      await updateStaff(staffMember.id, savedFormData);
+    } catch (error) {
+      addNotification({
+        title: 'Staff changes not saved',
+        message: error instanceof Error ? error.message : 'The staff profile could not be saved.',
+        type: 'error'
+      });
+      return;
+    }
+    addAuditLog(
+      'Staff profile updated',
+      `${savedFormData.fullName || staffMember.fullName} profile, role, and teaching assignments were updated.`
+    );
     setIsEditing(false);
+    setAssignmentWasEdited(false);
     setShowPhotoPicker(false);
     addNotification({
       title: t("Staff Updated", "Taarifa za Mwalimu Zimebadilishwa"),
@@ -585,6 +692,96 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
                   <p className="w-full p-2.5 bg-slate-100 border border-slate-200 rounded-xl text-slate-600">Authentication provider setup required</p>
                 </div>
               </div>
+
+              {isAcademicRole && (
+                <section className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold text-slate-900">{t('Class and subject assignments', 'Madarasa na masomo aliyopangiwa')}</h3>
+                      <p className="mt-1 text-[11px] text-slate-600">
+                        {t('Choose a configured class and a subject this school offers. Teachers can enter marks only for these pairs.', 'Chagua darasa na somo linalotolewa na shule. Walimu wataingiza alama kwa mgao huu pekee.')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        navigateTo('school_setup');
+                      }}
+                      className="text-[11px] font-bold text-emerald-800 underline"
+                    >
+                      {t('Configure school subjects', 'Panga masomo ya shule')}
+                    </button>
+                  </div>
+                  {editAssignments.map((assignment, index) => (
+                    <div key={`${assignment.className}-${assignment.subjectName}-${index}`} className="grid gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[1fr_1fr_auto]">
+                      <label className="font-semibold text-slate-700">
+                        {t('Class / stream', 'Darasa / mkondo')}
+                        <select
+                          value={assignment.className}
+                          onChange={event => updateTeachingAssignment(index, { className: event.target.value })}
+                          className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal"
+                        >
+                          <option value="">{t('Choose a class', 'Chagua darasa')}</option>
+                          {!classOptions.includes(assignment.className) && assignment.className && (
+                            <option value={assignment.className}>{assignment.className} ({t('previous assignment', 'mgao wa awali')})</option>
+                          )}
+                          {classOptions.map(className => <option key={className} value={className}>{className}</option>)}
+                        </select>
+                      </label>
+                      <label className="font-semibold text-slate-700">
+                        {t('Subject', 'Somo')}
+                        <select
+                          value={assignment.subjectName}
+                          onChange={event => updateTeachingAssignment(index, { subjectName: event.target.value })}
+                          className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal"
+                        >
+                          <option value="">{t('Choose a subject', 'Chagua somo')}</option>
+                          {!availableSubjects.includes(assignment.subjectName) && assignment.subjectName && (
+                            <option value={assignment.subjectName}>{assignment.subjectName} ({t('previous assignment', 'mgao wa awali')})</option>
+                          )}
+                          {availableSubjects.map(subject => <option key={subject} value={subject}>{subject}</option>)}
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAssignmentWasEdited(true);
+                          setFormData(current => ({
+                            ...current,
+                            teachingAssignments: (current.teachingAssignments || []).filter((_, assignmentIndex) => assignmentIndex !== index)
+                          }));
+                        }}
+                        className="self-end rounded-lg border border-rose-200 px-3 py-2 font-bold text-rose-700"
+                      >
+                        {t('Remove', 'Ondoa')}
+                      </button>
+                    </div>
+                  ))}
+                  {(!classOptions.length || !availableSubjects.length) && (
+                    <p className="rounded-lg bg-amber-50 p-3 text-[11px] text-amber-800">
+                      {t('Configure the school classes and select subjects offered before assigning this teacher.', 'Panga madarasa ya shule na uchague masomo yanayotolewa kabla ya kumpangia mwalimu.')}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!classOptions.length || !availableSubjects.length}
+                    onClick={() => {
+                      setAssignmentWasEdited(true);
+                      setFormData(current => ({
+                        ...current,
+                        teachingAssignments: [
+                          ...(current.teachingAssignments || []),
+                          { className: '', subjectName: '' }
+                        ]
+                      }));
+                    }}
+                    className="rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {t('Add class and subject', 'Ongeza darasa na somo')}
+                  </button>
+                </section>
+              )}
 
               <div className="pt-4 border-t border-slate-200 flex items-center justify-between">
                 <button

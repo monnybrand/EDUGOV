@@ -118,7 +118,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
         member.email?.toLowerCase() === currentUser.email.toLowerCase()
       );
       if (matchingStaff) {
-        updateStaff(matchingStaff.id, {
+        await updateStaff(matchingStaff.id, {
           fullName: profileName.trim(),
           phone: profilePhone.trim(),
           avatar: profileAvatar

@@ -104,7 +104,7 @@ interface AppContextType {
   // Staff
   staff: TeacherStaff[];
   addStaff: (staffMember: Omit<TeacherStaff, 'id'>) => Promise<void>;
-  updateStaff: (id: string, data: Partial<TeacherStaff>) => void;
+  updateStaff: (id: string, data: Partial<TeacherStaff>) => Promise<void>;
   deleteStaff: (id: string) => void;
 
   // Finance & Fees
@@ -900,23 +900,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStaff(prev => [...prev, created]);
   };
 
-  const updateStaff = (id: string, data: Partial<TeacherStaff>) => {
-    setStaff(prev => prev.map(s => {
-      if (s.id !== id) return s;
-      const updated = { ...s, ...data };
-      if (supabase && currentUser?.schoolId) {
-        void supabase
-          .from('school_records')
-          .upsert({
-            school_id: currentUser.schoolId,
-            collection: 'staff',
-            record_id: id,
-            payload: updated,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'school_id,collection,record_id' });
-      }
-      return updated;
-    }));
+  const updateStaff = async (id: string, data: Partial<TeacherStaff>) => {
+    const existing = staff.find(member => member.id === id);
+    if (!existing) throw new Error('The staff record could not be found.');
+    const updated = { ...existing, ...data };
+    if (supabase && currentUser?.schoolId && ['owner', 'admin'].includes(currentUser.role)) {
+      const { error } = await supabase
+        .from('school_records')
+        .upsert({
+          school_id: currentUser.schoolId,
+          collection: 'staff',
+          record_id: id,
+          payload: updated,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'school_id,collection,record_id' });
+      if (error) throw error;
+    }
+    setStaff(prev => prev.map(member => member.id === id ? updated : member));
   };
 
   const deleteStaff = (id: string) => {
@@ -1092,9 +1092,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return Array.from(recordsById.values());
     });
     if (supabase && currentUser?.schoolId) {
-      void Promise.all(scopedRecords.map(record =>
-        currentUser.role === 'teacher'
-          ? apiFetch('/api/teacher/academic-write', {
+      void Promise.all(scopedRecords.map(async record => {
+        if (currentUser.role === 'teacher') {
+          const response = await apiFetch('/api/teacher/academic-write', {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -1102,17 +1102,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 collection: 'attendanceRecords',
                 record
               })
-            })
-          : supabase
-              .from('school_records')
-              .upsert({
-                school_id: currentUser.schoolId!,
-                collection: 'attendanceRecords',
-                record_id: record.id,
-                payload: record,
-                updated_at: new Date().toISOString()
-              }, { onConflict: 'school_id,collection,record_id' })
-      ));
+          });
+          const result = await response.json().catch(() => null) as { error?: string } | null;
+          if (!response.ok) throw new Error(result?.error || `Attendance could not be saved (${response.status}).`);
+          return;
+        }
+        const { error } = await supabase
+          .from('school_records')
+          .upsert({
+            school_id: currentUser.schoolId!,
+            collection: 'attendanceRecords',
+            record_id: record.id,
+            payload: record,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'school_id,collection,record_id' });
+        if (error) throw error;
+      })).catch(error => {
+        addNotification({
+          title: 'Attendance could not be saved',
+          message: error instanceof Error ? error.message : 'The school database could not save attendance.',
+          type: 'alert'
+        });
+      });
     }
   };
 
