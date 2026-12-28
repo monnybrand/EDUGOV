@@ -73,3 +73,39 @@ export const ROLE_DEFAULT_SCREENS: Record<UserRole, ScreenId> = {
   student: 'student_profile'
 };
 
+export type SchoolRecordCollection =
+  | 'students'
+  | 'staff'
+  | 'feeStructure'
+  | 'invoices'
+  | 'transactions'
+  | 'attendanceRecords'
+  | 'examRecords'
+  | 'auditLogs'
+  | 'libraryBooks'
+  | 'libraryLoans';
+
+const SCHOOL_ADMIN_COLLECTIONS: readonly SchoolRecordCollection[] = [
+  'students', 'staff', 'feeStructure', 'invoices', 'transactions',
+  'attendanceRecords', 'examRecords', 'auditLogs', 'libraryBooks', 'libraryLoans'
+];
+
+const STANDARD_STAFF_COLLECTIONS: readonly SchoolRecordCollection[] = [
+  'students', 'staff', 'feeStructure', 'invoices', 'transactions',
+  'attendanceRecords', 'examRecords'
+];
+
+export const ROLE_SCHOOL_RECORD_COLLECTIONS: Record<UserRole, readonly SchoolRecordCollection[]> = {
+  system_owner: [],
+  owner: SCHOOL_ADMIN_COLLECTIONS,
+  admin: SCHOOL_ADMIN_COLLECTIONS,
+  academic_master: ['students', 'examRecords'],
+  teacher: ['students', 'staff', 'attendanceRecords', 'examRecords'],
+  bursar: STANDARD_STAFF_COLLECTIONS,
+  receptionist: STANDARD_STAFF_COLLECTIONS,
+  librarian: ['students', 'libraryBooks', 'libraryLoans'],
+  inspector: [],
+  parent: ['students', 'feeStructure', 'invoices', 'transactions', 'attendanceRecords', 'examRecords'],
+  student: ['students', 'feeStructure', 'invoices', 'transactions', 'attendanceRecords', 'examRecords']
+};
+

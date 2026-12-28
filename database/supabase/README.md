@@ -99,6 +99,13 @@ can read student and exam records; mark approval is performed by that endpoint,
 not by direct client writes. Teachers must use the application server for exam
 record saves; direct Supabase exam-record writes are denied by row-level security.
 
+Apply `202612280001_tenant_record_isolation.sql` after the marks-review
+migration. It restores student/guardian reads only for the linked portal
+account, and narrows school-record reads to the user's assigned staff role.
+The application also replaces all school-scoped client state on every
+authenticated school switch, including collections that are empty for the new
+school.
+
 The SMS test sends a real one-recipient message and may incur provider charges.
 Live ClickPesa credential verification additionally uses the optional
 `CLICKPESA_TEST_URL` server setting; without it, the owner page reports that

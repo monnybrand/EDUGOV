@@ -28,7 +28,11 @@ import {
 import { supabase } from '../lib/supabase';
 import { apiFetch } from '../lib/api';
 import { hasEntitlement, normalizePackageName } from '../lib/packages';
-import { ROLE_PERMISSIONS as SHARED_ROLE_PERMISSIONS, ROLE_DEFAULT_SCREENS as SHARED_ROLE_DEFAULT_SCREENS } from '../lib/roles';
+import {
+  ROLE_PERMISSIONS as SHARED_ROLE_PERMISSIONS,
+  ROLE_DEFAULT_SCREENS as SHARED_ROLE_DEFAULT_SCREENS,
+  ROLE_SCHOOL_RECORD_COLLECTIONS
+} from '../lib/roles';
 import { getTeacherAssignmentScope, matchesAssignedClass, matchesTeachingSubject } from '../lib/teacherAssignments';
 import { applyPublishedExamRecord } from '../lib/examReview';
 
@@ -307,6 +311,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const selectedStudent = students.find(s => s.id === selectedStudentId) || students[0];
 
+  const clearSchoolScopedState = () => {
+    setCurrentUser(null);
+    setSchool(INITIAL_SCHOOL);
+    setStudents([]);
+    setSelectedStudentId('');
+    setStaff([]);
+    setFeeStructure([]);
+    setTransactions([]);
+    setInvoices([]);
+    setNotifications([]);
+    setAttendanceRecords([]);
+    setExamRecords([]);
+    setLibraryBooks([]);
+    setLibraryLoans([]);
+    setActiveReceipt(null);
+    setActiveReportCardStudent(null);
+    setAuditLogs([]);
+  };
+
   const getAllowedScreens = (role?: UserRole): ScreenId[] => {
     if (!role) {
       return ['login', 'school_registration'];
@@ -462,6 +485,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, targetScreen: 'login', role: 'teacher', error: error?.message || 'Sign in failed.' };
     }
 
+    clearSchoolScopedState();
+
     if (data.user.user_metadata?.role === 'system_owner') {
       const role: UserRole = 'system_owner';
       setCurrentUser({
@@ -570,111 +595,71 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : role === 'parent'
             ? 'Parent / Guardian'
         : role);
-    const { data: school } = await supabase
+    const { data: school, error: schoolError } = await supabase
       .from('schools')
       .select('profile')
       .eq('id', membership.school_id)
       .maybeSingle();
-    const schoolProfile = school?.profile;
-    const schoolName = typeof schoolProfile?.name === 'string' ? schoolProfile.name : membership.school_id;
-    if (schoolProfile) {
-      setSchool({
-        ...INITIAL_SCHOOL,
-        ...schoolProfile,
-        packageName: normalizePackageName(schoolProfile.packageName),
-        id: membership.school_id
-      });
-    }
-
-    const { data: studentRecords } = await supabase
-      .from('school_records')
-      .select('payload')
-      .eq('school_id', membership.school_id)
-      .eq('collection', 'students');
-    if (studentRecords?.length) {
-      setStudents(studentRecords.map(record => record.payload).filter(Boolean));
-    }
-
-    const { data: staffRecords } = await supabase
-      .from('school_records')
-      .select('payload')
-      .eq('school_id', membership.school_id)
-      .eq('collection', 'staff');
-    if (staffRecords?.length) {
-      setStaff(staffRecords.map(record => record.payload).filter(Boolean));
-    }
-
-    const { data: feeRecords } = await supabase
-      .from('school_records')
-      .select('payload')
-      .eq('school_id', membership.school_id)
-      .eq('collection', 'feeStructure');
-    if (feeRecords?.length) {
-      setFeeStructure(feeRecords.map(record => record.payload).filter(Boolean));
-    }
-
-    const { data: auditRecords } = await supabase
-      .from('school_records')
-      .select('payload')
-      .eq('school_id', membership.school_id)
-      .eq('collection', 'auditLogs')
-      .order('updated_at', { ascending: false });
-    if (auditRecords?.length) {
-      setAuditLogs(auditRecords.map(record => record.payload).filter(Boolean));
-    }
-
-    const { data: invoiceRecords } = await supabase
-      .from('school_records')
-      .select('payload')
-      .eq('school_id', membership.school_id)
-      .eq('collection', 'invoices');
-    if (invoiceRecords?.length) {
-      setInvoices(invoiceRecords.map(record => record.payload).filter(Boolean));
-    }
-
-    const { data: transactionRecords } = await supabase
-      .from('school_records')
-      .select('payload')
-      .eq('school_id', membership.school_id)
-      .eq('collection', 'transactions');
-    if (transactionRecords?.length) {
-      setTransactions(transactionRecords.map(record => record.payload).filter(Boolean));
-    }
-    const { data: libraryBookRecords } = await supabase
-      .from('school_records')
-      .select('payload')
-      .eq('school_id', membership.school_id)
-      .eq('collection', 'libraryBooks');
-    if (libraryBookRecords?.length) setLibraryBooks(libraryBookRecords.map(record => record.payload).filter(Boolean));
-    const { data: libraryLoanRecords } = await supabase
-      .from('school_records')
-      .select('payload')
-      .eq('school_id', membership.school_id)
-      .eq('collection', 'libraryLoans');
-    if (libraryLoanRecords?.length) setLibraryLoans(libraryLoanRecords.map(record => record.payload).filter(Boolean));
-    const { data: examRecordRows, error: examRecordsError } = await supabase
-      .from('school_records')
-      .select('payload')
-      .eq('school_id', membership.school_id)
-      .eq('collection', 'examRecords')
-      .order('updated_at', { ascending: true });
-    if (examRecordsError) {
+    if (schoolError) {
       await supabase.auth.signOut({ scope: 'local' });
       return {
         success: false,
         targetScreen: 'login',
         role: 'teacher',
-        error: `Your account signed in, but exam records could not be loaded (${examRecordsError.code || 'request failed'}): ${examRecordsError.message}`
+        error: `Your school profile could not be loaded (${schoolError.code || 'request failed'}): ${schoolError.message}`
       };
     }
-    const loadedExamRecords = (examRecordRows || [])
-      .map(row => row.payload as ExamRecord)
+    const schoolProfile = school?.profile;
+    const schoolName = typeof schoolProfile?.name === 'string' ? schoolProfile.name : membership.school_id;
+    setSchool({
+      ...INITIAL_SCHOOL,
+      ...(schoolProfile || {}),
+      packageName: normalizePackageName(schoolProfile?.packageName),
+      id: membership.school_id,
+      name: schoolName
+    });
+
+    const readableCollections = ROLE_SCHOOL_RECORD_COLLECTIONS[role];
+    const { data: schoolRecords, error: schoolRecordsError } = await supabase
+      .from('school_records')
+      .select('collection, payload, updated_at')
+      .eq('school_id', membership.school_id)
+      .in('collection', [...readableCollections])
+      .order('updated_at', { ascending: true });
+    if (schoolRecordsError) {
+      await supabase.auth.signOut({ scope: 'local' });
+      clearSchoolScopedState();
+      return {
+        success: false,
+        targetScreen: 'login',
+        role: 'teacher',
+        error: `Your school records could not be loaded (${schoolRecordsError.code || 'request failed'}): ${schoolRecordsError.message}`
+      };
+    }
+
+    const recordsFor = (collection: string) => (schoolRecords || [])
+      .filter(record => record.collection === collection)
+      .map(record => record.payload)
       .filter(Boolean);
-    setExamRecords(loadedExamRecords);
-    setStudents(previous => loadedExamRecords.reduce(
-      (loadedStudents, record) => loadedStudents.map(student => applyPublishedExamRecord(student, record)),
-      previous
+    const loadedStudents = recordsFor('students') as Student[];
+    const loadedExamRecords = recordsFor('examRecords') as ExamRecord[];
+    setStudents(loadedExamRecords.reduce(
+      (schoolStudents, record) => schoolStudents.map(student => applyPublishedExamRecord(student, record)),
+      loadedStudents
     ));
+    setStaff(recordsFor('staff') as TeacherStaff[]);
+    setFeeStructure(recordsFor('feeStructure') as FeeStructureItem[]);
+    setAuditLogs(recordsFor('auditLogs').reverse() as AuditLogEntry[]);
+    setInvoices(recordsFor('invoices') as Invoice[]);
+    setTransactions(recordsFor('transactions') as PaymentTransaction[]);
+    setAttendanceRecords(recordsFor('attendanceRecords') as AttendanceRecord[]);
+    setLibraryBooks(recordsFor('libraryBooks') as LibraryBook[]);
+    setLibraryLoans(recordsFor('libraryLoans') as LibraryLoan[]);
+    setExamRecords(loadedExamRecords);
+    setSelectedStudentId(
+      portalSession?.studentId
+      || (typeof data.user.user_metadata?.student_id === 'string' ? data.user.user_metadata.student_id : '')
+    );
     const targetScreen = getDefaultScreenForRole(role);
     setCurrentUser({
       id: data.user.id,
@@ -815,7 +800,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }, ...prev].slice(0, 500));
     }
     void supabase?.auth.signOut();
-    setCurrentUser(null);
+    if (supabase) clearSchoolScopedState();
+    else setCurrentUser(null);
     resetNavigation('login');
   };
 

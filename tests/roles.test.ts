@@ -4,7 +4,8 @@ import {
   CUSTOM_ROLE_SYSTEM_ROLES,
   normalizeSchoolSystemRole,
   ROLE_PERMISSIONS,
-  ROLE_DEFAULT_SCREENS
+  ROLE_DEFAULT_SCREENS,
+  ROLE_SCHOOL_RECORD_COLLECTIONS
 } from '../src/lib/roles.ts';
 import { getTeacherSubjectOptions, matchesAssignedClass, matchesTeachingSubject } from '../src/lib/teacherAssignments.ts';
 import type { Student } from '../src/types/index.ts';
@@ -48,6 +49,15 @@ test('school role menus use least-privilege module restrictions', () => {
   assert.equal(ROLE_PERMISSIONS.academic_master.includes('academic_marks_review'), true);
   assert.equal(ROLE_PERMISSIONS.academic_master.includes('finance_overview'), false);
   assert.equal(ROLE_PERMISSIONS.academic_master.includes('staff_management'), false);
+});
+
+test('school data loading is restricted to role-appropriate collections', () => {
+  assert.equal(ROLE_SCHOOL_RECORD_COLLECTIONS.admin.includes('auditLogs'), true);
+  assert.equal(ROLE_SCHOOL_RECORD_COLLECTIONS.teacher.includes('auditLogs'), false);
+  assert.equal(ROLE_SCHOOL_RECORD_COLLECTIONS.academic_master.includes('staff'), false);
+  assert.equal(ROLE_SCHOOL_RECORD_COLLECTIONS.librarian.includes('transactions'), false);
+  assert.equal(ROLE_SCHOOL_RECORD_COLLECTIONS.parent.includes('staff'), false);
+  assert.equal(ROLE_SCHOOL_RECORD_COLLECTIONS.student.includes('auditLogs'), false);
 });
 
 test('teacher assignment matching is restricted to class and subject', () => {
