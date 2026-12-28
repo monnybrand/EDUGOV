@@ -119,7 +119,7 @@ export const ReceiptModal: React.FC = () => {
               <div>
                 <div className="flex items-center space-x-1 text-emerald-700 font-bold">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>SIMS record</span>
+                  <span>TSMS record</span>
                 </div>
                 <p className="text-[10px] text-slate-500">External GePG verification unavailable</p>
               </div>

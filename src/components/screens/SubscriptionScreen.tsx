@@ -72,7 +72,7 @@ export const SubscriptionScreen: React.FC = () => {
   const requestPayment = () => {
     addNotification({
       title: 'Support request not sent',
-      message: 'Payment-instruction requests are not connected in this demo. Contact SIMS support through your agreed channel.',
+      message: 'Payment-instruction requests are not connected in this demo. Contact TSMS support through your agreed channel.',
       type: 'warning'
     });
   };
@@ -80,7 +80,7 @@ export const SubscriptionScreen: React.FC = () => {
   const confirmPayment = () => {
     addNotification({
       title: 'Payment confirmation unavailable',
-      message: 'Manual confirmation is not connected. Use the configured online checkout or contact SIMS support.',
+      message: 'Manual confirmation is not connected. Use the configured online checkout or contact TSMS support.',
       type: 'warning'
     });
   };
@@ -136,7 +136,7 @@ export const SubscriptionScreen: React.FC = () => {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
       <div className="bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 rounded-2xl p-6 text-white shadow-xl">
-        <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-300 font-bold">SIMS Subscription</p>
+        <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-300 font-bold">TSMS Subscription</p>
         <h1 className="mt-2 text-2xl sm:text-3xl font-black">Keep {currentUser?.schoolName || 'your school'} active</h1>
         <p className="mt-2 text-sm text-slate-300">Your first 30 days are free. Choose a billing cycle before the trial expires.</p>
       </div>
@@ -224,7 +224,7 @@ export const SubscriptionScreen: React.FC = () => {
           <div className="mt-4 space-y-3 text-xs text-slate-300">
             <p className="flex gap-3"><Smartphone className="w-4 h-4 text-emerald-400 shrink-0" /> M-Pesa, Tigo Pesa, or Airtel Money</p>
             <p className="flex gap-3"><Landmark className="w-4 h-4 text-emerald-400 shrink-0" /> Bank transfer using your school name as reference</p>
-            <p className="flex gap-3"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Send the payment receipt to SIMS support for confirmation</p>
+            <p className="flex gap-3"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Send the payment receipt to TSMS support for confirmation</p>
           </div>
           <button type="button" onClick={confirmPayment} className="mt-5 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-600 hover:bg-slate-800 text-white text-xs font-bold">
             <CreditCard className="w-4 h-4" /> I have made payment

@@ -71,8 +71,8 @@ const AppContent: React.FC = () => {
             </h2>
             <p className="text-xs text-slate-600">
               {t(
-                `Your account role (${currentUser.roleTitle || currentUser.role}) is not authorized to access this module. Please contact the Head of School if you require elevated permissions.`,
-                `Wadhifa wako (${currentUser.roleTitle || currentUser.role}) hauna ruhusa ya kuingia kwenye eneo hili. Wasiliana na Mkuu wa Shule iwapo unahitaji ruhusa ya ziada.`
+                `Your account role (${currentUser.roleTitle || currentUser.role}) is not authorized to access this module. Please contact the school administrator if you require elevated permissions.`,
+                `Wadhifa wako (${currentUser.roleTitle || currentUser.role}) hauna ruhusa ya kuingia kwenye eneo hili. Wasiliana na msimamizi wa shule iwapo unahitaji ruhusa ya ziada.`
               )}
             </p>
           </div>

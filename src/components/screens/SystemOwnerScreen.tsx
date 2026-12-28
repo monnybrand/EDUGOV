@@ -241,7 +241,7 @@ export const SystemOwnerScreen: React.FC = () => {
     const csv = rows.map(row => row.map(value => `"${value.replaceAll('"', '""')}"`).join(',')).join('\n');
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    link.download = `sims-payment-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `tsms-payment-report-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(link.href);
     addAuditLog('Payment report exported', `${ownerPayments.length} payment records exported.`);
@@ -472,7 +472,7 @@ export const SystemOwnerScreen: React.FC = () => {
       const filenameMatch = disposition.match(/filename="?([^";]+)"?/i);
       const link = document.createElement('a');
       link.href = url;
-      link.download = filenameMatch?.[1] || `sims-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.download = filenameMatch?.[1] || `tsms-backup-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -960,7 +960,7 @@ export const SystemOwnerScreen: React.FC = () => {
           <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
             <div>
               <h2 className="text-lg font-bold text-slate-900">Registered schools</h2>
-              <p className="text-[11px] text-slate-500">All schools currently using the SIMS platform</p>
+              <p className="text-[11px] text-slate-500">All schools currently using the TSMS platform</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <input value={schoolQuery} onChange={event => setSchoolQuery(event.target.value)} placeholder="Search schools..." className="px-3 py-2 border border-slate-300 rounded-lg text-xs" />
@@ -1238,10 +1238,10 @@ export const SystemOwnerScreen: React.FC = () => {
               <h2 className="text-lg font-bold">How schools pay</h2>
             </div>
             <ol className="space-y-3 text-xs text-slate-300">
-              <li className="flex gap-3"><span className="text-emerald-400 font-bold">1.</span><span>School uses SIMS free for 30 days.</span></li>
+              <li className="flex gap-3"><span className="text-emerald-400 font-bold">1.</span><span>School uses TSMS free for 30 days.</span></li>
               <li className="flex gap-3"><span className="text-emerald-400 font-bold">2.</span><span>Before the trial ends, choose monthly or yearly billing.</span></li>
               <li className="flex gap-3"><span className="text-emerald-400 font-bold">3.</span><span>Pay the setup fee and selected package amount using mobile money or bank transfer.</span></li>
-              <li className="flex gap-3"><span className="text-emerald-400 font-bold">4.</span><span>SIMS owner confirms payment and keeps the school active.</span></li>
+              <li className="flex gap-3"><span className="text-emerald-400 font-bold">4.</span><span>TSMS owner confirms payment and keeps the school active.</span></li>
             </ol>
             <div className="mt-4 pt-4 border-t border-slate-700 text-[11px] text-slate-300 space-y-1">
               <p><span className="font-semibold text-white">Accepted channels:</span> M-Pesa, Tigo Pesa, Airtel Money, bank transfer</p>

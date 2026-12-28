@@ -2095,7 +2095,7 @@ app.get('/api/payments/receipt/:paymentId', async (request: Request, response: R
       return;
     }
   }
-  response.json({ receipt: { receiptNumber: `SIMS-${payment.id.slice(-8).toUpperCase()}`, ...payment } });
+  response.json({ receipt: { receiptNumber: `TSMS-${payment.id.slice(-8).toUpperCase()}`, ...payment } });
 });
 
 app.get('/api/owner/backup', async (request, response) => {
@@ -2110,7 +2110,7 @@ app.get('/api/owner/backup', async (request, response) => {
   }
 
   const backup = createDatabaseBackup();
-  const filename = `sims-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  const filename = `tsms-backup-${new Date().toISOString().slice(0, 10)}.json`;
   response.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   response.setHeader('Content-Type', 'application/json');
   response.json({
@@ -2819,5 +2819,5 @@ if (process.env.NODE_ENV === 'production' && fs.existsSync(clientBuildPath)) {
 }
 
 app.listen(port, '0.0.0.0', () => {
-  console.log(`SIMS API listening on port ${port}`);
+  console.log(`TSMS API listening on port ${port}`);
 });

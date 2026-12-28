@@ -129,7 +129,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
       titleSw: "Utawala wa Shule",
       items: [
         { id: 'dashboard', label: '3. Admin Dashboard', labelSw: '3. Dashibodi Kuu', icon: LayoutDashboard },
-        { id: 'subscription', label: '4. SIMS Subscription', labelSw: '4. Usajili wa SIMS', icon: CreditCard },
+        { id: 'subscription', label: '4. TSMS Subscription', labelSw: '4. Usajili wa TSMS', icon: CreditCard },
         { id: 'school_setup', label: '5. School & Academic Settings', labelSw: '5. Mipangilio ya Shule na Taaluma', icon: School },
         { id: 'payment_settings', label: '5. Payment Gateway Settings', labelSw: '5. Mipangilio ya Malipo', icon: CreditCard },
         { id: 'student_directory', label: '4. Student Directory', labelSw: '4. Orodha ya Wanafunzi', icon: Users },

@@ -243,7 +243,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
                   <div className="flex items-center space-x-2">
                     <Bell className="w-4 h-4 text-emerald-400" />
                     <span className="text-xs font-bold text-white uppercase tracking-wider">
-                      {t("SIMS Notifications", "Taarifa za SIMS")}
+                      {t("TSMS Notifications", "Taarifa za TSMS")}
                     </span>
                   </div>
                   <span className="text-[11px] text-slate-400">{unreadCount} {t("new", "mpya")}</span>
