@@ -18,7 +18,7 @@ import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
 
 export const LoginScreen: React.FC = () => {
-  const { loginWithEmail, signUpSchoolOwner, navigateTo, t, addNotification } = useApp();
+  const { loginWithEmail, signUpSchoolOwner, navigateTo, t, addNotification, authRestoreError } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -189,6 +189,11 @@ export const LoginScreen: React.FC = () => {
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/40 space-y-5">
           
           <form onSubmit={handleSubmit} className="space-y-4">
+            {authRestoreError && !mustChangePassword && (
+              <p role="alert" className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+                {t(authRestoreError, 'Kipindi chako kilichohifadhiwa hakikuweza kuthibitishwa. Angalia mtandao kisha ingia tena.')}
+              </p>
+            )}
             {mustChangePassword && (
               <div className="space-y-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
                 <h2 className="text-sm font-bold text-amber-200">

@@ -83,25 +83,26 @@ export const formatExamReviewAuditDetails = (
     .filter(value => value !== undefined && value !== null && String(value).trim())
     .join(', ');
   const action = decision === 'approve' ? 'approved' : 'returned for correction';
-  const quantity = `${count} exam mark${count === 1 ? '' : 's'} ${action}`;
-  const description = [
-    subject ? `: ${subject}` : '',
-    className ? ` for ${className}` : '',
-    assessment ? ` (${assessment})` : ''
-  ].join('');
-  return description
-    ? `${quantity}${description}.`
-    : `${quantity} after academic review.`;
+  const quantity = `${count} mark${count === 1 ? '' : 's'} ${action}`;
+  const description = [subject, className].filter(Boolean).join(' - ');
+  return `${quantity}${description ? `: ${description}` : ' after academic review'}${assessment ? ` (${assessment})` : ''}.`;
 };
 
 export const formatLegacyExamReviewAuditDetails = (details: string): string => {
-  const match = details.match(/^(\d+)\s+exam marks\s+(approved|returned)\s+for submission\s+(.+)\.$/i);
+  const match = details.match(/^(?:(\d+)\s+)?exam marks?\s+(approved|returned|rejected)\s+for submission\s+([\s\S]+?)\s*\.?$/i);
   if (!match) return details;
 
-  const count = Number(match[1]);
+  const count = Number(match[1] || 1);
   const decision = match[2].toLowerCase() === 'approved' ? 'approve' : 'reject';
   try {
-    const submission = JSON.parse(match[3]) as unknown;
+    const rawSubmission = match[3].trim();
+    const arrayStart = rawSubmission.indexOf('[');
+    const arrayEnd = rawSubmission.lastIndexOf(']');
+    const submission = JSON.parse(
+      arrayStart >= 0 && arrayEnd > arrayStart
+        ? rawSubmission.slice(arrayStart, arrayEnd + 1)
+        : rawSubmission
+    ) as unknown;
     if (!Array.isArray(submission)) {
       return formatExamReviewAuditDetails(count, decision, {});
     }
@@ -116,6 +117,16 @@ export const formatLegacyExamReviewAuditDetails = (details: string): string => {
   } catch {
     return formatExamReviewAuditDetails(count, decision, {});
   }
+};
+
+export const formatAuditLogDetails = (action: string, details: string): string => {
+  const formattedReview = formatLegacyExamReviewAuditDetails(details);
+  if (formattedReview !== details) return formattedReview;
+  if (/[0-9a-f]{8}-[0-9a-f-]{27,}/i.test(details)
+    || /\b(?:school_id|record_id|submissionid|collection|payload)\b/i.test(details)) {
+    return `${action.replace(/^(Exam marks|Teacher marks)/i, 'Marks')}.`;
+  }
+  return details;
 };
 
 export const getExamSubmissionId = (

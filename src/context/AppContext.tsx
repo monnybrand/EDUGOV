@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import { 
   ScreenId, 
   User, 
@@ -76,10 +77,11 @@ interface AppContextType {
   canGoBack: boolean;
   currentUser: User | null;
   authInitializing: boolean;
+  authRestoreError: string;
   databaseStatus: 'connecting' | 'connected' | 'unavailable';
   enterLocalWorkspace: () => void;
   setCurrentUser: (user: User | null) => void;
-  loginWithEmail: (email: string, password?: string, restoreSession?: boolean) => Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean }>;
+  loginWithEmail: (email: string, password?: string, restoredSession?: Session) => Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean }>;
   signUpSchoolOwner: (fullName: string, email: string, password: string, schoolName: string) => Promise<{ success: boolean; needsEmailConfirmation: boolean; error?: string }>;
   logout: () => void;
   language: Language;
@@ -190,6 +192,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const nextNavigationId = useRef(1);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authInitializing, setAuthInitializing] = useState(Boolean(supabase));
+  const [authRestoreError, setAuthRestoreError] = useState('');
   const sessionRestoreStarted = useRef(false);
   const [databaseStatus, setDatabaseStatus] = useState<'connecting' | 'connected' | 'unavailable'>('connecting');
   const [databaseLoaded, setDatabaseLoaded] = useState(false);
@@ -486,7 +489,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const loginWithEmail = async (
     email: string,
     password?: string,
-    restoreSession = false
+    restoredSession?: Session
   ): Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean }> => {
     if (!supabase) return { success: false, targetScreen: 'login', role: 'teacher', error: 'Supabase is not configured.' };
 
@@ -494,12 +497,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let authError: Awaited<ReturnType<typeof supabase.auth.signInWithPassword>>['error'] = null;
     let portalSession: { mustChangePassword?: boolean; schoolId?: string; studentId?: string } | null = null;
 
-    if (restoreSession) {
-      const sessionResult = await supabase.auth.getSession();
-      authError = sessionResult.error;
-      authData = sessionResult.data.session
-        ? { user: sessionResult.data.session.user, session: sessionResult.data.session }
-        : null;
+    if (restoredSession) {
+      authData = { user: restoredSession.user, session: restoredSession };
     } else if (!password) {
       return { success: false, targetScreen: 'login', role: 'teacher', error: 'The password is missing.' };
     } else if (!email.trim().includes('@')) {
@@ -560,13 +559,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         avatar: data.user.user_metadata?.avatar_url || ''
       };
       setCurrentUser(ownerUser);
-      const savedNavigation = restoreSession ? getSavedNavigation() : null;
+      const savedNavigation = restoredSession ? getSavedNavigation() : null;
       const destination = savedNavigation
         && isScreenAllowed(savedNavigation.screen, role, ownerUser, [], INITIAL_SCHOOL)
         ? savedNavigation
         : { screen: 'system_owner' as const, studentId: '' };
+      setAuthRestoreError('');
       resetNavigation(destination.screen, destination.studentId);
-      if (!restoreSession) {
+      if (!restoredSession) {
         setAuditLogs(prev => [{
           id: `audit_${Date.now()}`,
           action: 'Login',
@@ -770,7 +770,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentUser(restoredUser);
     const mustChangePassword = portalSession?.mustChangePassword
       ?? data.user.user_metadata?.must_change_password === true;
-    const savedNavigation = restoreSession && !mustChangePassword ? getSavedNavigation() : null;
+    const savedNavigation = restoredSession && !mustChangePassword ? getSavedNavigation() : null;
     const destination = savedNavigation
       && isScreenAllowed(savedNavigation.screen, role, restoredUser, loadedStaff, {
         ...INITIAL_SCHOOL,
@@ -781,8 +781,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       ? savedNavigation
       : { screen: mustChangePassword ? 'login' as const : targetScreen, studentId: '' };
+    setAuthRestoreError('');
     resetNavigation(destination.screen, destination.studentId);
-    if (!restoreSession) {
+    if (!restoredSession) {
       setAuditLogs(prev => [{
         id: `audit_${Date.now()}`,
         action: 'Login',
@@ -906,6 +907,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }, ...prev].slice(0, 500));
     }
     void supabase?.auth.signOut();
+    setAuthRestoreError('');
     try {
       window.sessionStorage.removeItem(sessionNavigationStorageKey);
     } catch {
@@ -924,20 +926,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const { data, error } = await supabase.auth.getSession();
         if (error) throw error;
-        if (!data.session?.user) return;
+        if (!data.session?.user) {
+          setAuthRestoreError('');
+          return;
+        }
 
-        const result = await loginWithEmail(data.session.user.email || '', undefined, true);
+        const result = await loginWithEmail(data.session.user.email || '', undefined, data.session);
         if (!result.success) {
+          setAuthRestoreError('Your saved sign-in could not be verified. Please check your connection, then sign in again.');
           addNotification({
             title: 'Session could not be restored',
-            message: result.error || 'Please sign in again to continue.',
+            message: 'Please check your connection, then sign in again.',
             type: 'warning'
           });
         }
-      } catch (error) {
+      } catch {
+        setAuthRestoreError('Your saved sign-in could not be verified. Please check your connection, then sign in again.');
         addNotification({
           title: 'Session could not be restored',
-          message: error instanceof Error ? error.message : 'Please sign in again to continue.',
+          message: 'Please check your connection, then sign in again.',
           type: 'warning'
         });
       } finally {
@@ -1518,6 +1525,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       canGoBack,
       currentUser,
       authInitializing,
+      authRestoreError,
       databaseStatus,
       enterLocalWorkspace,
       setCurrentUser,

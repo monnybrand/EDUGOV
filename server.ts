@@ -818,18 +818,26 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
     .filter((value): value is string => typeof value === 'string' && Boolean(value.trim()))
     .join(' ');
   const studentName = typeof activityRecord.studentName === 'string'
-    ? activityRecord.studentName
-    : typeof activityRecord.studentId === 'string'
-      ? activityRecord.studentId
-      : 'student';
+    && activityRecord.studentName.trim()
+    && !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(activityRecord.studentName.trim())
+      ? activityRecord.studentName.trim()
+      : 'A student';
+  const subjectName = typeof activityRecord.subjectName === 'string'
+    && activityRecord.subjectName.trim()
+    && !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(activityRecord.subjectName.trim())
+      ? activityRecord.subjectName.trim()
+      : 'their subject';
+  const assessmentDetails = [activityRecord.term, activityRecord.examType, activityRecord.year]
+    .filter(value => value !== undefined && value !== null && String(value).trim())
+    .join(', ');
   const activityAction = collection === 'attendanceRecords'
     ? ['teacher', 'academic_master'].includes(membership.role) ? 'Teacher attendance recorded' : 'Attendance recorded'
     : ['teacher', 'academic_master'].includes(membership.role)
       ? activityRecord.status === 'Pending Approval'       ? 'Teacher marks submitted for approval' : 'Teacher marks draft saved'
       : 'Exam marks saved';
   const activityDetails = collection === 'attendanceRecords'
-    ? `${studentName} in ${className || 'an unlabelled class'} on ${String(activityRecord.date || 'an unspecified date')}.`
-    : `${studentName} - ${String(activityRecord.subjectName || 'subject')} in ${className || 'an unlabelled class'}; ${String(activityRecord.term || 'term')} ${String(activityRecord.examType || 'assessment')} ${String(activityRecord.year || '')}; ${String(activityRecord.status || 'saved')}.`;
+    ? `Attendance recorded for ${studentName} - ${className || 'their class'} (${String(activityRecord.date || 'date not set')}).`
+    : `Marks saved for ${studentName}: ${subjectName} - ${className || 'their class'}${assessmentDetails ? ` (${assessmentDetails})` : ''}.`;
   const auditId = crypto.randomUUID();
   const { error } = await membership.client
     .from('school_records')

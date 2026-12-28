@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
 import { PACKAGE_ENTITLEMENTS } from '../../lib/packages';
+import { formatAuditLogDetails } from '../../lib/examReview';
 
 type OwnerSchool = {
   id: string;
@@ -838,7 +839,7 @@ export const SystemOwnerScreen: React.FC = () => {
         {auditLogs.length > 0 && (
           <div className="mt-4 border-t border-slate-200 pt-3">
             <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">Other recent owner actions (current session)</p>
-            <div className="space-y-2">{auditLogs.slice(0, 8).map(log => <div key={log.id} className="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs"><div><p className="font-bold text-slate-900">{log.action}</p><p className="text-slate-600">{log.details}</p><p className="mt-1 text-[10px] text-slate-500">By {log.actor}</p></div><span className="text-[10px] text-slate-500 whitespace-nowrap">{log.time}</span></div>)}</div>
+            <div className="space-y-2">{auditLogs.slice(0, 8).map(log => <div key={log.id} className="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs"><div><p className="font-bold text-slate-900">{log.action}</p><p className="text-slate-600">{formatAuditLogDetails(log.action, log.details)}</p><p className="mt-1 text-[10px] text-slate-500">By {log.actor}</p></div><span className="text-[10px] text-slate-500 whitespace-nowrap">{log.time}</span></div>)}</div>
           </div>
         )}
       </section>

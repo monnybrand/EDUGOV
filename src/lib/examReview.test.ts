@@ -5,6 +5,7 @@ import { INITIAL_STUDENTS } from '../data/initialData';
 import {
   applyPublishedExamRecord,
   calculateTanzaniaDivision,
+  formatAuditLogDetails,
   formatExamReviewAuditDetails,
   formatLegacyExamReviewAuditDetails,
   getExamSubmissionId
@@ -44,10 +45,12 @@ test('exam review audit details show assessment context without submission ident
   const formattedLegacy = formatLegacyExamReviewAuditDetails(legacyDetails);
   assert.equal(
     formattedLegacy,
-    '1 exam mark approved: English Language for Form 1 kino a (Term 1, Terminal 1, 2026).'
+    '1 mark approved: English Language - Form 1 kino a (Term 1, Terminal 1, 2026).'
   );
   assert.equal(formattedLegacy.includes('8975aa0f-b790-4e18-addd-5ea000b71b06'), false);
-  assert.equal(formatExamReviewAuditDetails(2, 'reject', record), '2 exam marks returned for correction: English for Form 1 A (Term 1, Terminal 1, 2026).');
+  assert.equal(formatExamReviewAuditDetails(2, 'reject', record), '2 marks returned for correction: English - Form 1 A (Term 1, Terminal 1, 2026).');
+  assert.equal(formatAuditLogDetails('Exam marks approved', 'Marks approved for submission [internal record: 8975aa0f-b790-4e18-addd-5ea000b71b06].'), 'Marks approved.');
+  assert.equal(formatAuditLogDetails('School account updated', 'Updated school_id for record_id 8975aa0f-b790-4e18-addd-5ea000b71b06.'), 'School account updated.');
 });
 
 test('only approved marks update the student academic summary', () => {

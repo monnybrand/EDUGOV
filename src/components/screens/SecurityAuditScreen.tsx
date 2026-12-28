@@ -3,7 +3,7 @@ import { Download, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AuditLogEntry } from '../../types';
 import { supabase } from '../../lib/supabase';
-import { formatLegacyExamReviewAuditDetails } from '../../lib/examReview';
+import { formatAuditLogDetails } from '../../lib/examReview';
 
 const isAuditLogEntry = (value: unknown): value is AuditLogEntry =>
   Boolean(value)
@@ -71,7 +71,7 @@ export const SecurityAuditScreen: React.FC = () => {
         - (Number.isFinite(first.sortTime) ? first.sortTime : 0))
       .map(({ entry }) => ({
         ...entry,
-        details: formatLegacyExamReviewAuditDetails(entry.details)
+        details: formatAuditLogDetails(entry.action, entry.details)
       }));
   }, [auditLogs, databaseLogs]);
 
