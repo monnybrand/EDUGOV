@@ -302,6 +302,7 @@ export interface FeeStructureItem {
   nameSw: string;
   category: 'Tuition' | 'Boarding' | 'Examination' | 'Development' | 'Uniforms & Material' | 'Other';
   classLevels: string[]; // e.g. ["Form 1", "Form 2", "Form 3", "Form 4"]
+  classAmountsTzs?: Record<string, number>;
   appliesTo: 'All' | 'Boarders Only' | 'Day Scholars Only' | 'Form 4 & 6 Candidates';
   amountTzs: number;
   frequency?: 'Annual' | 'Per Term' | 'Once-off';
@@ -315,6 +316,16 @@ export interface InvoiceItem {
   name?: string;
   description?: string;
   amountTzs: number;
+  termAmountsTzs?: Record<string, number>;
+}
+
+export interface InvoiceInstallment {
+  termId: string;
+  term: string;
+  dueDate: string;
+  amountTzs: number;
+  paidAmountTzs: number;
+  balanceTzs: number;
 }
 
 export interface Invoice {
@@ -336,6 +347,9 @@ export interface Invoice {
   balanceTzs: number;
   gepgControlNumber: string;
   status: 'Paid' | 'Partially Paid' | 'Partial' | 'Unpaid' | 'Overdue';
+  billingKind?: 'automatic' | 'supplemental' | 'manual';
+  billingYear?: number;
+  installments?: InvoiceInstallment[];
 }
 
 export interface PaymentTransaction {

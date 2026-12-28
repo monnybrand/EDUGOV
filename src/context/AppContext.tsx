@@ -36,6 +36,8 @@ import {
 } from '../lib/roles';
 import { getSchoolClassLevelOptions, getTeacherAssignmentScope, hasTeachingAssignments, isTeachingUser, matchesAssignedClass, matchesTeacherScope, matchesTeachingSubject } from '../lib/teacherAssignments';
 import { applyPublishedExamRecord, recalculateStudentDivision } from '../lib/examReview';
+import { applyPaymentToInvoice, reconcileAnnualStudentInvoices } from '../lib/feeBilling';
+import { getAcademicTerms } from '../lib/schoolSettings';
 
 const legacyDemoStorageKeys = [
   'sims-demo-school-v1',
@@ -118,7 +120,7 @@ interface AppContextType {
   transactions: PaymentTransaction[];
   invoices: Invoice[];
   addInvoice: (invoice: Invoice) => void;
-  recordPayment: (payment: Omit<PaymentTransaction, 'id' | 'receiptNumber'>) => PaymentTransaction;
+  recordPayment: (payment: Omit<PaymentTransaction, 'id' | 'receiptNumber'>) => Promise<PaymentTransaction>;
 
   // Attendance
   attendanceRecords: AttendanceRecord[];
@@ -1147,8 +1149,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const recordPayment = (paymentData: Omit<PaymentTransaction, 'id' | 'receiptNumber'>): PaymentTransaction => {
-    const receiptNo = `REC-2025-${Math.floor(10000 + Math.random() * 90000)}`;
+  const recordPayment = async (paymentData: Omit<PaymentTransaction, 'id' | 'receiptNumber'>): Promise<PaymentTransaction> => {
+    if (supabase && currentUser?.schoolId) {
+      const response = await apiFetch('/api/payments/manual', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolId: currentUser.schoolId,
+          invoiceId: paymentData.invoiceId,
+          amountTzs: paymentData.amountTzs,
+          paymentMethod: paymentData.paymentMethod,
+          transactionReference: paymentData.transactionReference,
+          payerName: paymentData.payerName,
+          payerPhone: paymentData.payerPhone
+        })
+      });
+      const data = await response.json().catch(() => ({})) as {
+        invoice?: Invoice;
+        student?: Student;
+        transaction?: PaymentTransaction;
+        error?: string;
+      };
+      if (!response.ok || !data.invoice || !data.student || !data.transaction) {
+        throw new Error(data.error || 'The payment could not be recorded.');
+      }
+      setTransactions(prev => [data.transaction!, ...prev.filter(item => item.id !== data.transaction!.id)]);
+      setInvoices(prev => [data.invoice!, ...prev.filter(item => item.id !== data.invoice!.id)]);
+      setStudents(prev => prev.map(student => student.id === data.student!.id ? data.student! : student));
+      return data.transaction;
+    }
+
+    const receiptNo = `REC-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
     const newTransaction: PaymentTransaction = {
       ...paymentData,
       id: `txn_${Date.now()}`,
@@ -1170,15 +1201,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setInvoices(prev => prev.map(invoice => {
       if (invoice.id !== paymentData.invoiceId) return invoice;
-      const appliedAmount = Math.min(paymentData.amountTzs, invoice.balanceTzs);
-      const paidAmountTzs = invoice.paidAmountTzs + appliedAmount;
-      const balanceTzs = Math.max(0, invoice.amountTzs - paidAmountTzs);
-      const updated = {
-        ...invoice,
-        paidAmountTzs,
-        balanceTzs,
-        status: balanceTzs === 0 ? 'Paid' : paidAmountTzs > 0 ? 'Partial' : invoice.status
-      };
+      const updated = applyPaymentToInvoice(invoice, paymentData.amountTzs);
       if (supabase && currentUser?.schoolId) {
         void supabase
           .from('school_records')
@@ -1225,6 +1248,79 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }, { onConflict: 'school_id,collection,record_id' });
     }
   };
+
+  useEffect(() => {
+    if (!databaseLoaded || !['owner', 'admin', 'bursar'].includes(currentUser?.role || '')) return;
+    const year = new Date().getFullYear();
+    const nextInvoices = reconcileAnnualStudentInvoices(
+      students,
+      feeStructure,
+      getAcademicTerms(school.academicTerms),
+      year,
+      invoices
+    );
+    const changedInvoices = nextInvoices.filter(invoice => {
+      const current = invoices.find(existing => existing.id === invoice.id);
+      return !current || JSON.stringify(current) !== JSON.stringify(invoice);
+    });
+    const nextStudents = students.map(student => {
+      const studentInvoices = nextInvoices.filter(invoice => invoice.studentId === student.id);
+      if (!studentInvoices.length) return student;
+      const totalFeesInvoiced = studentInvoices.reduce((total, invoice) => total + invoice.amountTzs, 0);
+      const totalFeesPaid = studentInvoices.reduce((total, invoice) => total + invoice.paidAmountTzs, 0);
+      const balanceDue = Math.max(0, totalFeesInvoiced - totalFeesPaid);
+      return {
+        ...student,
+        totalFeesInvoiced,
+        totalFeesPaid,
+        balanceDue,
+        feeStatus: balanceDue === 0 ? 'Cleared' : totalFeesPaid > 0 ? 'Partial' : 'Arrears'
+      };
+    });
+    const changedStudents = nextStudents.filter(student => {
+      const current = students.find(existing => existing.id === student.id);
+      return current && (
+        current.totalFeesInvoiced !== student.totalFeesInvoiced
+        || current.totalFeesPaid !== student.totalFeesPaid
+        || current.balanceDue !== student.balanceDue
+        || current.feeStatus !== student.feeStatus
+      );
+    });
+    if (!changedInvoices.length && !changedStudents.length) return;
+
+    if (changedInvoices.length) setInvoices(nextInvoices);
+    if (changedStudents.length) setStudents(nextStudents);
+    if (supabase && currentUser?.schoolId) {
+      void (async () => {
+        const records = [
+          ...changedInvoices.map(invoice => ({
+            school_id: currentUser.schoolId!,
+            collection: 'invoices',
+            record_id: invoice.id,
+            payload: invoice,
+            updated_at: new Date().toISOString()
+          })),
+          ...changedStudents.map(student => ({
+            school_id: currentUser.schoolId!,
+            collection: 'students',
+            record_id: student.id,
+            payload: student,
+            updated_at: new Date().toISOString()
+          }))
+        ];
+        const { error } = await supabase
+          .from('school_records')
+          .upsert(records, { onConflict: 'school_id,collection,record_id' });
+        if (error) {
+          addNotification({
+            title: 'Automatic billing could not be saved',
+            message: 'Open invoicing again after checking the connection; existing invoices were not removed.',
+            type: 'alert'
+          });
+        }
+      })();
+    }
+  }, [databaseLoaded, currentUser?.role, currentUser?.schoolId, students, feeStructure, school.academicTerms, invoices]);
 
   const markAttendance = (newRecords: AttendanceRecord[]) => {
     const scope = getTeacherAssignmentScope(currentUser, staff, getSchoolClassLevelOptions(school, students.map(student => student.classLevel)));

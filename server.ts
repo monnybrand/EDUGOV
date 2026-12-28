@@ -29,7 +29,8 @@ import { normalizeSchoolSystemRole } from './src/lib/roles';
 import { buildPortalInternalEmail, buildPortalUsername, normalizePortalText } from './src/lib/studentPortal';
 import { sameClassLocation } from './src/lib/teacherAssignments';
 import { formatExamReviewAuditDetails, getExamSubmissionId } from './src/lib/examReview';
-import type { ExamRecord } from './src/types';
+import { applyPaymentToInvoice } from './src/lib/feeBilling';
+import type { ExamRecord, Invoice, PaymentTransaction, Student } from './src/types';
 
 const app = express();
 const port = Number(process.env.PORT || process.env.API_PORT || 8787);
@@ -2406,6 +2407,123 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
   }
 });
 
+app.post('/api/payments/manual', async (request: Request, response: Response) => {
+  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar']);
+  if (!membership) {
+    response.status(403).json({ error: 'Only an owner, administrator, or bursar can record school payments.' });
+    return;
+  }
+
+  const invoiceId = typeof request.body?.invoiceId === 'string' ? request.body.invoiceId.trim() : '';
+  const amountTzs = request.body?.amountTzs;
+  const paymentMethod = request.body?.paymentMethod;
+  const transactionReference = typeof request.body?.transactionReference === 'string'
+    ? request.body.transactionReference.trim()
+    : '';
+  const payerName = typeof request.body?.payerName === 'string' ? request.body.payerName.trim() : '';
+  const payerPhone = typeof request.body?.payerPhone === 'string' ? request.body.payerPhone.trim() : '';
+  const allowedMethods = ['Cash', 'Bank Transfer', 'Mobile Money'];
+  if (!invoiceId || !Number.isSafeInteger(amountTzs) || amountTzs <= 0
+    || !allowedMethods.includes(paymentMethod)
+    || transactionReference.length > 120 || payerName.length > 120 || payerPhone.length > 40) {
+    response.status(400).json({ error: 'Enter a positive whole amount, payment method, and valid receipt details.' });
+    return;
+  }
+
+  const { data: invoiceRow, error: invoiceError } = await membership.client
+    .from('school_records')
+    .select('payload')
+    .eq('school_id', membership.schoolId)
+    .eq('collection', 'invoices')
+    .eq('record_id', invoiceId)
+    .maybeSingle();
+  if (invoiceError || !invoiceRow?.payload) {
+    response.status(404).json({ error: 'The invoice could not be found.' });
+    return;
+  }
+
+  const invoice = invoiceRow.payload as Invoice;
+  if (!Number.isSafeInteger(invoice.balanceTzs) || amountTzs > invoice.balanceTzs) {
+    response.status(409).json({ error: 'Payment amount cannot exceed the current invoice balance.' });
+    return;
+  }
+  const { data: studentRow, error: studentError } = await membership.client
+    .from('school_records')
+    .select('payload')
+    .eq('school_id', membership.schoolId)
+    .eq('collection', 'students')
+    .eq('record_id', invoice.studentId)
+    .maybeSingle();
+  if (studentError || !studentRow?.payload) {
+    response.status(404).json({ error: 'The student linked to this invoice could not be found.' });
+    return;
+  }
+
+  const now = new Date();
+  const updatedInvoice = applyPaymentToInvoice(invoice, amountTzs, now.toISOString().slice(0, 10));
+  const student = studentRow.payload as Student;
+  const totalFeesPaid = Number(student.totalFeesPaid || 0) + amountTzs;
+  const balanceDue = Math.max(0, Number(student.totalFeesInvoiced || 0) - totalFeesPaid);
+  const updatedStudent = {
+    ...student,
+    totalFeesPaid,
+    balanceDue,
+    feeStatus: balanceDue === 0 ? 'Cleared' : totalFeesPaid > 0 ? 'Partial' : 'Arrears'
+  };
+  const paymentId = `manual_${crypto.randomUUID()}`;
+  const receiptNumber = `REC-${now.getFullYear()}-${paymentId.slice(-8).toUpperCase()}`;
+  const transaction: PaymentTransaction = {
+    id: paymentId,
+    receiptNumber,
+    invoiceId,
+    studentId: student.id,
+    studentName: `${student.firstName} ${student.middleName} ${student.lastName}`.trim(),
+    admissionNumber: student.admissionNumber,
+    classLevel: student.classLevel,
+    amountTzs,
+    paymentMethod,
+    transactionReference: transactionReference || receiptNumber,
+    gepgControlNumber: invoice.gepgControlNumber || '',
+    date: now.toISOString().slice(0, 10),
+    payerName: payerName || student.guardianName,
+    payerPhone: payerPhone || student.guardianPhone,
+    status: 'Verified',
+    collectedBy: membership.user.email || membership.user.id,
+    remarks: ''
+  };
+
+  const { error: saveError } = await membership.client
+    .from('school_records')
+    .upsert([
+      {
+        school_id: membership.schoolId,
+        collection: 'invoices',
+        record_id: invoiceId,
+        payload: updatedInvoice,
+        updated_at: now.toISOString()
+      },
+      {
+        school_id: membership.schoolId,
+        collection: 'students',
+        record_id: student.id,
+        payload: updatedStudent,
+        updated_at: now.toISOString()
+      },
+      {
+        school_id: membership.schoolId,
+        collection: 'transactions',
+        record_id: paymentId,
+        payload: transaction,
+        updated_at: now.toISOString()
+      }
+    ], { onConflict: 'school_id,collection,record_id' });
+  if (saveError) {
+    response.status(502).json({ error: 'The payment and receipt could not be saved.' });
+    return;
+  }
+  response.status(201).json({ invoice: updatedInvoice, student: updatedStudent, transaction });
+});
+
 app.post('/api/payments/fee-checkout', async (request: Request, response: Response) => {
   const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar', 'teacher', 'receptionist', 'parent', 'student']);
   if (!membership) {
@@ -2572,8 +2690,9 @@ app.post('/api/payments/webhook', async (request: Request, response: Response) =
       return;
     }
 
+    const alreadyPaid = intent.status === 'paid';
     const nextStatus = paid ? 'paid' : payload.status === 'cancelled' ? 'cancelled' : 'failed';
-    await client
+    const { error: intentUpdateError } = await client
       .from('fee_payment_intents')
       .update({
         status: nextStatus,
@@ -2582,8 +2701,12 @@ app.post('/api/payments/webhook', async (request: Request, response: Response) =
         paid_at: paid ? new Date().toISOString() : null
       })
       .eq('id', intent.id);
+    if (intentUpdateError) {
+      response.status(502).json({ error: 'Payment status could not be updated.' });
+      return;
+    }
 
-    if (paid) {
+    if (paid && !alreadyPaid) {
       const { data: invoiceRecord } = await client
         .from('school_records')
         .select('payload')
@@ -2592,25 +2715,21 @@ app.post('/api/payments/webhook', async (request: Request, response: Response) =
         .eq('record_id', intent.invoice_id)
         .maybeSingle();
       if (invoiceRecord?.payload) {
-        const invoice = invoiceRecord.payload as Record<string, unknown> & {
-          paidAmountTzs?: number;
-          amountTzs?: number;
-        };
-        const paidAmount = Number(invoice.paidAmountTzs || 0) + Number(intent.amount);
-        const amount = Number(invoice.amountTzs || paidAmount);
-        const balance = Math.max(0, amount - paidAmount);
+        const invoice = invoiceRecord.payload as Invoice;
+        let updatedInvoice: Invoice;
+        try {
+          updatedInvoice = applyPaymentToInvoice(invoice, Number(intent.amount));
+        } catch {
+          response.status(409).json({ error: 'The confirmed payment exceeds the invoice balance.' });
+          return;
+        }
         await client
           .from('school_records')
           .upsert({
             school_id: intent.school_id,
             collection: 'invoices',
             record_id: intent.invoice_id,
-            payload: {
-              ...invoice,
-              paidAmountTzs: paidAmount,
-              balanceTzs: balance,
-              status: balance === 0 ? 'Paid' : 'Partial'
-            },
+            payload: updatedInvoice,
             updated_at: new Date().toISOString()
           }, { onConflict: 'school_id,collection,record_id' });
       }

@@ -23,6 +23,7 @@ export const InvoicingScreen: React.FC = () => {
   const {
     invoices, 
     addInvoice, 
+    recordPayment,
     students, 
     school, 
     setActiveReceipt, 
@@ -47,6 +48,13 @@ export const InvoicingScreen: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTermFilter, setSelectedTermFilter] = useState('All');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null);
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'Bank Transfer' | 'Mobile Money'>('Cash');
+  const [paymentReference, setPaymentReference] = useState('');
+  const [payerName, setPayerName] = useState('');
+  const [payerPhone, setPayerPhone] = useState('');
+  const [isRecordingPayment, setIsRecordingPayment] = useState(false);
 
   // New Invoice State
   const [selectedStudentId, setSelectedStudentId] = useState((students && students[0]?.id) || '');
@@ -75,8 +83,8 @@ export const InvoicingScreen: React.FC = () => {
     if (!student) return;
 
     const amt = Number(invoiceAmount);
-    if (!Number.isFinite(amt) || amt <= 0 || !dueDate) {
-      addNotification({ title: 'Invoice details required', message: 'Enter a positive amount and due date.', type: 'warning' });
+    if (!Number.isSafeInteger(amt) || amt <= 0 || !dueDate) {
+      addNotification({ title: 'Invoice details required', message: 'Enter a positive whole TZS amount and due date.', type: 'warning' });
       return;
     }
 
@@ -94,6 +102,7 @@ export const InvoicingScreen: React.FC = () => {
       paidAmountTzs: 0,
       balanceTzs: amt,
       status: 'Unpaid',
+      billingKind: 'manual',
       dueDate: dueDate,
       issuedDate: new Date().toISOString().slice(0, 10),
       items: [{ description: 'Locally recorded fee', amountTzs: amt }]
@@ -135,6 +144,60 @@ export const InvoicingScreen: React.FC = () => {
         message: error instanceof Error ? error.message : 'The school payment provider is not configured.',
         type: 'warning'
       });
+    }
+  };
+
+  const handleRecordPayment = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!paymentInvoice) return;
+    const amountTzs = Number(paymentAmount);
+    if (!Number.isSafeInteger(amountTzs) || amountTzs <= 0 || amountTzs > paymentInvoice.balanceTzs) {
+      addNotification({
+        title: 'Invalid payment amount',
+        message: 'Enter a positive whole amount no greater than the invoice balance.',
+        type: 'warning'
+      });
+      return;
+    }
+
+    setIsRecordingPayment(true);
+    try {
+      const transaction = await recordPayment({
+        invoiceId: paymentInvoice.id,
+        studentId: paymentInvoice.studentId,
+        studentName: paymentInvoice.studentName,
+        admissionNumber: paymentInvoice.admissionNumber,
+        classLevel: paymentInvoice.classLevel,
+        amountTzs,
+        paymentMethod,
+        transactionReference: paymentReference.trim(),
+        gepgControlNumber: paymentInvoice.gepgControlNumber || '',
+        date: new Date().toISOString().slice(0, 10),
+        payerName: payerName.trim() || paymentInvoice.studentName,
+        payerPhone: payerPhone.trim(),
+        status: 'Verified',
+        collectedBy: '',
+        remarks: ''
+      });
+      setActiveReceipt(transaction);
+      setPaymentInvoice(null);
+      setPaymentAmount('');
+      setPaymentReference('');
+      setPayerName('');
+      setPayerPhone('');
+      addNotification({
+        title: 'Payment recorded',
+        message: `${transaction.receiptNumber} was issued for TZS ${amountTzs.toLocaleString()}.`,
+        type: 'success'
+      });
+    } catch (error) {
+      addNotification({
+        title: 'Payment not recorded',
+        message: error instanceof Error ? error.message : 'The payment could not be saved.',
+        type: 'error'
+      });
+    } finally {
+      setIsRecordingPayment(false);
     }
   };
 
@@ -234,6 +297,17 @@ export const InvoicingScreen: React.FC = () => {
                     <td className="p-3 text-slate-700">{inv.classLevel}</td>
                     <td className="p-3 text-right font-mono font-bold text-slate-900">
                       TZS {(inv.amountTzs ?? 0).toLocaleString()}
+                      {inv.installments?.length ? (
+                        <div className="mt-1 space-y-0.5 text-left text-[10px] font-normal text-slate-500">
+                          {inv.installments.map(installment => (
+                            <p key={installment.termId}>
+                              {installment.term}: TZS {installment.amountTzs.toLocaleString()}
+                              {' • Paid TZS '}{installment.paidAmountTzs.toLocaleString()}
+                              {installment.dueDate ? ` • Due ${installment.dueDate}` : ''}
+                            </p>
+                          ))}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="p-3 text-right font-mono font-semibold text-emerald-700">
                       TZS {(inv.paidAmountTzs ?? 0).toLocaleString()}
@@ -252,12 +326,23 @@ export const InvoicingScreen: React.FC = () => {
                     <td className="p-3 text-right">
                       <div className="flex items-center justify-end space-x-1.5">
                         {inv.balanceTzs > 0 ? (
-                          <button
-                            onClick={() => handleSettlePayment(inv)}
-                            className="px-2.5 py-1 bg-slate-200 text-slate-600 rounded-lg font-bold text-[11px] transition-colors"
-                          >
-                            {t("Record Payment", "Ingiza Malipo")}
-                          </button>
+                          <>
+                            <button
+                              onClick={() => {
+                                setPaymentInvoice(inv);
+                                setPaymentAmount(String(inv.balanceTzs));
+                              }}
+                              className="px-2.5 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-lg font-bold text-[11px] transition-colors"
+                            >
+                              {t("Record Payment", "Ingiza Malipo")}
+                            </button>
+                            <button
+                              onClick={() => handleSettlePayment(inv)}
+                              className="px-2.5 py-1 bg-slate-200 text-slate-600 rounded-lg font-bold text-[11px] transition-colors"
+                            >
+                              {t("Online Checkout", "Lipa Mtandaoni")}
+                            </button>
+                          </>
                         ) : (
                           <button
                             onClick={() => {
@@ -362,6 +447,73 @@ export const InvoicingScreen: React.FC = () => {
                   className="px-4 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-lg shadow-sm"
                 >
                   Create Invoice
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {paymentInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-xs text-slate-800 shadow-2xl">
+            <div className="border-b border-slate-200 pb-3">
+              <h3 className="font-bold text-sm text-slate-900">{t('Record School Payment', 'Rekodi Malipo ya Shule')}</h3>
+              <p className="mt-1 text-slate-500">
+                {paymentInvoice.studentName} • Balance: TZS {paymentInvoice.balanceTzs.toLocaleString()}
+              </p>
+            </div>
+            <form onSubmit={handleRecordPayment} className="space-y-3">
+              <label className="block font-semibold text-slate-700">
+                {t('Amount (TZS)', 'Kiasi (TZS)')}
+                <input
+                  type="number"
+                  min="1"
+                  max={paymentInvoice.balanceTzs}
+                  step="1"
+                  required
+                  value={paymentAmount}
+                  onChange={event => setPaymentAmount(event.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 p-2 font-mono text-slate-900"
+                />
+              </label>
+              <label className="block font-semibold text-slate-700">
+                {t('Payment method', 'Njia ya malipo')}
+                <select
+                  value={paymentMethod}
+                  onChange={event => setPaymentMethod(event.target.value as typeof paymentMethod)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 p-2 text-slate-900"
+                >
+                  <option value="Cash">{t('Cash', 'Taslimu')}</option>
+                  <option value="Bank Transfer">{t('Bank', 'Benki')}</option>
+                  <option value="Mobile Money">{t('Mobile Money', 'Pesa kwa Simu')}</option>
+                </select>
+              </label>
+              <label className="block font-semibold text-slate-700">
+                {t('Payment reference (optional)', 'Namba ya muamala (si lazima)')}
+                <input value={paymentReference} onChange={event => setPaymentReference(event.target.value)} maxLength={120}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 p-2 text-slate-900" />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block font-semibold text-slate-700">
+                  {t('Payer name', 'Jina la mlipaji')}
+                  <input value={payerName} onChange={event => setPayerName(event.target.value)} maxLength={120}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 p-2 text-slate-900" />
+                </label>
+                <label className="block font-semibold text-slate-700">
+                  {t('Payer phone', 'Simu ya mlipaji')}
+                  <input value={payerPhone} onChange={event => setPayerPhone(event.target.value)} maxLength={40}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 p-2 text-slate-900" />
+                </label>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                <button type="button" onClick={() => setPaymentInvoice(null)}
+                  className="rounded-lg bg-slate-100 px-3.5 py-1.5 font-semibold text-slate-700">
+                  {t('Cancel', 'Ghairi')}
+                </button>
+                <button type="submit" disabled={isRecordingPayment}
+                  className="rounded-lg bg-emerald-700 px-4 py-1.5 font-bold text-white disabled:opacity-50">
+                  {isRecordingPayment ? t('Saving…', 'Inahifadhi…') : t('Save and issue receipt', 'Hifadhi na toa risiti')}
                 </button>
               </div>
             </form>

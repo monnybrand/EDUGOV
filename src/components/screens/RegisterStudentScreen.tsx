@@ -21,6 +21,7 @@ import { assignStudentToClass } from '../../lib/classAssignment';
 import { apiFetch } from '../../lib/api';
 import { generateTemporaryPassword } from '../../lib/studentPortal';
 import { createSchoolIdentifier, getAcademicTerms, getIdentifierSettings } from '../../lib/schoolSettings';
+import { getFeeItemAmountForClass } from '../../lib/feeBilling';
 
 export const RegisterStudentScreen: React.FC = () => {
   const { addStudent, navigateTo, school, students, feeStructure, currentUser, t, addNotification } = useApp();
@@ -109,11 +110,14 @@ export const RegisterStudentScreen: React.FC = () => {
 
     const academicTermCount = getAcademicTerms(school.academicTerms).length;
     const totalFeesInvoiced = feeStructure
-      .filter(item => !item.classLevels?.length || item.classLevels.includes(assignedClass))
+      .filter(item => item.isMandatory !== false)
+      .filter(item => getFeeItemAmountForClass(item, assignedClass) > 0)
       .filter(item => item.appliesTo === 'All' ||
         (formData.category === 'Boarder' && item.appliesTo === 'Boarders Only') ||
-        (formData.category === 'Day Scholar' && item.appliesTo === 'Day Scholars Only'))
-      .reduce((total, item) => total + item.amountTzs * (item.frequency === 'Per Term' ? academicTermCount : 1), 0);
+        (formData.category === 'Day Scholar' && item.appliesTo === 'Day Scholars Only') ||
+        (item.appliesTo === 'Form 4 & 6 Candidates' && /\b(?:form|standard)\s*(?:4|6)\b/i.test(assignedClass)))
+      .reduce((total, item) => total + getFeeItemAmountForClass(item, assignedClass)
+        * (item.frequency === 'Per Term' ? academicTermCount : 1), 0);
 
     let admissionNumber: string;
     try {
