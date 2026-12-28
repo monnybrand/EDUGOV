@@ -29,8 +29,9 @@ import { normalizeSchoolSystemRole } from './src/lib/roles';
 import { buildPortalInternalEmail, buildPortalUsername, normalizePortalText } from './src/lib/studentPortal';
 import { sameClassLocation } from './src/lib/teacherAssignments';
 import { formatExamReviewAuditDetails, getExamSubmissionId } from './src/lib/examReview';
-import { applyPaymentToInvoice } from './src/lib/feeBilling';
-import type { ExamRecord, Invoice, PaymentTransaction, Student } from './src/types';
+import { applyPaymentToInvoice, reconcileAnnualStudentInvoices } from './src/lib/feeBilling';
+import { getAcademicTerms } from './src/lib/schoolSettings';
+import type { ExamRecord, FeeStructureItem, Invoice, PaymentTransaction, Student } from './src/types';
 
 const app = express();
 const port = Number(process.env.PORT || process.env.API_PORT || 8787);
@@ -2405,6 +2406,99 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
     updateSubscriptionPayment(payment);
     response.status(502).json({ error: 'ClickPesa could not be reached.' });
   }
+});
+
+app.post('/api/billing/reconcile', async (request: Request, response: Response) => {
+  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar']);
+  if (!membership) {
+    response.status(403).json({ error: 'Only an owner, administrator, or bursar can reconcile school billing.' });
+    return;
+  }
+
+  const [schoolResult, studentResult, feeResult, invoiceResult] = await Promise.all([
+    membership.client.from('schools').select('profile').eq('id', membership.schoolId).maybeSingle(),
+    membership.client.from('school_records').select('record_id, payload')
+      .eq('school_id', membership.schoolId).eq('collection', 'students'),
+    membership.client.from('school_records').select('record_id, payload')
+      .eq('school_id', membership.schoolId).eq('collection', 'feeStructure'),
+    membership.client.from('school_records').select('record_id, payload')
+      .eq('school_id', membership.schoolId).eq('collection', 'invoices')
+  ]);
+  if (schoolResult.error || !schoolResult.data
+    || studentResult.error || feeResult.error || invoiceResult.error) {
+    response.status(502).json({ error: 'School billing records could not be loaded for reconciliation.' });
+    return;
+  }
+
+  const students = (studentResult.data || []).map(row => row.payload as Student);
+  const feeItems = (feeResult.data || []).map(row => row.payload as FeeStructureItem);
+  const currentInvoices = (invoiceResult.data || []).map(row => row.payload as Invoice);
+  const profile = schoolResult.data.profile && typeof schoolResult.data.profile === 'object'
+    ? schoolResult.data.profile as { academicTerms?: Parameters<typeof getAcademicTerms>[0] }
+    : {};
+  const year = new Date().getFullYear();
+  const reconciledInvoices = reconcileAnnualStudentInvoices(
+    students,
+    feeItems,
+    getAcademicTerms(profile.academicTerms),
+    year,
+    currentInvoices
+  );
+  const changedInvoices = reconciledInvoices.filter(invoice => {
+    const previous = currentInvoices.find(existing => existing.id === invoice.id);
+    return !previous || JSON.stringify(previous) !== JSON.stringify(invoice);
+  });
+
+  const updatedStudents = students.map(student => {
+    const studentInvoices = reconciledInvoices.filter(invoice => invoice.studentId === student.id);
+    if (!studentInvoices.length) return student;
+    const totalFeesInvoiced = studentInvoices.reduce((total, invoice) => total + invoice.amountTzs, 0);
+    const totalFeesPaid = studentInvoices.reduce((total, invoice) => total + invoice.paidAmountTzs, 0);
+    const balanceDue = Math.max(0, totalFeesInvoiced - totalFeesPaid);
+    return {
+      ...student,
+      totalFeesInvoiced,
+      totalFeesPaid,
+      balanceDue,
+      feeStatus: balanceDue === 0 ? 'Cleared' : totalFeesPaid > 0 ? 'Partial' : 'Arrears'
+    };
+  });
+  const changedStudents = updatedStudents.filter(student => {
+    const previous = students.find(existing => existing.id === student.id);
+    return previous && (
+      previous.totalFeesInvoiced !== student.totalFeesInvoiced
+      || previous.totalFeesPaid !== student.totalFeesPaid
+      || previous.balanceDue !== student.balanceDue
+      || previous.feeStatus !== student.feeStatus
+    );
+  });
+  const now = new Date().toISOString();
+  const records = [
+    ...changedInvoices.map(invoice => ({
+      school_id: membership.schoolId,
+      collection: 'invoices',
+      record_id: invoice.id,
+      payload: invoice,
+      updated_at: now
+    })),
+    ...changedStudents.map(student => ({
+      school_id: membership.schoolId,
+      collection: 'students',
+      record_id: student.id,
+      payload: student,
+      updated_at: now
+    }))
+  ];
+  if (records.length) {
+    const { error } = await membership.client
+      .from('school_records')
+      .upsert(records, { onConflict: 'school_id,collection,record_id' });
+    if (error) {
+      response.status(502).json({ error: 'Automatic invoices and student balances could not be saved.' });
+      return;
+    }
+  }
+  response.json({ invoices: changedInvoices, students: changedStudents });
 });
 
 app.post('/api/payments/manual', async (request: Request, response: Response) => {

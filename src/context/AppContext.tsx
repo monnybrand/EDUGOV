@@ -1251,6 +1251,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     if (!databaseLoaded || !['owner', 'admin', 'bursar'].includes(currentUser?.role || '')) return;
+    if (supabase && currentUser?.schoolId) {
+      void (async () => {
+        try {
+          const response = await apiFetch('/api/billing/reconcile', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ schoolId: currentUser.schoolId })
+          });
+          const result = await response.json().catch(() => ({})) as {
+            invoices?: Invoice[];
+            students?: Student[];
+            error?: string;
+          };
+          if (!response.ok || !result.invoices || !result.students) {
+            throw new Error(result.error || 'Automatic invoices and student balances could not be saved.');
+          }
+          if (result.invoices.length) {
+            setInvoices(previous => {
+              const byId = new Map(previous.map(invoice => [invoice.id, invoice]));
+              result.invoices!.forEach(invoice => byId.set(invoice.id, invoice));
+              return Array.from(byId.values());
+            });
+          }
+          if (result.students.length) {
+            setStudents(previous => {
+              const updatedById = new Map(result.students!.map(student => [student.id, student]));
+              return previous.map(student => updatedById.get(student.id) || student);
+            });
+          }
+        } catch (error) {
+          addNotification({
+            title: 'Automatic billing could not be saved',
+            message: error instanceof Error ? error.message : 'Automatic invoices and student balances could not be saved.',
+            type: 'alert'
+          });
+        }
+      })();
+      return;
+    }
+
     const year = new Date().getFullYear();
     const nextInvoices = reconcileAnnualStudentInvoices(
       students,
@@ -1290,36 +1330,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (changedInvoices.length) setInvoices(nextInvoices);
     if (changedStudents.length) setStudents(nextStudents);
-    if (supabase && currentUser?.schoolId) {
-      void (async () => {
-        const records = [
-          ...changedInvoices.map(invoice => ({
-            school_id: currentUser.schoolId!,
-            collection: 'invoices',
-            record_id: invoice.id,
-            payload: invoice,
-            updated_at: new Date().toISOString()
-          })),
-          ...changedStudents.map(student => ({
-            school_id: currentUser.schoolId!,
-            collection: 'students',
-            record_id: student.id,
-            payload: student,
-            updated_at: new Date().toISOString()
-          }))
-        ];
-        const { error } = await supabase
-          .from('school_records')
-          .upsert(records, { onConflict: 'school_id,collection,record_id' });
-        if (error) {
-          addNotification({
-            title: 'Automatic billing could not be saved',
-            message: 'Open invoicing again after checking the connection; existing invoices were not removed.',
-            type: 'alert'
-          });
-        }
-      })();
-    }
   }, [databaseLoaded, currentUser?.role, currentUser?.schoolId, students, feeStructure, school.academicTerms, invoices]);
 
   const markAttendance = (newRecords: AttendanceRecord[]) => {

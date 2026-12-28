@@ -41,11 +41,14 @@ import { getSchoolClassLevelOptions, getTeacherAssignmentScope, matchesTeacherSc
 import { summarizeStudentAttendance } from '../../lib/attendance';
 import { apiFetch } from '../../lib/api';
 import { generateTemporaryPassword } from '../../lib/studentPortal';
+import type { Invoice } from '../../types';
 
 export const StudentProfileScreen: React.FC = () => {
   const { 
     selectedStudent, 
     students,
+    invoices,
+    recordPayment,
     navigateTo, 
     school, 
     setActiveReportCardStudent, 
@@ -66,7 +69,15 @@ export const StudentProfileScreen: React.FC = () => {
   const [showPortalAccessForm, setShowPortalAccessForm] = useState(false);
   const [portalTemporaryPassword, setPortalTemporaryPassword] = useState('');
   const [isActivatingPortal, setIsActivatingPortal] = useState(false);
+  const [paymentInvoiceId, setPaymentInvoiceId] = useState('');
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'Bank Transfer' | 'Mobile Money'>('Cash');
+  const [paymentReference, setPaymentReference] = useState('');
+  const [payerName, setPayerName] = useState('');
+  const [payerPhone, setPayerPhone] = useState('');
+  const [isRecordingPayment, setIsRecordingPayment] = useState(false);
   const isTeacher = currentUser?.role === 'teacher';
+  const canRecordPayment = ['owner', 'admin', 'bursar'].includes(currentUser?.role || '');
   const canManageStudentPortal = ['owner', 'admin', 'receptionist'].includes(currentUser?.role || '');
   const assignmentScope = getTeacherAssignmentScope(
     currentUser,
@@ -76,6 +87,8 @@ export const StudentProfileScreen: React.FC = () => {
 
   // Fallback to first student if not selected
   const student = selectedStudent || students[0];
+  const studentInvoices = invoices.filter(invoice => invoice.studentId === student?.id);
+  const selectedPaymentInvoice = studentInvoices.find(invoice => invoice.id === paymentInvoiceId);
 
   if (!student) {
     return (
@@ -189,6 +202,64 @@ export const StudentProfileScreen: React.FC = () => {
       message: 'The changes were saved to the school database.',
       type: 'success'
     });
+  };
+
+  const openPaymentForm = (invoice: Invoice) => {
+    setPaymentInvoiceId(invoice.id);
+    setPaymentAmount(String(invoice.balanceTzs));
+    setPaymentReference('');
+    setPayerName(student.guardianName || '');
+    setPayerPhone(student.guardianPhone || '');
+  };
+
+  const handleRecordStudentPayment = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedPaymentInvoice) return;
+    const amountTzs = Number(paymentAmount);
+    if (!Number.isSafeInteger(amountTzs) || amountTzs <= 0 || amountTzs > selectedPaymentInvoice.balanceTzs) {
+      addNotification({
+        title: 'Invalid payment amount',
+        message: 'Enter a positive whole amount no greater than the invoice balance.',
+        type: 'warning'
+      });
+      return;
+    }
+
+    setIsRecordingPayment(true);
+    try {
+      const transaction = await recordPayment({
+        invoiceId: selectedPaymentInvoice.id,
+        studentId: student.id,
+        studentName: `${student.firstName} ${student.middleName} ${student.lastName}`.trim(),
+        admissionNumber: student.admissionNumber,
+        classLevel: student.classLevel,
+        amountTzs,
+        paymentMethod,
+        transactionReference: paymentReference.trim(),
+        gepgControlNumber: selectedPaymentInvoice.gepgControlNumber || '',
+        date: new Date().toISOString().slice(0, 10),
+        payerName: payerName.trim() || student.guardianName || student.firstName,
+        payerPhone: payerPhone.trim() || student.guardianPhone,
+        status: 'Verified',
+        collectedBy: currentUser?.name || '',
+        remarks: ''
+      });
+      setPaymentInvoiceId('');
+      setActiveReceipt(transaction);
+      addNotification({
+        title: 'Payment recorded',
+        message: `${transaction.receiptNumber} was issued for TZS ${amountTzs.toLocaleString()}.`,
+        type: 'success'
+      });
+    } catch (error) {
+      addNotification({
+        title: 'Payment not recorded',
+        message: error instanceof Error ? error.message : 'The payment could not be saved.',
+        type: 'alert'
+      });
+    } finally {
+      setIsRecordingPayment(false);
+    }
   };
 
   const handleActivateStudentPortal = async (event: React.FormEvent) => {
@@ -704,6 +775,61 @@ export const StudentProfileScreen: React.FC = () => {
                 </div>
               </div>
 
+              <section className="overflow-hidden rounded-xl border border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 p-4">
+                  <div>
+                    <h4 className="font-bold text-slate-900">{t('Invoices and installments', 'Ankara na awamu za malipo')}</h4>
+                    <p className="mt-1 text-slate-500">{t('Record cash, bank, or mobile payments against an outstanding invoice.', 'Rekodi malipo ya taslimu, benki au simu kwenye ankara inayodaiwa.')}</p>
+                  </div>
+                  {canRecordPayment && studentInvoices.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('invoicing')}
+                      className="rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white"
+                    >
+                      {t('Open invoicing', 'Fungua ankara')}
+                    </button>
+                  )}
+                </div>
+                {studentInvoices.length === 0 ? (
+                  <p className="p-5 text-center text-slate-500">
+                    {t('No invoice has been created for this student yet.', 'Bado hakuna ankara ya mwanafunzi huyu.')}
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {studentInvoices.map(invoice => (
+                      <div key={invoice.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                        <div>
+                          <p className="font-bold text-slate-900">{invoice.invoiceNumber} · {invoice.term}</p>
+                          <p className="mt-1 text-slate-600">
+                            {t('Invoiced', 'Imetozwa')}: TZS {invoice.amountTzs.toLocaleString()}
+                            {' · '}{t('Paid', 'Imelipwa')}: TZS {invoice.paidAmountTzs.toLocaleString()}
+                            {' · '}{t('Due', 'Baki')}: TZS {invoice.balanceTzs.toLocaleString()}
+                          </p>
+                        </div>
+                        {canRecordPayment && invoice.balanceTzs > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => openPaymentForm(invoice)}
+                            className="rounded-lg bg-emerald-100 px-3 py-2 font-bold text-emerald-800 hover:bg-emerald-200"
+                          >
+                            {t('Record payment', 'Rekodi malipo')}
+                          </button>
+                        ) : (
+                          <span className={`rounded-full px-2.5 py-1 font-bold ${
+                            invoice.balanceTzs === 0
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}>
+                            {invoice.balanceTzs === 0 ? t('Paid', 'Imelipwa') : invoice.status}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
               {/* GePG Control No Card */}
               <div className="p-5 bg-gradient-to-r from-emerald-950 to-slate-900 rounded-2xl text-white flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div>
@@ -778,6 +904,77 @@ export const StudentProfileScreen: React.FC = () => {
           )}
         </div>
       </div>
+
+      {canRecordPayment && selectedPaymentInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-xs text-slate-800 shadow-2xl">
+            <div className="border-b border-slate-200 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">{t('Record student payment', 'Rekodi malipo ya mwanafunzi')}</h3>
+              <p className="mt-1 text-slate-500">
+                {selectedPaymentInvoice.invoiceNumber} · {t('Balance', 'Baki')}: TZS {selectedPaymentInvoice.balanceTzs.toLocaleString()}
+              </p>
+            </div>
+            <form onSubmit={handleRecordStudentPayment} className="space-y-3">
+              <label className="block font-semibold text-slate-700">
+                {t('Amount (TZS)', 'Kiasi (TZS)')}
+                <input
+                  type="number"
+                  min="1"
+                  max={selectedPaymentInvoice.balanceTzs}
+                  step="1"
+                  required
+                  value={paymentAmount}
+                  onChange={event => setPaymentAmount(event.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 p-2 font-mono text-slate-900"
+                />
+              </label>
+              <label className="block font-semibold text-slate-700">
+                {t('Payment method', 'Njia ya malipo')}
+                <select
+                  value={paymentMethod}
+                  onChange={event => setPaymentMethod(event.target.value as typeof paymentMethod)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 p-2 text-slate-900"
+                >
+                  <option value="Cash">{t('Cash', 'Taslimu')}</option>
+                  <option value="Bank Transfer">{t('Bank transfer', 'Benki')}</option>
+                  <option value="Mobile Money">{t('Mobile money', 'Pesa kwa simu')}</option>
+                </select>
+              </label>
+              <label className="block font-semibold text-slate-700">
+                {t('Payment reference (optional)', 'Namba ya muamala (si lazima)')}
+                <input
+                  value={paymentReference}
+                  onChange={event => setPaymentReference(event.target.value)}
+                  maxLength={120}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 p-2 text-slate-900"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block font-semibold text-slate-700">
+                  {t('Payer name', 'Jina la mlipaji')}
+                  <input value={payerName} onChange={event => setPayerName(event.target.value)} maxLength={120}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 p-2 text-slate-900" />
+                </label>
+                <label className="block font-semibold text-slate-700">
+                  {t('Payer phone', 'Simu ya mlipaji')}
+                  <input value={payerPhone} onChange={event => setPayerPhone(event.target.value)} maxLength={40}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 p-2 text-slate-900" />
+                </label>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                <button type="button" onClick={() => setPaymentInvoiceId('')}
+                  className="rounded-lg bg-slate-100 px-3.5 py-1.5 font-semibold text-slate-700">
+                  {t('Cancel', 'Ghairi')}
+                </button>
+                <button type="submit" disabled={isRecordingPayment}
+                  className="rounded-lg bg-emerald-700 px-4 py-1.5 font-bold text-white disabled:opacity-50">
+                  {isRecordingPayment ? t('Saving…', 'Inahifadhi…') : t('Save and issue receipt', 'Hifadhi na toa risiti')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* SMS Modal */}
       <SendSmsModal
