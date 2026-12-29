@@ -4,6 +4,7 @@ import type { AcademicTerm, FeeStructureItem, Student } from '../types';
 import {
   applyPaymentToInvoice,
   buildAnnualStudentInvoice,
+  getFeeItemAmountForClass,
   reconcileAnnualStudentInvoices
 } from './feeBilling';
 
@@ -99,6 +100,18 @@ test('invoices both boarders and day scholars when a fee applies to all students
 
   assert.ok(buildAnnualStudentInvoice(student(), [allStudentsFee], terms, 2026));
   assert.ok(buildAnnualStudentInvoice(student({ category: 'Boarder' }), [allStudentsFee], terms, 2026));
+});
+
+test('matches class amounts when stored class labels differ only by case or spacing', () => {
+  const formOneFee = fee({
+    appliesTo: 'All',
+    classLevels: ['Form 1'],
+    classAmountsTzs: { 'Form 1': 1_000_000 }
+  });
+  const formOneStudent = student({ classLevel: 'form1' });
+
+  assert.equal(getFeeItemAmountForClass(formOneFee, formOneStudent.classLevel), 1_000_000);
+  assert.equal(buildAnnualStudentInvoice(formOneStudent, [formOneFee], terms, 2026)?.amountTzs, 1_000_000);
 });
 
 test('applies payments to the earliest term installment and updates invoice status', () => {

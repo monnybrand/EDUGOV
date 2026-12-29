@@ -355,7 +355,7 @@ export const InvoicingScreen: React.FC = () => {
                     {isStudentPortalUser
                       ? portalStudent?.balanceDue
                         ? 'Your account shows an outstanding balance, but no payable invoice is available yet. Contact the school office.'
-                        : 'No invoices are currently available for your student account.'
+                        : 'No invoices are currently available. The student record must be active, and a mandatory fee with a positive amount must match the student’s class and category. Please ask the bursar to check the fee setup.'
                       : 'No invoices found.'}
                   </td>
                 </tr>

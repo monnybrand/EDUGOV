@@ -1910,6 +1910,13 @@ app.post('/api/student-portal/fee-invoices/reconcile', async (request: Request, 
     currentInvoices
   );
   const studentInvoices = reconciledInvoices.filter(invoice => invoice.studentId === portalAccount.student_id);
+  const billingWarning = studentInvoices.length
+    ? undefined
+    : student.status?.trim().toLowerCase() !== 'active'
+      ? 'Automatic billing is paused because the student record is not marked Active. Ask the school office to check the student status.'
+      : feeItems.length === 0
+        ? 'The school has no saved fee items yet. Ask the bursar to check the fee structure.'
+        : `No invoice matches this student's class (${student.classLevel}) and category (${student.category}). Ask the bursar to confirm a mandatory fee has a positive amount for this class and applies to this student.`;
   const updatedStudent = studentInvoices.length
     ? (() => {
         const totalFeesInvoiced = studentInvoices.reduce((total, invoice) => total + invoice.amountTzs, 0);
@@ -1963,7 +1970,7 @@ app.post('/api/student-portal/fee-invoices/reconcile', async (request: Request, 
     }
   }
 
-  response.json({ invoices: studentInvoices, student: updatedStudent });
+  response.json({ invoices: studentInvoices, student: updatedStudent, billingWarning });
 });
 
 app.get('/api/auth/school-membership', async (request: Request, response: Response) => {

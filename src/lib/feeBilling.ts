@@ -7,19 +7,29 @@ import type {
   Student
 } from '../types';
 
+const normalizeClassLevel = (classLevel: string): string =>
+  classLevel.trim().toLowerCase().replace(/\s+/g, '');
+
+const classLevelMatches = (left: string, right: string): boolean => {
+  const normalizedLeft = normalizeClassLevel(left);
+  return normalizedLeft !== '' && normalizedLeft === normalizeClassLevel(right);
+};
+
 export const getFeeItemAmountForClass = (
   item: FeeStructureItem,
   classLevel: string
 ): number => {
-  if (item.classLevels?.length && !item.classLevels.includes(classLevel)) return 0;
-  const classAmount = item.classAmountsTzs?.[classLevel];
+  if (item.classLevels?.length && !item.classLevels.some(level => classLevelMatches(level, classLevel))) return 0;
+  const classAmountKey = Object.keys(item.classAmountsTzs || {})
+    .find(level => classLevelMatches(level, classLevel));
+  const classAmount = classAmountKey ? item.classAmountsTzs?.[classAmountKey] : undefined;
   const amount = Number.isFinite(classAmount) ? classAmount : item.amountTzs;
   return Number.isFinite(amount) && amount > 0 ? Math.floor(amount) : 0;
 };
 
 const isFeeItemApplicableToStudent = (item: FeeStructureItem, student: Student): boolean => {
   if (item.isMandatory === false) return false;
-  if (item.classLevels?.length && !item.classLevels.includes(student.classLevel)) return false;
+  if (item.classLevels?.length && !item.classLevels.some(level => classLevelMatches(level, student.classLevel))) return false;
   if (item.appliesTo === 'Boarders Only' && student.category !== 'Boarder') return false;
   if (item.appliesTo === 'Day Scholars Only' && student.category !== 'Day Scholar') return false;
   if (item.appliesTo === 'Form 4 & 6 Candidates'
@@ -267,7 +277,7 @@ export const reconcileAnnualStudentInvoices = (
   let reconciledInvoices = [...currentInvoices];
 
   for (const student of students) {
-    if (student.status !== 'Active') continue;
+    if (student.status?.trim().toLowerCase() !== 'active') continue;
     const yearlyInvoices = reconciledInvoices.filter(invoice =>
       invoice.studentId === student.id && isInvoiceForYear(invoice, year));
     if (yearlyInvoices.some(invoice => !invoice.billingKind || invoice.billingKind === 'manual')) continue;

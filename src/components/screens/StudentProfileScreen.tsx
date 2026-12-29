@@ -821,7 +821,10 @@ export const StudentProfileScreen: React.FC = () => {
                 </div>
                 {studentInvoices.length === 0 ? (
                   <p className="p-5 text-center text-slate-500">
-                    {t('No invoice has been created for this student yet.', 'Bado hakuna ankara ya mwanafunzi huyu.')}
+                    {t(
+                      'No invoice has been created yet. Confirm the student is active and a mandatory fee with a positive amount matches this class and category.',
+                      'Bado hakuna ankara. Hakikisha mwanafunzi yuko hai na ada ya lazima yenye kiasi kinachozidi sifuri inalingana na darasa na kundi hili.'
+                    )}
                   </p>
                 ) : (
                   <div className="divide-y divide-slate-100">

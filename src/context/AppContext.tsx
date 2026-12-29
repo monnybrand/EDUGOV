@@ -742,6 +742,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const result = await response.json().catch(() => ({})) as {
             invoices?: Invoice[];
             student?: Student;
+            billingWarning?: string;
             error?: string;
           };
           if (!response.ok || !result.student || !result.invoices) {
@@ -754,6 +755,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...loadedInvoices.filter(invoice => invoice.studentId !== result.student!.id),
             ...result.invoices
           ];
+          if (result.billingWarning) {
+            addNotification({
+              title: 'No fee invoice available yet',
+              message: result.billingWarning,
+              type: 'warning'
+            });
+          }
         } catch (error) {
           addNotification({
             title: 'Student invoices could not be refreshed',
