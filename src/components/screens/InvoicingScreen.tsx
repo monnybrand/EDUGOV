@@ -18,6 +18,7 @@ import { useApp } from '../../context/AppContext';
 import { Invoice } from '../../types';
 import { apiFetch } from '../../lib/api';
 import { getAcademicTerms } from '../../lib/schoolSettings';
+import { hasEntitlement } from '../../lib/packages';
 
 export const InvoicingScreen: React.FC = () => {
   const {
@@ -30,8 +31,13 @@ export const InvoicingScreen: React.FC = () => {
     transactions,
     navigateTo, 
     t, 
-    addNotification 
+    addNotification,
+    currentUser
   } = useApp();
+  const isStudentPortalUser = currentUser?.role === 'student' || currentUser?.role === 'parent';
+  const canManageInvoices = ['owner', 'admin', 'bursar'].includes(currentUser?.role || '');
+  const canPayOnline = hasEntitlement(school.packageName, 'onlinePayments');
+  const portalStudentId = isStudentPortalUser ? currentUser?.studentId || '' : '';
   const academicTerms = getAcademicTerms(school.academicTerms);
   const currentYear = new Date().getFullYear();
   const fallbackInvoiceTerm = `${academicTerms[0]?.name || 'Academic Term'} - ${currentYear}`;
@@ -70,6 +76,7 @@ export const InvoicingScreen: React.FC = () => {
 
   const filteredInvoices = (invoices || []).filter(inv => {
     if (!inv) return false;
+    if (isStudentPortalUser && (!portalStudentId || inv.studentId !== portalStudentId)) return false;
     const matchesSearch = 
       (inv.studentName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (inv.invoiceNumber || '').toLowerCase().includes(searchTerm.toLowerCase());
@@ -79,6 +86,7 @@ export const InvoicingScreen: React.FC = () => {
 
   const handleCreateInvoice = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManageInvoices) return;
     const student = students.find(s => s.id === selectedStudentId);
     if (!student) return;
 
@@ -118,6 +126,22 @@ export const InvoicingScreen: React.FC = () => {
   };
 
   const handleSettlePayment = async (inv: Invoice) => {
+    if (isStudentPortalUser && (!portalStudentId || inv.studentId !== portalStudentId)) {
+      addNotification({
+        title: 'Invoice unavailable',
+        message: 'You can only pay invoices linked to your student portal account.',
+        type: 'error'
+      });
+      return;
+    }
+    if (!canPayOnline) {
+      addNotification({
+        title: 'Online payment unavailable',
+        message: 'Online fee payment is not included in the school’s current package. Please contact the school office.',
+        type: 'warning'
+      });
+      return;
+    }
     try {
       const response = await apiFetch('/api/payments/fee-checkout', {
         method: 'POST',
@@ -149,6 +173,7 @@ export const InvoicingScreen: React.FC = () => {
 
   const handleRecordPayment = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!canManageInvoices) return;
     if (!paymentInvoice) return;
     const amountTzs = Number(paymentAmount);
     if (!Number.isSafeInteger(amountTzs) || amountTzs <= 0 || amountTzs > paymentInvoice.balanceTzs) {
@@ -218,7 +243,7 @@ export const InvoicingScreen: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center space-x-2">
+        {canManageInvoices && <div className="flex items-center space-x-2">
           <button
             onClick={() => navigateTo('finance_overview')}
             className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs flex items-center space-x-1.5 transition-colors"
@@ -235,11 +260,23 @@ export const InvoicingScreen: React.FC = () => {
             <Plus className="w-4 h-4" />
             <span>{t("Create Invoice", "Tengeneza Ankara")}</span>
           </button>
-        </div>
+        </div>}
       </div>
 
+      {isStudentPortalUser && !canPayOnline && (
+        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+          You can view your invoices here. Online fee payment is not included in the school’s current package; please contact the school office to arrange payment.
+        </div>
+      )}
+      {isStudentPortalUser && !portalStudentId && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900">
+          This portal account is not linked to a student record. Please contact the school administrator.
+        </div>
+      )}
+
       {/* Search and Filters */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
+      {!isStudentPortalUser && (
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="relative flex-1 min-w-[240px]">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -261,7 +298,8 @@ export const InvoicingScreen: React.FC = () => {
             {termFilterOptions.map(term => <option key={term} value={term}>{term}</option>)}
           </select>
         </div>
-      </div>
+        </div>
+      )}
 
       {/* Invoices Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
@@ -270,8 +308,8 @@ export const InvoicingScreen: React.FC = () => {
             <thead>
               <tr className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 text-[11px] uppercase tracking-wider">
                 <th className="p-3">Invoice No</th>
-                <th className="p-3">Student Name</th>
-                <th className="p-3">Class</th>
+                {!isStudentPortalUser && <th className="p-3">Student Name</th>}
+                {!isStudentPortalUser && <th className="p-3">Class</th>}
                 <th className="p-3 text-right">Invoiced (TZS)</th>
                 <th className="p-3 text-right">Paid (TZS)</th>
                 <th className="p-3 text-right">Balance Due</th>
@@ -282,19 +320,19 @@ export const InvoicingScreen: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {filteredInvoices.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-8 text-center text-slate-400">
-                    No invoices found.
+                  <td colSpan={isStudentPortalUser ? 6 : 8} className="p-8 text-center text-slate-400">
+                    {isStudentPortalUser ? 'No invoices are currently available for your student account.' : 'No invoices found.'}
                   </td>
                 </tr>
               ) : (
                 (filteredInvoices || []).map((inv) => (
                   <tr key={inv.id} className="hover:bg-slate-50/70">
                     <td className="p-3 font-mono font-bold text-slate-900">{inv.invoiceNumber}</td>
-                    <td className="p-3">
+                    {!isStudentPortalUser && <td className="p-3">
                       <p className="font-bold text-slate-900">{inv.studentName}</p>
                       <p className="text-[10px] text-slate-500 font-mono">{inv.admissionNumber}</p>
-                    </td>
-                    <td className="p-3 text-slate-700">{inv.classLevel}</td>
+                    </td>}
+                    {!isStudentPortalUser && <td className="p-3 text-slate-700">{inv.classLevel}</td>}
                     <td className="p-3 text-right font-mono font-bold text-slate-900">
                       TZS {(inv.amountTzs ?? 0).toLocaleString()}
                       {inv.installments?.length ? (
@@ -327,7 +365,7 @@ export const InvoicingScreen: React.FC = () => {
                       <div className="flex items-center justify-end space-x-1.5">
                         {inv.balanceTzs > 0 ? (
                           <>
-                            <button
+                            {canManageInvoices && <button
                               onClick={() => {
                                 setPaymentInvoice(inv);
                                 setPaymentAmount(String(inv.balanceTzs));
@@ -335,13 +373,13 @@ export const InvoicingScreen: React.FC = () => {
                               className="px-2.5 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-lg font-bold text-[11px] transition-colors"
                             >
                               {t("Record Payment", "Ingiza Malipo")}
-                            </button>
-                            <button
+                            </button>}
+                            {(canManageInvoices || isStudentPortalUser) && canPayOnline && <button
                               onClick={() => handleSettlePayment(inv)}
                               className="px-2.5 py-1 bg-slate-200 text-slate-600 rounded-lg font-bold text-[11px] transition-colors"
                             >
                               {t("Online Checkout", "Lipa Mtandaoni")}
-                            </button>
+                            </button>}
                           </>
                         ) : (
                           <button

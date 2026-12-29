@@ -73,6 +73,9 @@ export const ROLE_DEFAULT_SCREENS: Record<UserRole, ScreenId> = {
   student: 'student_profile'
 };
 
+export const canEditStudentRecord = (role?: UserRole): boolean =>
+  role === 'owner' || role === 'admin' || role === 'receptionist';
+
 export type SchoolRecordCollection =
   | 'students'
   | 'staff'

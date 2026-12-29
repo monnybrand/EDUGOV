@@ -3316,6 +3316,26 @@ app.post('/api/payments/fee-checkout', async (request: Request, response: Respon
     balanceTzs: number;
     status: string;
   };
+  if (membership.role === 'student' || membership.role === 'parent') {
+    const { data: portalAccount, error: portalAccountError } = await membership.client
+      .from('student_portal_accounts')
+      .select('student_id, status')
+      .eq('school_id', membership.schoolId)
+      .eq('auth_user_id', membership.user.id)
+      .maybeSingle();
+    if (portalAccountError) {
+      response.status(502).json({ error: 'Your student portal account could not be verified.' });
+      return;
+    }
+    if (!portalAccount || portalAccount.status !== 'active') {
+      response.status(403).json({ error: 'An active student portal account is required to pay school fees.' });
+      return;
+    }
+    if (invoice.studentId !== portalAccount.student_id) {
+      response.status(403).json({ error: 'You can only pay invoices linked to your student portal account.' });
+      return;
+    }
+  }
   const amount = Number(invoice.balanceTzs);
   if (invoice.status === 'Paid' || !Number.isFinite(amount) || amount <= 0) {
     response.status(409).json({ error: 'This invoice has no unpaid balance.' });

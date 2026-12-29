@@ -32,7 +32,8 @@ import { hasEntitlement, normalizePackageName } from '../lib/packages';
 import {
   ROLE_PERMISSIONS as SHARED_ROLE_PERMISSIONS,
   ROLE_DEFAULT_SCREENS as SHARED_ROLE_DEFAULT_SCREENS,
-  ROLE_SCHOOL_RECORD_COLLECTIONS
+  ROLE_SCHOOL_RECORD_COLLECTIONS,
+  canEditStudentRecord
 } from '../lib/roles';
 import { getSchoolClassLevelOptions, getTeacherAssignmentScope, hasTeachingAssignments, isTeachingUser, matchesAssignedClass, matchesTeacherScope, matchesTeachingSubject } from '../lib/teacherAssignments';
 import { applyPublishedExamRecord, recalculateStudentDivision } from '../lib/examReview';
@@ -103,7 +104,7 @@ interface AppContextType {
   selectedStudent: Student | undefined;
   setSelectedStudentId: (id: string) => void;
   addStudent: (student: Omit<Student, 'id'>) => Promise<Student>;
-  updateStudent: (id: string, data: Partial<Student>) => void;
+  updateStudent: (id: string, data: Partial<Student>) => Promise<void>;
   updateStudents: (updates: Array<{ id: string; data: Partial<Student> }>) => Promise<void>;
 
   // Staff
@@ -998,23 +999,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newStudent;
   };
 
-  const updateStudent = (id: string, data: Partial<Student>) => {
-    setStudents(prev => prev.map(s => {
-      if (s.id !== id) return s;
-      const updated = { ...s, ...data };
-      if (supabase && currentUser?.schoolId) {
-        void supabase
-          .from('school_records')
-          .upsert({
-            school_id: currentUser.schoolId,
-            collection: 'students',
-            record_id: id,
-            payload: updated,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'school_id,collection,record_id' });
-      }
-      return updated;
-    }));
+  const updateStudent = async (id: string, data: Partial<Student>) => {
+    if (!canEditStudentRecord(currentUser?.role)) {
+      throw new Error('You do not have permission to edit student records.');
+    }
+    const student = students.find(item => item.id === id);
+    if (!student) throw new Error(`Student record ${id} no longer exists.`);
+    const updated = { ...student, ...data };
+
+    if (supabase && currentUser?.schoolId) {
+      const { error } = await supabase
+        .from('school_records')
+        .upsert({
+          school_id: currentUser.schoolId,
+          collection: 'students',
+          record_id: id,
+          payload: updated,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'school_id,collection,record_id' });
+      if (error) throw error;
+    }
+
+    setStudents(previous => previous.map(item => item.id === id ? updated : item));
   };
 
   const updateStudents = async (updates: Array<{ id: string; data: Partial<Student> }>) => {

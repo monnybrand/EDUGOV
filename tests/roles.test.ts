@@ -5,7 +5,8 @@ import {
   normalizeSchoolSystemRole,
   ROLE_PERMISSIONS,
   ROLE_DEFAULT_SCREENS,
-  ROLE_SCHOOL_RECORD_COLLECTIONS
+  ROLE_SCHOOL_RECORD_COLLECTIONS,
+  canEditStudentRecord
 } from '../src/lib/roles.ts';
 import { getTeacherSubjectOptions, matchesAssignedClass, matchesTeachingSubject } from '../src/lib/teacherAssignments.ts';
 import type { Student } from '../src/types/index.ts';
@@ -49,6 +50,16 @@ test('school role menus use least-privilege module restrictions', () => {
   assert.equal(ROLE_PERMISSIONS.academic_master.includes('academic_marks_review'), true);
   assert.equal(ROLE_PERMISSIONS.academic_master.includes('finance_overview'), false);
   assert.equal(ROLE_PERMISSIONS.academic_master.includes('staff_management'), false);
+});
+
+test('only school administrators and student-record staff can edit student records', () => {
+  assert.equal(canEditStudentRecord('owner'), true);
+  assert.equal(canEditStudentRecord('admin'), true);
+  assert.equal(canEditStudentRecord('receptionist'), true);
+  assert.equal(canEditStudentRecord('student'), false);
+  assert.equal(canEditStudentRecord('parent'), false);
+  assert.equal(canEditStudentRecord('teacher'), false);
+  assert.equal(canEditStudentRecord('bursar'), false);
 });
 
 test('school data loading is restricted to role-appropriate collections', () => {

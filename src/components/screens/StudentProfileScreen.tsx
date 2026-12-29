@@ -41,6 +41,7 @@ import { getSchoolClassLevelOptions, getTeacherAssignmentScope, matchesTeacherSc
 import { summarizeStudentAttendance } from '../../lib/attendance';
 import { apiFetch } from '../../lib/api';
 import { generateTemporaryPassword } from '../../lib/studentPortal';
+import { canEditStudentRecord } from '../../lib/roles';
 import type { Invoice } from '../../types';
 
 export const StudentProfileScreen: React.FC = () => {
@@ -66,6 +67,7 @@ export const StudentProfileScreen: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'academics' | 'bio' | 'attendance' | 'finance'>('academics');
   const [showSmsModal, setShowSmsModal] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [isSavingStudentChanges, setIsSavingStudentChanges] = useState(false);
   const [showPortalAccessForm, setShowPortalAccessForm] = useState(false);
   const [portalTemporaryPassword, setPortalTemporaryPassword] = useState('');
   const [isActivatingPortal, setIsActivatingPortal] = useState(false);
@@ -77,6 +79,8 @@ export const StudentProfileScreen: React.FC = () => {
   const [payerPhone, setPayerPhone] = useState('');
   const [isRecordingPayment, setIsRecordingPayment] = useState(false);
   const isTeacher = currentUser?.role === 'teacher';
+  const isPortalUser = currentUser?.role === 'student' || currentUser?.role === 'parent';
+  const canEditStudentInfo = canEditStudentRecord(currentUser?.role);
   const canRecordPayment = ['owner', 'admin', 'bursar'].includes(currentUser?.role || '');
   const canManageStudentPortal = ['owner', 'admin', 'receptionist'].includes(currentUser?.role || '');
   const assignmentScope = getTeacherAssignmentScope(
@@ -85,7 +89,6 @@ export const StudentProfileScreen: React.FC = () => {
     getSchoolClassLevelOptions(school, students.map(item => item.classLevel))
   );
 
-  // Fallback to first student if not selected
   const student = selectedStudent || students[0];
   const studentInvoices = invoices.filter(invoice => invoice.studentId === student?.id);
   const selectedPaymentInvoice = studentInvoices.find(invoice => invoice.id === paymentInvoiceId);
@@ -95,10 +98,10 @@ export const StudentProfileScreen: React.FC = () => {
       <div className="p-8 text-center text-slate-500">
         <p>No student found.</p>
         <button 
-          onClick={() => navigateTo('student_directory')}
+          onClick={() => navigateTo(isPortalUser ? 'dashboard' : 'student_directory')}
           className="mt-4 px-4 py-2 bg-emerald-700 text-white rounded-xl text-xs font-bold"
         >
-          Return to Directory
+          {isPortalUser ? 'Return to Dashboard' : 'Return to Directory'}
         </button>
       </div>
     );
@@ -180,7 +183,7 @@ export const StudentProfileScreen: React.FC = () => {
     });
   }, [student.id]);
 
-  if (isTeacher && !matchesTeacherScope(student, assignmentScope)) {
+  if (currentUser?.role === 'teacher' && !matchesTeacherScope(student, assignmentScope)) {
     return (
       <div role="alert" className="m-6 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
         <p className="font-bold">This student is outside your assigned classes.</p>
@@ -191,17 +194,29 @@ export const StudentProfileScreen: React.FC = () => {
     );
   }
 
-  const saveStudentChanges = () => {
-    updateStudent(student.id, {
-      ...editForm,
-      boardingHouse: editForm.category === 'Boarder' ? editForm.boardingHouse : undefined
-    });
-    setIsEditing(false);
-    addNotification({
-      title: 'Student profile updated',
-      message: 'The changes were saved to the school database.',
-      type: 'success'
-    });
+  const saveStudentChanges = async () => {
+    if (!canEditStudentInfo || isSavingStudentChanges) return;
+    setIsSavingStudentChanges(true);
+    try {
+      await updateStudent(student.id, {
+        ...editForm,
+        boardingHouse: editForm.category === 'Boarder' ? editForm.boardingHouse : undefined
+      });
+      setIsEditing(false);
+      addNotification({
+        title: 'Student profile updated',
+        message: 'The changes were saved to the school database.',
+        type: 'success'
+      });
+    } catch (error) {
+      addNotification({
+        title: 'Student profile not updated',
+        message: error instanceof Error ? error.message : 'The student record could not be saved.',
+        type: 'error'
+      });
+    } finally {
+      setIsSavingStudentChanges(false);
+    }
   };
 
   const openPaymentForm = (invoice: Invoice) => {
@@ -316,15 +331,15 @@ export const StudentProfileScreen: React.FC = () => {
       {/* Back Navigation Bar */}
       <div className="flex items-center justify-between">
         <button
-          onClick={() => navigateTo('student_directory')}
+          onClick={() => navigateTo(isPortalUser ? 'dashboard' : 'student_directory')}
           className="inline-flex items-center space-x-1.5 text-xs font-bold text-slate-600 hover:text-emerald-700 transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>{t("Back to Student Directory", "Rudi kwenye Orodha ya Wanafunzi")}</span>
+          <span>{isPortalUser ? t("Back to Dashboard", "Rudi kwenye Dashibodi") : t("Back to Student Directory", "Rudi kwenye Orodha ya Wanafunzi")}</span>
         </button>
 
         <div className="flex items-center space-x-2">
-          {!isTeacher && <button
+          {canEditStudentInfo && <button
             type="button"
             onClick={() => {
               setActiveTab('bio');
@@ -606,8 +621,8 @@ export const StudentProfileScreen: React.FC = () => {
                 <div className="p-5 border border-emerald-200 bg-emerald-50/40 rounded-2xl space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="font-bold text-slate-900 text-sm">Edit Student Information</h3>
-                    <button type="button" onClick={saveStudentChanges} className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl font-bold flex items-center gap-1.5">
-                      <Save className="w-4 h-4" /> Save Changes
+                    <button type="button" onClick={saveStudentChanges} disabled={isSavingStudentChanges} className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl font-bold flex items-center gap-1.5 disabled:opacity-50">
+                      <Save className="w-4 h-4" /> {isSavingStudentChanges ? 'Saving…' : 'Save Changes'}
                     </button>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -779,7 +794,11 @@ export const StudentProfileScreen: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 p-4">
                   <div>
                     <h4 className="font-bold text-slate-900">{t('Invoices and installments', 'Ankara na awamu za malipo')}</h4>
-                    <p className="mt-1 text-slate-500">{t('Record cash, bank, or mobile payments against an outstanding invoice.', 'Rekodi malipo ya taslimu, benki au simu kwenye ankara inayodaiwa.')}</p>
+                    <p className="mt-1 text-slate-500">
+                      {isPortalUser
+                        ? t('Review your invoices and continue to the school payment portal for outstanding fees.', 'Angalia ankara zako na uendelee kwenye mfumo wa malipo wa shule kwa ada zinazodaiwa.')
+                        : t('Record cash, bank, or mobile payments against an outstanding invoice.', 'Rekodi malipo ya taslimu, benki au simu kwenye ankara inayodaiwa.')}
+                    </p>
                   </div>
                   {canRecordPayment && studentInvoices.length === 0 && (
                     <button
@@ -814,6 +833,14 @@ export const StudentProfileScreen: React.FC = () => {
                             className="rounded-lg bg-emerald-100 px-3 py-2 font-bold text-emerald-800 hover:bg-emerald-200"
                           >
                             {t('Record payment', 'Rekodi malipo')}
+                          </button>
+                        ) : isPortalUser && invoice.balanceTzs > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => navigateTo('invoicing_payments')}
+                            className="rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white hover:bg-emerald-600"
+                          >
+                            {t('Open payment portal', 'Fungua mfumo wa malipo')}
                           </button>
                         ) : (
                           <span className={`rounded-full px-2.5 py-1 font-bold ${
