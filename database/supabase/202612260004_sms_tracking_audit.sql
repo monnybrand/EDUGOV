@@ -39,6 +39,7 @@ alter table public.school_sms_usage enable row level security;
 alter table public.school_sms_messages enable row level security;
 alter table public.platform_audit_events enable row level security;
 
+drop policy if exists "school administrators can read SMS usage" on public.school_sms_usage;
 create policy "school administrators can read SMS usage"
   on public.school_sms_usage for select to authenticated
   using (exists (
@@ -48,6 +49,7 @@ create policy "school administrators can read SMS usage"
       and member.role in ('owner', 'admin', 'bursar', 'receptionist')
   ));
 
+drop policy if exists "school administrators can read SMS history" on public.school_sms_messages;
 create policy "school administrators can read SMS history"
   on public.school_sms_messages for select to authenticated
   using (exists (
