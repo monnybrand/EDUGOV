@@ -5,6 +5,8 @@ import { apiFetch } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
 import { PACKAGE_ENTITLEMENTS } from '../../lib/packages';
 import { formatAuditLogDetails } from '../../lib/examReview';
+import { formatSmsProviderError } from '../../lib/smsProviderUi';
+import type { SmsProvider } from '../../lib/smsProvider';
 
 type OwnerSchool = {
   id: string;
@@ -48,7 +50,7 @@ type GatewaySettings = {
     hasWebhookSecret: boolean;
   };
   sms: {
-    provider: 'meseji';
+    provider: SmsProvider;
     senderId: string;
     configured: boolean;
   };
@@ -144,7 +146,12 @@ export const SystemOwnerScreen: React.FC = () => {
     webhookSecret: ''
   });
   const [smsGatewayForm, setSmsGatewayForm] = useState({
+    provider: 'meseji' as SmsProvider,
     apiKey: '',
+    apiSecret: '',
+    username: '',
+    accountSid: '',
+    authToken: '',
     senderId: ''
   });
   const [gatewayTestPhone, setGatewayTestPhone] = useState('');
@@ -218,6 +225,7 @@ export const SystemOwnerScreen: React.FC = () => {
         }));
         setSmsGatewayForm(previous => ({
           ...previous,
+          provider: data.settings.sms.provider,
           senderId: data.settings.sms.senderId
         }));
       })
@@ -342,7 +350,14 @@ export const SystemOwnerScreen: React.FC = () => {
           webhookSecret: ''
         }));
       } else {
-        setSmsGatewayForm(previous => ({ ...previous, apiKey: '' }));
+        setSmsGatewayForm(previous => ({
+          ...previous,
+          apiKey: '',
+          apiSecret: '',
+          username: '',
+          accountSid: '',
+          authToken: ''
+        }));
       }
       let auditWarning = data.auditWarning as string | undefined;
       try {
@@ -381,7 +396,7 @@ export const SystemOwnerScreen: React.FC = () => {
         body: JSON.stringify({ gateway, contact: gatewayTestPhone })
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message || data.error || 'Gateway test failed.');
+      if (!response.ok) throw new Error(formatSmsProviderError(data, 'Gateway test failed.'));
       if (gateway === 'payment' && data.settings) setGatewaySettings(data.settings);
       await refreshPlatformAudit().catch(() => {
         addNotification({ title: 'Audit view needs refresh', message: 'The gateway test finished, but the audit list could not be refreshed.', type: 'warning' });
@@ -914,22 +929,56 @@ export const SystemOwnerScreen: React.FC = () => {
             <div className="rounded-xl border border-slate-200 p-4 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-violet-700" /><h3 className="text-sm font-bold text-slate-900">School SMS gateway</h3></div>
-                <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${gatewaySettings?.sms.configured ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                  {gatewaySettings?.sms.configured ? 'Configured' : 'Not configured'}
+                <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${gatewaySettings?.sms.configured && gatewaySettings.sms.provider === smsGatewayForm.provider ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                  {gatewaySettings?.sms.configured && gatewaySettings.sms.provider === smsGatewayForm.provider ? 'Configured' : 'Not configured'}
                 </span>
               </div>
-              <p className="text-[10px] text-slate-500">Integrated provider: Meseji. These credentials are used server-side when authorized school staff send SMS; schools never see the API key.</p>
+              <p className="text-[10px] text-slate-500">Choose one active SMS provider. Credentials are encrypted and used server-side; schools never see them.</p>
               <label className="block text-xs font-semibold text-slate-700">SMS provider
-                <select value="meseji" disabled className="mt-1 w-full p-2.5 border rounded-xl bg-slate-100 text-slate-600">
+                <select
+                  value={smsGatewayForm.provider}
+                  onChange={event => {
+                    const provider = event.target.value;
+                    if (provider !== 'meseji' && provider !== 'beem' && provider !== 'africas_talking' && provider !== 'twilio') return;
+                    setSmsGatewayForm({
+                      provider,
+                      senderId: '',
+                      apiKey: '',
+                      apiSecret: '',
+                      username: '',
+                      accountSid: '',
+                      authToken: ''
+                    });
+                  }}
+                  className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50"
+                >
                   <option value="meseji">Meseji</option>
+                  <option value="beem">Beem Africa</option>
+                  <option value="africas_talking">Africa's Talking</option>
+                  <option value="twilio">Twilio</option>
                 </select>
               </label>
-              <label className="block text-xs font-semibold text-slate-700">Sender ID
-                <input value={smsGatewayForm.senderId} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, senderId: event.target.value })} maxLength={50} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="Your registered SMS sender name" />
+              <label className="block text-xs font-semibold text-slate-700">{smsGatewayForm.provider === 'twilio' ? 'Sender ID or From number' : 'Sender ID'}
+                <input value={smsGatewayForm.senderId} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, senderId: event.target.value })} maxLength={50} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={smsGatewayForm.provider === 'twilio' ? '+15551234567 or approved sender ID' : 'Your registered SMS sender name'} />
               </label>
-              <label className="block text-xs font-semibold text-slate-700">API key
-                <input type="password" autoComplete="new-password" value={smsGatewayForm.apiKey} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, apiKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured ? 'Leave blank to keep the saved key' : 'Meseji API key'} />
-              </label>
+              {smsGatewayForm.provider !== 'twilio' && <label className="block text-xs font-semibold text-slate-700">API key
+                <input type="password" autoComplete="new-password" value={smsGatewayForm.apiKey} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, apiKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === smsGatewayForm.provider ? 'Leave blank to keep the saved key' : `${smsGatewayForm.provider === 'meseji' ? 'Meseji' : smsGatewayForm.provider === 'beem' ? 'Beem' : "Africa's Talking"} API key`} />
+              </label>}
+              {smsGatewayForm.provider === 'beem' && <label className="block text-xs font-semibold text-slate-700">API secret
+                <input type="password" autoComplete="new-password" value={smsGatewayForm.apiSecret} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, apiSecret: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === 'beem' ? 'Leave blank to keep the saved secret' : 'Beem API secret'} />
+              </label>}
+              {smsGatewayForm.provider === 'africas_talking' && <label className="block text-xs font-semibold text-slate-700">Username
+                <input value={smsGatewayForm.username} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, username: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === 'africas_talking' ? 'Leave blank to keep the saved username' : 'Africa\'s Talking username'} />
+              </label>}
+              {smsGatewayForm.provider === 'twilio' && <>
+                <label className="block text-xs font-semibold text-slate-700">Account SID
+                  <input value={smsGatewayForm.accountSid} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, accountSid: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === 'twilio' ? 'Leave blank to keep the saved SID' : 'AC...'} />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">Auth token
+                  <input type="password" autoComplete="new-password" value={smsGatewayForm.authToken} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, authToken: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === 'twilio' ? 'Leave blank to keep the saved token' : 'Twilio auth token'} />
+                </label>
+              </>}
+              <p className="text-[10px] text-slate-500">Other providers can be added when you provide the provider name and API documentation URL.</p>
               <label className="block text-xs font-semibold text-slate-700">Test mobile number
                 <input type="tel" value={gatewayTestPhone} onChange={event => setGatewayTestPhone(event.target.value)} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="+255..." />
               </label>

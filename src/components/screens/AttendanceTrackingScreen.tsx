@@ -16,6 +16,7 @@ import { useApp } from '../../context/AppContext';
 import { getSchoolClassLevelOptions, getTeacherAssignmentScope, isTeachingUser, matchesTeacherScope } from '../../lib/teacherAssignments';
 import { apiFetch } from '../../lib/api';
 import { summarizeStudentAttendance } from '../../lib/attendance';
+import { formatSmsProviderError } from '../../lib/smsProviderUi';
 
 export const AttendanceTrackingScreen: React.FC = () => {
   const { students, staff, school, currentUser, attendanceRecords, t, addNotification, markAttendance } = useApp();
@@ -129,7 +130,9 @@ export const AttendanceTrackingScreen: React.FC = () => {
         })
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'SMS service unavailable.');
+      if (!response.ok) throw new Error(formatSmsProviderError(result, 'SMS service unavailable.'));
+      const partial = result.status === 'partial';
+      const acceptedRecipients = result.acceptedRecipients ?? result.totalRecipients ?? absentStudents.length;
 
       markAttendance(selectedClassStudents.map(student => ({
         id: `${selectedDate}:${selectedClass}:${selectedSession}:${student.id}`,
@@ -141,14 +144,16 @@ export const AttendanceTrackingScreen: React.FC = () => {
         studentName: `${student.firstName} ${student.middleName} ${student.lastName}`.trim(),
         admissionNumber: student.admissionNumber,
         status: attendanceMap[student.id] || 'Present',
-        smsSentToParent: absentStudents.some(absent => absent.id === student.id),
+        smsSentToParent: !partial && absentStudents.some(absent => absent.id === student.id),
         markedBy: currentUser?.name || 'School Administrator'
       })));
       setSmsDispatched(true);
       addNotification({
-        title: 'Attendance SMS queued',
-        message: `${result.totalRecipients ?? absentStudents.length} guardian messages queued via the SMS provider.`,
-        type: 'success'
+        title: partial ? 'Attendance SMS partially sent' : 'Attendance SMS queued',
+        message: partial
+          ? `${acceptedRecipients} accepted; ${result.failedRecipients ?? 0} failed. Check provider history before retrying.`
+          : `${result.totalRecipients ?? absentStudents.length} guardian messages queued via the SMS provider.`,
+        type: partial ? 'warning' : 'success'
       });
       setTimeout(() => setSmsDispatched(false), 3000);
     } catch (error) {

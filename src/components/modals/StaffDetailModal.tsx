@@ -34,6 +34,7 @@ import { useApp } from '../../context/AppContext';
 import { TeacherStaff, StaffMember, TeacherTeachingAssignment } from '../../types';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
 import { apiFetch } from '../../lib/api';
+import { formatSmsProviderError } from '../../lib/smsProviderUi';
 import {
   getClassLevelFromAssignment,
   getSchoolClassLevelOptions,
@@ -333,7 +334,7 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
         body: JSON.stringify({ schoolId: currentUser?.schoolId, contacts: formData.phone, message: smsText.trim() })
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'SMS could not be sent.');
+      if (!response.ok) throw new Error(formatSmsProviderError(result, 'SMS could not be sent.'));
       setSmsSending(false);
       setSmsSent(true);
       addNotification({

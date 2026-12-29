@@ -22,6 +22,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
 import { apiFetch } from '../../lib/api';
+import { formatSmsProviderError } from '../../lib/smsProviderUi';
 import { TeacherStaff, TeacherTeachingAssignment } from '../../types';
 import { createSchoolIdentifier, formatSchoolIdentifierExample, getIdentifierSettings } from '../../lib/schoolSettings';
 import { getSchoolClassLevelOptions } from '../../lib/teacherAssignments';
@@ -274,7 +275,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
         })
       }).then(async response => {
         const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error || 'SMS could not be sent.');
+        if (!response.ok) throw new Error(formatSmsProviderError(result, 'SMS could not be sent.'));
         addNotification({ title: 'Welcome SMS queued', message: `Message queued for ${formData.phone}.`, type: 'success' });
       }).catch(error => {
         addNotification({ title: 'Welcome SMS not sent', message: error instanceof Error ? error.message : 'SMS service unavailable.', type: 'warning' });

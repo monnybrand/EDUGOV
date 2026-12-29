@@ -78,15 +78,27 @@ phone remains contact data only.
 ## Platform payment and SMS gateways
 
 Apply `202612260003_platform_gateways.sql` to add the system-owner-managed
-ClickPesa subscription gateway and Meseji SMS gateway settings. The table has
-RLS enabled and no authenticated-user policies; only the server service role
-can read or write it. Set `SIMS_ENCRYPTION_KEY` on the server before saving
-gateway credentials. The application encrypts API keys and webhook secrets
+ClickPesa subscription gateway and SMS gateway settings. The table has RLS
+enabled and no authenticated-user policies; only the server service role can
+read or write it. Set `SIMS_ENCRYPTION_KEY` on the server before saving gateway
+credentials. The application encrypts provider credentials and webhook secrets
 before persisting them, and never returns them to the browser.
 
-Only ClickPesa subscription checkout and Meseji SMS sending are integrated.
-School fee-payment gateway credentials remain separately configured by each
-school administrator.
+The System Owner can select one active SMS provider: Meseji, Beem Africa,
+Africa's Talking, or Twilio. Configure that provider's sender ID and required
+credentials in Platform gateway settings; SMS tests send a real message and
+may incur provider charges. Additional providers require an implementation
+against that provider's API documentation. School fee-payment gateway
+credentials remain separately configured by each school administrator.
+
+Provider credentials are:
+- Meseji: API key and registered sender ID.
+- Beem Africa: API key, API secret, and registered sender ID.
+- Africa's Talking: API key, account username, and registered sender ID.
+- Twilio: Account SID, auth token, and a valid From number or sender ID.
+
+Only the selected provider is used for new sends; there is no automatic
+failover. No database migration is needed to change the selected provider.
 
 Apply `202612260004_sms_tracking_audit.sql` after the gateway migration to
 enable persistent school SMS usage/history and platform audit events. SMS

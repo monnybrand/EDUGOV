@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { SmsProvider } from '../src/lib/smsProvider';
 
 export type SubscriptionPayment = {
   id: string;
@@ -28,7 +29,7 @@ export type PlatformGatewayConfig = {
   payment_checkout_url: string;
   payment_webhook_url: string;
   payment_webhook_secret_encrypted: string;
-  sms_provider: 'meseji';
+  sms_provider: SmsProvider;
   sms_api_key_encrypted: string;
   sms_sender_id: string;
   sms_api_base_url: string;

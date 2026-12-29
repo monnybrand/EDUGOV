@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { Student } from '../../types';
 import { apiFetch } from '../../lib/api';
 import { getAcademicTerms } from '../../lib/schoolSettings';
+import { formatSmsProviderError } from '../../lib/smsProviderUi';
 
 type SmsHistoryEntry = {
   id: string;
@@ -123,18 +124,18 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const details = typeof result.details === 'string' ? result.details.trim() : '';
-        const providerStatus = Number.isInteger(result.providerHttpStatus) ? `Meseji HTTP ${result.providerHttpStatus}` : '';
-        const messages = [result.error || 'SMS could not be sent.', details, providerStatus].filter(Boolean);
-        throw new Error([...new Set(messages)].join(' — '));
+        throw new Error(formatSmsProviderError(result, 'SMS could not be sent.'));
       }
 
       setSending(false);
       setSentSuccess(true);
+      const partial = result.status === 'partial';
       addNotification({
-        title: `SMS Sent to ${student.guardianName}`,
-        message: `SMS ${result.status || 'queued'}. Batch: ${result.batchId || result.smsId || 'pending'}`,
-        type: 'success'
+        title: partial ? 'SMS partially sent' : `SMS Sent to ${student.guardianName}`,
+        message: partial
+          ? `${result.acceptedRecipients || 0} recipient(s) accepted; ${result.failedRecipients || 0} failed. ${result.details || ''}`.trim()
+          : `${result.provider || 'SMS'} ${result.status || 'queued'}. Batch: ${result.batchId || result.smsId || 'pending'}`,
+        type: partial ? 'warning' : 'success'
       });
       if (showHistory) await loadSmsHistory();
       setTimeout(() => setSentSuccess(false), 1500);

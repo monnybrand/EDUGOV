@@ -36,7 +36,15 @@ import { sameClassLocation } from './src/lib/teacherAssignments';
 import { formatExamReviewAuditDetails, getExamSubmissionId } from './src/lib/examReview';
 import { applyPaymentToInvoice, reconcileAnnualStudentInvoices } from './src/lib/feeBilling';
 import { getAcademicTerms } from './src/lib/schoolSettings';
-import { extractSmsProviderError } from './src/lib/smsProvider';
+import {
+  buildSmsProviderRequest,
+  extractSmsProviderError,
+  isSmsProvider,
+  missingSmsCredentials,
+  smsProviderLabel,
+  SmsProvider,
+  SmsProviderCredentials
+} from './src/lib/smsProvider';
 import type { ExamRecord, FeeStructureItem, Invoice, PaymentTransaction, Student } from './src/types';
 
 const app = express();
@@ -50,6 +58,12 @@ const cloudflareImagesToken = process.env.CLOUDFLARE_IMAGES_TOKEN;
 const mesejiBaseUrl = 'https://meseji.co.tz/api/v1';
 const mesejiApiKey = process.env.MESEJI_API_KEY;
 const senderId = process.env.MESEJI_SENDER_ID || 'SCHOOL';
+const smsProviderBaseUrls: Record<SmsProvider, string> = {
+  meseji: mesejiBaseUrl,
+  beem: 'https://apisms.beem.africa/v1',
+  africas_talking: 'https://api.africastalking.com',
+  twilio: 'https://api.twilio.com/2010-04-01'
+};
 const requestLog = new Map<string, number[]>();
 const encryptionKey = process.env.SIMS_ENCRYPTION_KEY || '';
 
@@ -150,6 +164,36 @@ const publicGatewaySettings = (config: PlatformGatewayConfig | undefined) => ({
     configured: Boolean(config?.sms_api_key_encrypted && config?.sms_sender_id)
   }
 });
+
+const smsCredentialsFromEncrypted = (
+  encryptedCredentials: string,
+  provider: SmsProvider
+): SmsProviderCredentials => {
+  if (!encryptedCredentials) return {};
+  const decrypted = decryptPlatformSecret(encryptedCredentials);
+  try {
+    const parsed: unknown = JSON.parse(decrypted);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return provider === 'meseji' ? { apiKey: decrypted } : {};
+    }
+    const record = parsed as Record<string, unknown>;
+    return {
+      apiKey: typeof record.apiKey === 'string' ? record.apiKey : undefined,
+      apiSecret: typeof record.apiSecret === 'string' ? record.apiSecret : undefined,
+      username: typeof record.username === 'string' ? record.username : undefined,
+      accountSid: typeof record.accountSid === 'string' ? record.accountSid : undefined,
+      authToken: typeof record.authToken === 'string' ? record.authToken : undefined
+    };
+  } catch {
+    return provider === 'meseji' ? { apiKey: decrypted } : {};
+  }
+};
+
+const smsGatewayConfigured = (
+  provider: SmsProvider,
+  credentials: SmsProviderCredentials,
+  senderId: string
+): boolean => Boolean(senderId.trim()) && missingSmsCredentials(provider, credentials).length === 0;
 
 type PaymentConnectionTestResult = { verified: boolean; unsupported?: boolean; message: string };
 type PaymentCredentials = Record<string, string>;
@@ -695,13 +739,133 @@ const releaseSmsQuota = async (
   if (error) throw new Error('The failed SMS quota reservation could not be released.');
 };
 
+type SmsProviderSubmission = {
+  status: SmsMessageRecord['status'];
+  batchId?: string;
+  error?: string;
+  httpStatus: number;
+  totalRecipients: number;
+  failedRecipients: number;
+  quotaReleasableFailures: number;
+};
+
+const providerBatchIdFrom = (body: Record<string, unknown>): string | undefined => {
+  const nested = body.data && typeof body.data === 'object' ? body.data as Record<string, unknown> : {};
+  const result = body.result && typeof body.result === 'object' ? body.result as Record<string, unknown> : {};
+  const value = body.batch_id ?? body.request_id ?? body.sid
+    ?? nested.batch_id ?? nested.request_id ?? nested.sid
+    ?? result.batch_id ?? result.request_id ?? result.sid;
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
+};
+
+const responseIndicatesSmsFailure = (body: Record<string, unknown>): boolean => {
+  const nested = body.SMSMessageData && typeof body.SMSMessageData === 'object'
+    ? body.SMSMessageData as Record<string, unknown>
+    : {};
+  const rawStatus = String(providerStatusFrom(body) ?? '').toLowerCase();
+  if (body.success === false || nested.success === false || /fail|reject|error/.test(rawStatus)) return true;
+
+  const recipients = Array.isArray(nested.Recipients) ? nested.Recipients : [];
+  return recipients.some(recipient => {
+    if (!recipient || typeof recipient !== 'object') return false;
+    const status = String((recipient as Record<string, unknown>).status ?? '').toLowerCase();
+    return status !== '' && !/success|sent|queued|accepted/.test(status);
+  });
+};
+
+const africaTalkingRecipientCounts = (body: Record<string, unknown>) => {
+  const smsData = body.SMSMessageData && typeof body.SMSMessageData === 'object'
+    ? body.SMSMessageData as Record<string, unknown>
+    : {};
+  if (!Array.isArray(smsData.Recipients)) return undefined;
+  const recipients = smsData.Recipients.filter(recipient => recipient && typeof recipient === 'object') as Record<string, unknown>[];
+  const accepted = recipients.filter(recipient => /success|sent|queued|accepted/i.test(String(recipient.status ?? ''))).length;
+  return { accepted, failed: recipients.length - accepted };
+};
+
+const isDefinitiveProviderFailure = (httpStatus: number): boolean =>
+  httpStatus >= 200 && httpStatus < 300 || httpStatus >= 400 && httpStatus < 500;
+
+const sendSmsThroughProvider = async (
+  provider: SmsProvider,
+  credentials: SmsProviderCredentials,
+  senderId: string,
+  message: string,
+  contacts: string[]
+): Promise<SmsProviderSubmission> => {
+  if (provider === 'twilio') {
+    const outcomes: { accepted: boolean; batchId?: string; error?: string; httpStatus?: number }[] = [];
+    for (const contact of contacts) {
+      try {
+        const request = buildSmsProviderRequest(provider, credentials, senderId, message, [contact]);
+        const response = await fetch(request.url, { method: 'POST', headers: request.headers, body: request.body });
+        const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+        const accepted = response.ok && !responseIndicatesSmsFailure(body);
+        outcomes.push({
+          accepted,
+          batchId: providerBatchIdFrom(body),
+          error: accepted ? undefined : extractSmsProviderError(body) || 'Twilio rejected this recipient.',
+          httpStatus: response.status
+        });
+      } catch {
+        outcomes.push({ accepted: false, error: 'Could not confirm the provider response for this recipient.' });
+      }
+    }
+
+    const acceptedCount = outcomes.filter(outcome => outcome.accepted).length;
+    const failed = outcomes.filter(outcome => !outcome.accepted);
+    const quotaReleasableFailures = failed.filter(outcome =>
+      outcome.httpStatus !== undefined && isDefinitiveProviderFailure(outcome.httpStatus)
+    ).length;
+    return {
+      status: acceptedCount === 0 ? 'failed' : failed.length ? 'partial' : 'queued',
+      batchId: outcomes.find(outcome => outcome.batchId)?.batchId,
+      error: failed.map(outcome => outcome.error).filter((value): value is string => Boolean(value)).join('; ') || undefined,
+      httpStatus: failed.find(outcome => outcome.httpStatus)?.httpStatus ?? outcomes.at(-1)?.httpStatus ?? 502,
+      totalRecipients: acceptedCount,
+      failedRecipients: failed.length,
+      quotaReleasableFailures
+    };
+  }
+
+  const request = buildSmsProviderRequest(provider, credentials, senderId, message, contacts);
+  const response = await fetch(request.url, { method: 'POST', headers: request.headers, body: request.body });
+  const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+  const africaTalkingCounts = provider === 'africas_talking' ? africaTalkingRecipientCounts(body) : undefined;
+  const providerFailed = !response.ok || (africaTalkingCounts
+    ? africaTalkingCounts.accepted === 0
+    : responseIndicatesSmsFailure(body) || normalizeSmsStatus(providerStatusFrom(body)) === 'failed');
+  const status = providerFailed
+    ? 'failed'
+    : africaTalkingCounts?.failed ? 'partial' : normalizeSmsStatus(providerStatusFrom(body));
+  const failedRecipients = providerFailed
+    ? contacts.length
+    : africaTalkingCounts?.failed ?? 0;
+  const recipientCount = Number(body.total_recipients ?? contacts.length);
+  return {
+    status,
+    batchId: providerBatchIdFrom(body),
+    error: providerFailed || status === 'partial'
+      ? extractSmsProviderError(body) || `${smsProviderLabel(provider)} did not accept every recipient.`
+      : undefined,
+    httpStatus: response.status,
+    totalRecipients: africaTalkingCounts?.accepted
+      ?? (Number.isInteger(recipientCount) && recipientCount >= 0 ? recipientCount : contacts.length),
+    failedRecipients,
+    quotaReleasableFailures: failedRecipients > 0 && isDefinitiveProviderFailure(response.status)
+      ? failedRecipients
+      : 0
+  };
+};
+
 const sendTrackedSms = async (
   client: SupabaseClient<any, any, any>,
   schoolId: string,
   actorId: string,
   message: string,
   contacts: string[],
-  apiKey: string,
+  provider: SmsProvider,
+  credentials: SmsProviderCredentials,
   smsSenderId: string,
   monthlyQuota: number | null,
   retryOf?: string
@@ -724,7 +888,7 @@ const sendTrackedSms = async (
 
   const smsId = `sms_${crypto.randomUUID()}`;
   const createdAt = new Date().toISOString();
-  const payload = encryptPlatformSecret(JSON.stringify({ message, contacts }));
+  const payload = encryptPlatformSecret(JSON.stringify({ message, contacts, provider }));
   const { error: insertError } = await client.from('school_sms_messages').insert({
     id: smsId,
     school_id: schoolId,
@@ -742,49 +906,34 @@ const sendTrackedSms = async (
   }
 
   try {
-    const providerResponse = await fetch(`${mesejiBaseUrl}/sms/send`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey
-      },
-      body: JSON.stringify({
-        sender_id: smsSenderId,
-        message,
-        contacts: contacts.join(',')
-      })
-    });
-    const providerBody = await providerResponse.json().catch(() => ({})) as Record<string, unknown>;
-    const providerError = extractSmsProviderError(providerBody);
-    const status = providerResponse.ok ? normalizeSmsStatus(providerStatusFrom(providerBody)) : 'failed';
-    const providerBatchId = typeof providerBody.batch_id === 'string' || typeof providerBody.batch_id === 'number'
-      ? String(providerBody.batch_id)
-      : '';
-    const providerRejected = !providerResponse.ok || status === 'failed';
+    const submission = await sendSmsThroughProvider(provider, credentials, smsSenderId, message, contacts);
+    const providerRejected = submission.status === 'failed';
     const updateResult = await client
       .from('school_sms_messages')
       .update({
-        provider_batch_id: providerBatchId || null,
-        status,
-        error_message: providerRejected ? providerError || 'Meseji rejected the SMS request.' : null,
+        provider_batch_id: submission.batchId || null,
+        status: submission.status,
+        error_message: submission.error || null,
         updated_at: new Date().toISOString()
       })
       .eq('id', smsId)
       .eq('school_id', schoolId);
     if (updateResult.error) throw new Error('SMS was submitted, but its delivery record could not be updated.');
 
+    if (submission.quotaReleasableFailures > 0) {
+      await releaseSmsQuota(client, schoolId, usageMonth, submission.quotaReleasableFailures);
+    }
+
     if (providerRejected) {
-      if (providerResponse.status >= 400 && providerResponse.status < 500 || providerResponse.ok) {
-        await releaseSmsQuota(client, schoolId, usageMonth, contacts.length);
-      }
       return {
-        statusCode: providerResponse.status >= 400 && providerResponse.status < 500 ? providerResponse.status : 502,
+        statusCode: submission.httpStatus >= 400 && submission.httpStatus < 500 ? submission.httpStatus : 502,
         body: {
           smsId,
-          status,
-          error: 'Meseji rejected the SMS request.',
-          details: providerError,
-          providerHttpStatus: providerResponse.status
+          status: submission.status,
+          error: `${smsProviderLabel(provider)} rejected the SMS request.`,
+          details: submission.error,
+          provider: smsProviderLabel(provider),
+          providerHttpStatus: submission.httpStatus
         }
       };
     }
@@ -792,13 +941,17 @@ const sendTrackedSms = async (
       statusCode: 202,
       body: {
         smsId,
-        batchId: providerBatchId || undefined,
-        status,
-        totalRecipients: providerBody.total_recipients ?? contacts.length
+        batchId: submission.batchId,
+        status: submission.status,
+        totalRecipients: contacts.length,
+        acceptedRecipients: submission.totalRecipients,
+        failedRecipients: submission.failedRecipients,
+        details: submission.error,
+        provider: smsProviderLabel(provider)
       }
     };
   } catch (error) {
-    const failure = error instanceof Error ? error.message : 'Meseji could not be reached.';
+    const failure = error instanceof Error ? error.message : `${smsProviderLabel(provider)} could not be reached.`;
     await client
       .from('school_sms_messages')
       .update({ status: 'failed', error_message: failure, updated_at: new Date().toISOString() })
@@ -810,9 +963,17 @@ const sendTrackedSms = async (
 
 const resolveSmsGateway = async () => {
   const config = await loadPlatformGatewayConfig();
-  let apiKey = mesejiApiKey || '';
-  if (config?.sms_api_key_encrypted) apiKey = decryptPlatformSecret(config.sms_api_key_encrypted);
-  return { config, apiKey, senderId: config?.sms_sender_id || senderId };
+  const provider = isSmsProvider(config?.sms_provider) ? config.sms_provider : 'meseji';
+  const credentials = smsCredentialsFromEncrypted(config?.sms_api_key_encrypted || '', provider);
+  if (provider === 'meseji' && !credentials.apiKey) credentials.apiKey = mesejiApiKey || '';
+  const resolvedSender = config?.sms_sender_id || (provider === 'meseji' ? senderId : '');
+  return {
+    config,
+    provider,
+    credentials,
+    senderId: resolvedSender,
+    configured: smsGatewayConfigured(provider, credentials, resolvedSender)
+  };
 };
 
 app.use('/api/payments/webhook', express.raw({ type: 'application/json', limit: '16kb' }));
@@ -2456,19 +2617,40 @@ app.put('/api/system-owner/gateways', async (request: Request, response: Respons
     if (body.sms && typeof body.sms === 'object') {
       const sms = body.sms as Record<string, unknown>;
       const provider = sms.provider ?? next.sms_provider;
-      if (provider !== 'meseji') throw new Error('Only the integrated Meseji SMS gateway is currently supported.');
+      if (!isSmsProvider(provider)) throw new Error('Select one of the supported SMS providers.');
 
-      const sender = typeof sms.senderId === 'string' ? sms.senderId.trim() : next.sms_sender_id;
-      const apiKey = typeof sms.apiKey === 'string' ? sms.apiKey.trim() : '';
-      if (!sender || sender.length > 50 || apiKey.length > 2000) {
-        throw new Error('Enter a valid SMS sender ID and API key within the allowed lengths.');
+      const sameProvider = provider === next.sms_provider;
+      const sender = typeof sms.senderId === 'string' ? sms.senderId.trim() : sameProvider ? next.sms_sender_id : '';
+      if (!sender || sender.length > 50) {
+        throw new Error('Enter a valid SMS sender ID within the allowed length.');
       }
-      const encryptedApiKey = apiKey ? encryptPlatformSecret(apiKey) : next.sms_api_key_encrypted;
-      if (!encryptedApiKey) throw new Error('Enter the Meseji API key before saving this gateway.');
-      next.sms_provider = 'meseji';
+
+      const credentials: SmsProviderCredentials = sameProvider
+        ? smsCredentialsFromEncrypted(next.sms_api_key_encrypted, provider)
+        : {};
+      const credentialFields: (keyof SmsProviderCredentials)[] = [
+        'apiKey',
+        'apiSecret',
+        'username',
+        'accountSid',
+        'authToken'
+      ];
+      for (const field of credentialFields) {
+        if (typeof sms[field] === 'string') {
+          const value = (sms[field] as string).trim();
+          if (value.length > 2000) throw new Error('SMS provider credentials exceed the allowed field length.');
+          if (value) credentials[field] = value;
+        }
+      }
+      const missingCredentials = missingSmsCredentials(provider, credentials);
+      if (missingCredentials.length > 0) {
+        throw new Error(`Enter the required ${smsProviderLabel(provider)} credentials before saving this gateway.`);
+      }
+
+      next.sms_provider = provider;
       next.sms_sender_id = sender;
-      next.sms_api_base_url = mesejiBaseUrl;
-      next.sms_api_key_encrypted = encryptedApiKey;
+      next.sms_api_base_url = smsProviderBaseUrls[provider];
+      next.sms_api_key_encrypted = encryptPlatformSecret(JSON.stringify(credentials));
     }
 
     if (!body.payment && !body.sms) {
@@ -2500,7 +2682,7 @@ app.put('/api/system-owner/gateways', async (request: Request, response: Respons
         body.payment ? 'Platform payment gateway updated' : 'Platform SMS gateway updated',
         body.payment
           ? `${configToSave.payment_provider} ${configToSave.payment_environment} settings saved; connection ${configToSave.payment_connection_status}.`
-          : 'Meseji school SMS gateway settings changed.'
+          : `${smsProviderLabel(configToSave.sms_provider)} school SMS gateway settings changed.`
       );
     } catch (error) {
       auditWarning = error instanceof Error ? error.message : 'The platform audit event could not be saved.';
@@ -2574,35 +2756,33 @@ app.post('/api/system-owner/gateways/test', async (request: Request, response: R
       response.status(400).json({ error: 'Enter one valid Tanzania mobile number for the test SMS.' });
       return;
     }
-    let apiKey = mesejiApiKey || '';
-    if (config?.sms_api_key_encrypted) apiKey = decryptPlatformSecret(config.sms_api_key_encrypted);
-    if (!apiKey) {
-      response.status(409).json({ error: 'Save Meseji credentials before sending a test SMS.' });
+    const gateway = await resolveSmsGateway();
+    if (!gateway.configured) {
+      response.status(409).json({ error: 'Save the selected SMS provider credentials before sending a test SMS.' });
       return;
     }
-    const testResponse = await fetch(`${mesejiBaseUrl}/sms/send`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
-      body: JSON.stringify({
-        sender_id: config?.sms_sender_id || senderId,
-        message: 'TSMS gateway test. Your school SMS gateway is ready.',
-        contacts: contact.join(',')
-      })
-    });
-    const testBody = await testResponse.json().catch(() => ({})) as Record<string, unknown>;
-    const providerError = extractSmsProviderError(testBody);
-    const verified = testResponse.ok && normalizeSmsStatus(providerStatusFrom(testBody)) !== 'failed';
+    const submission = await sendSmsThroughProvider(
+      gateway.provider,
+      gateway.credentials,
+      gateway.senderId,
+      'TSMS gateway test. Your school SMS gateway is ready.',
+      contact
+    );
+    const verified = submission.status !== 'failed';
     await recordPlatformAudit(
       { id: user.id, email: user.email },
-      'Meseji test SMS sent',
+      `${smsProviderLabel(gateway.provider)} test SMS sent`,
       `${verified ? 'Provider accepted' : 'Provider rejected'} an owner-initiated test SMS to one recipient.`
     );
     response.status(verified ? 202 : 502).json({
       verified,
+      provider: smsProviderLabel(gateway.provider),
       message: verified
-        ? 'Meseji accepted the test SMS.'
-        : providerError ? `Meseji rejected the test SMS: ${providerError}` : 'Meseji rejected the test SMS.',
-      providerHttpStatus: testResponse.status
+        ? `${smsProviderLabel(gateway.provider)} accepted the test SMS.`
+        : submission.error
+          ? `${smsProviderLabel(gateway.provider)} rejected the test SMS: ${submission.error}`
+          : `${smsProviderLabel(gateway.provider)} rejected the test SMS.`,
+      providerHttpStatus: submission.httpStatus
     });
   } catch (error) {
     response.status(502).json({ error: error instanceof Error ? error.message : 'Gateway test could not be completed.' });
@@ -3900,7 +4080,7 @@ app.post('/api/sms/send', async (request: Request, response: Response) => {
     response.status(503).json({ error: error instanceof Error ? error.message : 'SMS gateway credentials are unavailable.' });
     return;
   }
-  if (!gateway.apiKey) {
+  if (!gateway.configured) {
     response.status(503).json({ error: 'SMS gateway is not configured by the platform owner.' });
     return;
   }
@@ -3925,7 +4105,8 @@ app.post('/api/sms/send', async (request: Request, response: Response) => {
       membership.user.id,
       message,
       contacts,
-      gateway.apiKey,
+      gateway.provider,
+      gateway.credentials,
       gateway.senderId,
       packageEntitlements.smsQuota
     );
@@ -4037,7 +4218,7 @@ app.post('/api/sms/retry/:smsId', async (request: Request, response: Response) =
       return;
     }
     const gateway = await resolveSmsGateway();
-    if (!gateway.apiKey) {
+    if (!gateway.configured) {
       response.status(503).json({ error: 'SMS gateway is not configured by the platform owner.' });
       return;
     }
@@ -4047,7 +4228,8 @@ app.post('/api/sms/retry/:smsId', async (request: Request, response: Response) =
       membership.user.id,
       message,
       contacts,
-      gateway.apiKey,
+      gateway.provider,
+      gateway.credentials,
       gateway.senderId,
       packageEntitlements.smsQuota,
       previous.id
@@ -4077,7 +4259,7 @@ app.get('/api/sms/stats/:batchId', async (request: Request, response: Response) 
   try {
     const { data: smsRecord, error: smsRecordError } = await membership.client
       .from('school_sms_messages')
-      .select('id, status')
+      .select('id, status, encrypted_payload')
       .eq('school_id', schoolId)
       .eq('provider_batch_id', request.params.batchId)
       .maybeSingle();
@@ -4090,12 +4272,24 @@ app.get('/api/sms/stats/:batchId', async (request: Request, response: Response) 
       return;
     }
     const gateway = await resolveSmsGateway();
-    if (!gateway.apiKey) {
+    if (!gateway.configured) {
       response.status(503).json({ error: 'SMS provider is not configured by the platform owner.' });
       return;
     }
+    let messageProvider: SmsProvider = 'meseji';
+    try {
+      const payload = JSON.parse(decryptPlatformSecret(smsRecord.encrypted_payload)) as { provider?: unknown };
+      if (isSmsProvider(payload.provider)) messageProvider = payload.provider;
+    } catch (error) {
+      response.status(502).json({ error: error instanceof Error ? error.message : 'SMS provider history could not be read.' });
+      return;
+    }
+    if (messageProvider !== 'meseji' || gateway.provider !== 'meseji') {
+      response.json({ smsId: smsRecord.id, status: smsRecord.status, batch_id: request.params.batchId });
+      return;
+    }
     const providerResponse = await fetch(`${mesejiBaseUrl}/sms/stats/${encodeURIComponent(request.params.batchId)}`, {
-      headers: { 'x-api-key': gateway.apiKey }
+      headers: { 'x-api-key': gateway.credentials.apiKey || '' }
     });
     const providerBody = await providerResponse.json().catch(() => ({})) as Record<string, unknown>;
     if (!providerResponse.ok) {
