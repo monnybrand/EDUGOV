@@ -129,9 +129,19 @@ export const SubscriptionScreen: React.FC = () => {
   const hasPendingPayment = Boolean(pendingPaymentIds);
   useEffect(() => {
     if (!pendingPaymentIds) return;
-    const checkPendingPayments = () => {
-      pendingPaymentIds.split('|').forEach(paymentId => void refreshPaymentStatus(paymentId));
+    let checking = false;
+    const checkPendingPayments = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        for (const paymentId of pendingPaymentIds.split('|')) {
+          await refreshPaymentStatus(paymentId);
+        }
+      } finally {
+        checking = false;
+      }
     };
+    void checkPendingPayments();
     const timer = window.setInterval(checkPendingPayments, 12_000);
     return () => window.clearInterval(timer);
   }, [pendingPaymentIds]);

@@ -320,7 +320,13 @@ const loadPlatformSubscriptionPayments = async (schoolId?: string): Promise<Subs
   const result = schoolId
     ? await client.from('subscription_payments').select('*').eq('school_id', schoolId).order('created_at', { ascending: false })
     : await client.from('subscription_payments').select('*').order('created_at', { ascending: false });
-  if (result.error) throw new Error('Subscription payments could not be loaded.');
+  if (result.error) {
+    console.error('Subscription payment database query failed.', {
+      code: result.error.code,
+      message: result.error.message
+    });
+    throw new Error('Subscription payments could not be loaded.');
+  }
   return ((result.data || []) as Record<string, unknown>[]).map(subscriptionPaymentFromRow);
 };
 
@@ -2115,28 +2121,19 @@ app.post('/api/payments/test', async (request: Request, response: Response) => {
 
 app.get('/api/payments/history/:schoolId', async (request: Request, response: Response) => {
   const schoolId = request.params.schoolId.trim();
-  const membership = await authenticatedSchoolMembership({ ...request, body: { schoolId } } as Request, ['owner', 'admin', 'bursar']);
-  if (!membership) {
-    response.status(403).json({ error: 'Only an authorized owner, administrator, or bursar can view payment history.' });
-    return;
-  }
   try {
-    const storedHistory = await loadPlatformSubscriptionPayments(schoolId);
-    const history = await Promise.all(storedHistory.map(async payment => {
-      if (payment.status !== 'pending') return payment;
-      try {
-        return await refreshSubscriptionPaymentStatus(payment);
-      } catch (error) {
-        console.error('Subscription payment status refresh failed while loading history.', {
-          paymentId: payment.id,
-          provider: payment.provider,
-          error: error instanceof Error ? error.message : 'Unknown provider verification error.'
-        });
-        return payment;
-      }
-    }));
+    const membership = await authenticatedSchoolMembership({ ...request, body: { schoolId } } as Request, ['owner', 'admin', 'bursar']);
+    if (!membership) {
+      response.status(403).json({ error: 'Only an authorized owner, administrator, or bursar can view payment history.' });
+      return;
+    }
+    const history = await loadPlatformSubscriptionPayments(schoolId);
     response.json({ payments: history });
   } catch (error) {
+    console.error('Subscription payment history request failed.', {
+      schoolId,
+      error: error instanceof Error ? error.message : 'Unknown payment history error.'
+    });
     response.status(502).json({ error: error instanceof Error ? error.message : 'Payment history could not be loaded.' });
   }
 });
