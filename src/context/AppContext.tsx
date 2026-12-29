@@ -116,6 +116,7 @@ interface AppContextType {
   // Finance & Fees
   feeStructure: FeeStructureItem[];
   addFeeItem: (item: Omit<FeeStructureItem, 'id'>) => Promise<FeeStructureItem>;
+  updateFeeItem: (id: string, item: Omit<FeeStructureItem, 'id'>) => Promise<FeeStructureItem>;
   deleteFeeItem: (id: string) => Promise<void>;
   updateFeeStructure: (items: FeeStructureItem[] | any) => void;
   transactions: PaymentTransaction[];
@@ -1153,6 +1154,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return created;
   };
 
+  const updateFeeItem = async (id: string, itemData: Omit<FeeStructureItem, 'id'>): Promise<FeeStructureItem> => {
+    const updated = { ...itemData, id };
+
+    if (supabase && currentUser?.schoolId) {
+      const { error } = await supabase
+        .from('school_records')
+        .upsert({
+          school_id: currentUser.schoolId,
+          collection: 'feeStructure',
+          record_id: id,
+          payload: updated,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'school_id,collection,record_id' });
+      if (error) throw error;
+    }
+
+    setFeeStructure(prev => (prev || []).map(item => item.id === id ? updated : item));
+    return updated;
+  };
+
   const deleteFeeItem = async (id: string) => {
     if (supabase && currentUser?.schoolId) {
       const { error } = await supabase
@@ -1710,6 +1731,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteStaff,
       feeStructure,
       addFeeItem,
+      updateFeeItem,
       deleteFeeItem,
       updateFeeStructure,
       transactions,

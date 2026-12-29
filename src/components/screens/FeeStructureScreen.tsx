@@ -12,12 +12,12 @@ import {
   Sparkles
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { FeeItem } from '../../types';
+import { FeeStructureItem } from '../../types';
 import { buildFeeTermSplit, getAcademicTerms } from '../../lib/schoolSettings';
 import { getFeeItemAmountForClass } from '../../lib/feeBilling';
 
 export const FeeStructureScreen: React.FC = () => {
-  const { feeStructure, addFeeItem, deleteFeeItem, navigateTo, school, t, addNotification } = useApp();
+  const { feeStructure, addFeeItem, updateFeeItem, deleteFeeItem, navigateTo, school, t, addNotification } = useApp();
   const academicTerms = getAcademicTerms(school.academicTerms);
 
   const [activeCategory, setActiveCategory] = useState<'Boarder' | 'Day Scholar'>('Boarder');
@@ -27,6 +27,8 @@ export const FeeStructureScreen: React.FC = () => {
   const [newClassAmounts, setNewClassAmounts] = useState<Record<string, string>>({});
   const [newItemFrequency, setNewItemFrequency] = useState<'Annual' | 'Per Term' | 'Once-off'>('Annual');
   const [isMandatory, setIsMandatory] = useState(true);
+  const [appliesTo, setAppliesTo] = useState<FeeStructureItem['appliesTo']>('All');
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [selectedClassLevel, setSelectedClassLevel] = useState('');
   const classLevels = Array.from(new Set([
@@ -43,6 +45,11 @@ export const FeeStructureScreen: React.FC = () => {
           ...((feeStructure as any).dayScholarItems || [])
         ]
       : [];
+  const editingItem = rawItems.find(item => item.id === editingItemId);
+  const formClassLevels = Array.from(new Set([
+    ...classLevels,
+    ...(editingItem?.classLevels || [])
+  ]));
 
   const currentItems = rawItems.filter(item => {
     if (!item) return false;
@@ -78,27 +85,36 @@ export const FeeStructureScreen: React.FC = () => {
     setIsSaving(true);
     try {
       const amt = classAmountsTzs[itemClasses[0]];
-      await addFeeItem({
+      const itemData = {
         name: newItemName.trim(),
         nameSw: newItemNameSw.trim() || newItemName.trim(),
-        category: activeCategory === 'Boarder' ? 'Boarding' : 'Tuition',
+        category: appliesTo === 'Boarders Only' ? 'Boarding' : (editingItem?.category || 'Tuition'),
         classLevels: itemClasses,
         classAmountsTzs,
-        appliesTo: activeCategory === 'Boarder' ? 'Boarders Only' : 'Day Scholars Only',
+        appliesTo,
         amountTzs: amt,
         frequency: newItemFrequency,
         isMandatory: isMandatory,
         termSplit: buildFeeTermSplit(academicTerms),
         description: newItemName.trim()
-      });
+      };
+      if (editingItemId) {
+        await updateFeeItem(editingItemId, itemData);
+      } else {
+        await addFeeItem(itemData);
+      }
 
       setNewItemName('');
       setNewItemNameSw('');
       setNewClassAmounts({});
+      setEditingItemId(null);
+      setAppliesTo('All');
       setShowAddModal(false);
       addNotification({
-        title: t('Fee Item Added', 'Kipengele Kimeongezwa'),
-        message: `${newItemName.trim()} added to ${activeCategory} fee structure.`,
+        title: editingItemId ? t('Fee Item Updated', 'Kipengele Kimesasishwa') : t('Fee Item Added', 'Kipengele Kimeongezwa'),
+        message: editingItemId
+          ? `${newItemName.trim()} updated successfully.`
+          : `${newItemName.trim()} applies to ${appliesTo === 'All' ? 'all students' : appliesTo}.`,
         type: 'success'
       });
     } catch (error) {
@@ -110,6 +126,21 @@ export const FeeStructureScreen: React.FC = () => {
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleEditItem = (item: FeeStructureItem) => {
+    const itemClasses = item.classLevels?.length ? item.classLevels : classLevels;
+    setEditingItemId(item.id);
+    setNewItemName(item.name);
+    setNewItemNameSw(item.nameSw || '');
+    setNewClassAmounts(Object.fromEntries(itemClasses.map(classLevel => [
+      classLevel,
+      String(getFeeItemAmountForClass(item, classLevel) || '')
+    ])));
+    setNewItemFrequency(item.frequency || 'Annual');
+    setIsMandatory(item.isMandatory !== false);
+    setAppliesTo(item.appliesTo || 'All');
+    setShowAddModal(true);
   };
 
   const handleDeleteItem = async (id: string) => {
@@ -149,7 +180,7 @@ export const FeeStructureScreen: React.FC = () => {
             {t("Fee Structure Configuration & Payment Schedule", "Mpangilio wa Ada na Ratiba ya Malipo")}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {t("Configure Boarding vs Day Scholar tuition items, laboratory levies, and school fees.", "Weka muundo wa ada kwa wanafunzi wa bweni na kutwa.")}
+            {t("Configure fees for all students, boarders, day scholars, or Form 4 & 6 candidates.", "Weka ada kwa wanafunzi wote, wa bweni, wa kutwa, au watahiniwa wa Form 4 na 6.")}
           </p>
         </div>
 
@@ -163,7 +194,13 @@ export const FeeStructureScreen: React.FC = () => {
           </button>
           <button
             onClick={() => {
+              setEditingItemId(null);
+              setNewItemName('');
+              setNewItemNameSw('');
               setNewClassAmounts(Object.fromEntries(classLevels.map(classLevel => [classLevel, ''])));
+              setNewItemFrequency('Annual');
+              setIsMandatory(true);
+              setAppliesTo('All');
               setShowAddModal(true);
             }}
             className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center space-x-1.5"
@@ -232,6 +269,7 @@ export const FeeStructureScreen: React.FC = () => {
                 <th className="p-3.5">{t("Swahili Descriptor", "Maelezo ya Kiswahili")}</th>
                 <th className="p-3.5 text-center">{t("Billing Frequency", "Mzunguko")}</th>
                 <th className="p-3.5 text-center">{t("Requirement", "Uhitaji")}</th>
+                <th className="p-3.5">{t("Applies To", "Inawahusu")}</th>
                 <th className="p-3.5">{t("Class Amounts (TZS)", "Ada kwa Kila Darasa (TZS)")}</th>
                 <th className="p-3.5 text-right">{t("Action", "Kitendo")}</th>
               </tr>
@@ -253,6 +291,9 @@ export const FeeStructureScreen: React.FC = () => {
                       {item.isMandatory ? 'Mandatory' : 'Optional'}
                     </span>
                   </td>
+                  <td className="p-3.5 text-slate-700">
+                    {item.appliesTo || t('Not set — edit to choose', 'Haijawekwa — hariri kuchagua')}
+                  </td>
                   <td className="p-3.5 font-mono font-semibold text-slate-800">
                     {(selectedClassLevel ? [selectedClassLevel] : (item.classLevels?.length ? item.classLevels : classLevels))
                       .filter(classLevel => getFeeItemAmountForClass(item, classLevel) > 0)
@@ -263,6 +304,13 @@ export const FeeStructureScreen: React.FC = () => {
                       ))}
                   </td>
                   <td className="p-3.5 text-right">
+                    <button
+                      onClick={() => handleEditItem(item)}
+                      className="p-1 text-slate-400 hover:text-emerald-700 rounded-md transition-colors"
+                      title="Edit Fee Item"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
                     <button
                       onClick={() => handleDeleteItem(item.id)}
                       className="p-1 text-slate-400 hover:text-rose-600 rounded-md transition-colors"
@@ -276,7 +324,7 @@ export const FeeStructureScreen: React.FC = () => {
             </tbody>
             <tfoot>
               <tr className="bg-slate-50 font-bold border-t-2 border-slate-200">
-                <td colSpan={4} className="p-3.5 text-slate-700 uppercase">
+                <td colSpan={5} className="p-3.5 text-slate-700 uppercase">
                   {t("Total Annual Fee (Jumla ya Ada kwa Mwaka)", "Jumla ya Ada kwa Mwaka")}
                 </td>
                 <td className="p-3.5 text-right font-mono font-black text-emerald-800 text-base">
@@ -318,12 +366,12 @@ export const FeeStructureScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* Add Fee Item Modal */}
+      {/* Fee Item Modal */}
       {showAddModal && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 text-xs text-slate-800">
             <h3 className="font-bold text-sm text-slate-900 border-b border-slate-200 pb-2">
-              {t("Add New Fee Item to", "Ongeza Kipengele cha Ada")} {activeCategory}
+              {editingItemId ? t('Edit Fee Item', 'Hariri Kipengele cha Ada') : t('Add New Fee Item', 'Ongeza Kipengele cha Ada')}
             </h3>
 
             <form onSubmit={handleAddItem} className="space-y-3">
@@ -353,10 +401,24 @@ export const FeeStructureScreen: React.FC = () => {
                 />
               </div>
 
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Applies to</label>
+                <select
+                  value={appliesTo}
+                  onChange={event => setAppliesTo(event.target.value as FeeStructureItem['appliesTo'])}
+                  className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="All">All students</option>
+                  <option value="Boarders Only">Boarders only</option>
+                  <option value="Day Scholars Only">Day scholars only</option>
+                  <option value="Form 4 & 6 Candidates">Form 4 &amp; 6 candidates</option>
+                </select>
+              </div>
+
               <div className="max-h-48 space-y-2 overflow-y-auto rounded-xl border border-slate-200 p-3">
-                {classLevels.length === 0 ? (
+                {formClassLevels.length === 0 ? (
                   <p className="text-amber-800">{t('Configure school classes before adding fee amounts.', 'Weka madarasa ya shule kabla ya kuongeza ada.')}</p>
-                ) : classLevels.map(classLevel => (
+                ) : formClassLevels.map(classLevel => (
                   <label key={classLevel} className="flex items-center justify-between gap-3 font-semibold text-slate-700">
                     <span>{classLevel}</span>
                     <input
@@ -397,9 +459,7 @@ export const FeeStructureScreen: React.FC = () => {
                   className="w-4 h-4 text-emerald-600 rounded"
                 />
                 <label htmlFor="mandatoryCheck" className="font-semibold text-slate-700">
-                  {activeCategory === 'Boarder'
-                    ? 'Mandatory for boarders in the selected classes'
-                    : 'Mandatory for day scholars in the selected classes'}
+                  Mandatory for the selected students and classes
                 </label>
               </div>
 

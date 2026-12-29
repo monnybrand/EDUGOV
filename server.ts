@@ -3216,11 +3216,45 @@ app.get('/api/payments/pesapal/return', async (request: Request, response: Respo
 });
 
 app.post('/api/billing/reconcile', async (request: Request, response: Response) => {
-  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar']);
-  if (!membership) {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Your sign-in session is missing or expired. Sign in again to reconcile billing.' });
+    return;
+  }
+  const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
+  if (!schoolId) {
+    response.status(400).json({ error: 'schoolId is required to reconcile billing.' });
+    return;
+  }
+  const client = adminSupabaseClient();
+  if (!client) {
+    response.status(503).json({ error: 'Billing reconciliation is unavailable because the server database key is not configured.' });
+    return;
+  }
+  const { data: schoolMembership, error: membershipError } = await client
+    .from('school_members')
+    .select('role')
+    .eq('school_id', schoolId)
+    .eq('auth_user_id', user.id)
+    .maybeSingle();
+  if (membershipError) {
+    console.error('Billing reconciliation could not verify school membership.', {
+      code: membershipError.code,
+      message: membershipError.message
+    });
+    response.status(502).json({ error: 'Your school billing permissions could not be verified.' });
+    return;
+  }
+  if (!schoolMembership) {
+    response.status(403).json({ error: 'Your signed-in account is not a member of this school.' });
+    return;
+  }
+  const role = typeof schoolMembership.role === 'string' ? schoolMembership.role.trim().toLowerCase() : '';
+  if (!['owner', 'admin', 'bursar'].includes(role)) {
     response.status(403).json({ error: 'Only an owner, administrator, or bursar can reconcile school billing.' });
     return;
   }
+  const membership = { user, schoolId, role, client };
 
   const [schoolResult, studentResult, feeResult, invoiceResult] = await Promise.all([
     membership.client.from('schools').select('profile').eq('id', membership.schoolId).maybeSingle(),

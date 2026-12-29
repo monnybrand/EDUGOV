@@ -94,6 +94,13 @@ test('does not invoice students outside the configured class or student category
   assert.equal(buildAnnualStudentInvoice(student({ category: 'Boarder' }), [fee()], terms, 2026), null);
 });
 
+test('invoices both boarders and day scholars when a fee applies to all students', () => {
+  const allStudentsFee = fee({ appliesTo: 'All' });
+
+  assert.ok(buildAnnualStudentInvoice(student(), [allStudentsFee], terms, 2026));
+  assert.ok(buildAnnualStudentInvoice(student({ category: 'Boarder' }), [allStudentsFee], terms, 2026));
+});
+
 test('applies payments to the earliest term installment and updates invoice status', () => {
   const invoice = buildAnnualStudentInvoice(student(), [fee()], terms, 2026);
   assert.ok(invoice);
