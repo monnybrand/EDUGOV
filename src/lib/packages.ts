@@ -37,7 +37,8 @@ export type Entitlement =
   | 'examMarks'
   | 'sms'
   | 'onlinePayments'
-  | 'advancedReporting';
+  | 'advancedReporting'
+  | 'schoolPlanning';
 
 export interface PackageEntitlements {
   name: PackageName;
@@ -57,14 +58,14 @@ export const PACKAGE_ENTITLEMENTS: Record<PackageName, PackageEntitlements> = {
   },
   Growth: {
     name: 'Growth',
-    entitlements: ['studentDirectory', 'feeTracking', 'manualPayments', 'basicReporting', 'attendance', 'examMarks', 'sms', 'onlinePayments', 'advancedReporting'],
+    entitlements: ['studentDirectory', 'feeTracking', 'manualPayments', 'basicReporting', 'attendance', 'examMarks', 'sms', 'onlinePayments', 'advancedReporting', 'schoolPlanning'],
     adminSeats: 3,
     staffSeats: 200,
     smsQuota: 500
   },
   Enterprise: {
     name: 'Enterprise',
-    entitlements: ['studentDirectory', 'feeTracking', 'manualPayments', 'basicReporting', 'attendance', 'examMarks', 'sms', 'onlinePayments', 'advancedReporting'],
+    entitlements: ['studentDirectory', 'feeTracking', 'manualPayments', 'basicReporting', 'attendance', 'examMarks', 'sms', 'onlinePayments', 'advancedReporting', 'schoolPlanning'],
     adminSeats: null,
     staffSeats: null,
     smsQuota: null

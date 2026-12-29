@@ -432,6 +432,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (screen === 'fee_structure' || screen === 'finance_overview') entitlementRequired = 'feeTracking';
     if (screen === 'academic_performance') entitlementRequired = 'basicReporting';
     if (screen === 'student_directory' || screen === 'student_profile' || screen === 'register_student') entitlementRequired = 'studentDirectory';
+    if (screen === 'class_timetable' || screen === 'school_calendar') entitlementRequired = 'schoolPlanning';
     return entitlementRequired ? hasEntitlement(packageName, entitlementRequired) : true;
   };
 
@@ -1730,6 +1731,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const requirePlanningEditor = () => {
     if (!['owner', 'admin', 'academic_master'].includes(currentUser?.role || '')) {
       throw new Error('Only an owner, administrator, or academic master can edit school planning records.');
+    }
+    if (!hasEntitlement(school.packageName, 'schoolPlanning')) {
+      throw new Error('Timetables and the school calendar are available on Growth and Enterprise plans.');
     }
   };
 

@@ -12,6 +12,7 @@ test('Starter entitlements are restricted to core modules', () => {
   assert.equal(hasEntitlement('Starter', 'sms'), false);
   assert.equal(hasEntitlement('Starter', 'onlinePayments'), false);
   assert.equal(hasEntitlement('Starter', 'advancedReporting'), false);
+  assert.equal(hasEntitlement('Starter', 'schoolPlanning'), false);
 });
 
 test('Growth adds finite advanced entitlements and quotas', () => {
@@ -24,6 +25,7 @@ test('Growth adds finite advanced entitlements and quotas', () => {
   assert.equal(hasEntitlement('Growth', 'sms'), true);
   assert.equal(hasEntitlement('Growth', 'onlinePayments'), true);
   assert.equal(hasEntitlement('Growth', 'advancedReporting'), true);
+  assert.equal(hasEntitlement('Growth', 'schoolPlanning'), true);
 });
 
 test('Enterprise has all modules and unlimited seats and SMS', () => {
@@ -31,8 +33,9 @@ test('Enterprise has all modules and unlimited seats and SMS', () => {
   assert.equal(enterprise.adminSeats, null);
   assert.equal(enterprise.staffSeats, null);
   assert.equal(enterprise.smsQuota, null);
+  assert.equal(hasEntitlement('Enterprise', 'schoolPlanning'), true);
   assert.equal(normalizePackageName('unknown'), 'Starter');
-  assert.equal(enterprise.entitlements.length, 9);
+  assert.equal(enterprise.entitlements.length, 10);
 });
 
 test('subscription prices match package and billing-cycle totals', () => {
