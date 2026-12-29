@@ -36,6 +36,7 @@ import { sameClassLocation } from './src/lib/teacherAssignments';
 import { formatExamReviewAuditDetails, getExamSubmissionId } from './src/lib/examReview';
 import { applyPaymentToInvoice, reconcileAnnualStudentInvoices } from './src/lib/feeBilling';
 import { getAcademicTerms } from './src/lib/schoolSettings';
+import { extractSmsProviderError } from './src/lib/smsProvider';
 import type { ExamRecord, FeeStructureItem, Invoice, PaymentTransaction, Student } from './src/types';
 
 const app = express();
@@ -754,6 +755,7 @@ const sendTrackedSms = async (
       })
     });
     const providerBody = await providerResponse.json().catch(() => ({})) as Record<string, unknown>;
+    const providerError = extractSmsProviderError(providerBody);
     const status = providerResponse.ok ? normalizeSmsStatus(providerStatusFrom(providerBody)) : 'failed';
     const providerBatchId = typeof providerBody.batch_id === 'string' || typeof providerBody.batch_id === 'number'
       ? String(providerBody.batch_id)
@@ -764,7 +766,7 @@ const sendTrackedSms = async (
       .update({
         provider_batch_id: providerBatchId || null,
         status,
-        error_message: providerRejected ? String(providerBody.message || providerBody.error || 'Meseji rejected the SMS request.') : null,
+        error_message: providerRejected ? providerError || 'Meseji rejected the SMS request.' : null,
         updated_at: new Date().toISOString()
       })
       .eq('id', smsId)
@@ -781,7 +783,8 @@ const sendTrackedSms = async (
           smsId,
           status,
           error: 'Meseji rejected the SMS request.',
-          details: providerBody.message || providerBody.error || undefined
+          details: providerError,
+          providerHttpStatus: providerResponse.status
         }
       };
     }
@@ -2587,6 +2590,7 @@ app.post('/api/system-owner/gateways/test', async (request: Request, response: R
       })
     });
     const testBody = await testResponse.json().catch(() => ({})) as Record<string, unknown>;
+    const providerError = extractSmsProviderError(testBody);
     const verified = testResponse.ok && normalizeSmsStatus(providerStatusFrom(testBody)) !== 'failed';
     await recordPlatformAudit(
       { id: user.id, email: user.email },
@@ -2595,7 +2599,10 @@ app.post('/api/system-owner/gateways/test', async (request: Request, response: R
     );
     response.status(verified ? 202 : 502).json({
       verified,
-      message: verified ? 'Meseji accepted the test SMS.' : String(testBody?.message || 'Meseji rejected the test SMS.')
+      message: verified
+        ? 'Meseji accepted the test SMS.'
+        : providerError ? `Meseji rejected the test SMS: ${providerError}` : 'Meseji rejected the test SMS.',
+      providerHttpStatus: testResponse.status
     });
   } catch (error) {
     response.status(502).json({ error: error instanceof Error ? error.message : 'Gateway test could not be completed.' });

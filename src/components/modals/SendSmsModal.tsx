@@ -123,7 +123,10 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(result.error || 'SMS could not be sent.');
+        const details = typeof result.details === 'string' ? result.details.trim() : '';
+        const providerStatus = Number.isInteger(result.providerHttpStatus) ? `Meseji HTTP ${result.providerHttpStatus}` : '';
+        const messages = [result.error || 'SMS could not be sent.', details, providerStatus].filter(Boolean);
+        throw new Error([...new Set(messages)].join(' — '));
       }
 
       setSending(false);

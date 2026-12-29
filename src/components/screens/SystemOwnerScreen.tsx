@@ -381,7 +381,7 @@ export const SystemOwnerScreen: React.FC = () => {
         body: JSON.stringify({ gateway, contact: gatewayTestPhone })
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Gateway test failed.');
+      if (!response.ok) throw new Error(data.message || data.error || 'Gateway test failed.');
       if (gateway === 'payment' && data.settings) setGatewaySettings(data.settings);
       await refreshPlatformAudit().catch(() => {
         addNotification({ title: 'Audit view needs refresh', message: 'The gateway test finished, but the audit list could not be refreshed.', type: 'warning' });
