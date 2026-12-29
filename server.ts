@@ -1615,9 +1615,11 @@ app.post('/api/student-portal/accounts', async (request, response) => {
 
   const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
   const studentId = typeof request.body?.studentId === 'string' ? request.body.studentId.trim() : '';
-  const assignedPassword = typeof request.body?.temporaryPassword === 'string'
-    ? request.body.temporaryPassword
-    : '';
+  const assignedPassword = typeof request.body?.initialPassword === 'string'
+    ? request.body.initialPassword
+    : typeof request.body?.temporaryPassword === 'string'
+      ? request.body.temporaryPassword
+      : '';
 
   if (!schoolId || !studentId) {
     response.status(400).json({ error: 'School and student identifiers are required.' });
@@ -1689,8 +1691,8 @@ app.post('/api/student-portal/accounts', async (request, response) => {
   }
   const internalEmail = existing?.internal_email || buildPortalInternalEmail(crypto.randomUUID());
   const enrollmentDate = typeof student.dateEnrolled === 'string' ? student.dateEnrolled : '';
-  const temporaryPassword = assignedPassword || buildPortalInitialPassword(surname, enrollmentDate);
-  if (temporaryPassword.length < 6) {
+  const initialPassword = assignedPassword || buildPortalInitialPassword(surname, enrollmentDate);
+  if (initialPassword.length < 6) {
     response.status(400).json({ error: 'The student surname and enrollment year must form a password of at least 6 characters.' });
     return;
   }
@@ -1698,7 +1700,7 @@ app.post('/api/student-portal/accounts', async (request, response) => {
   let authUserId = existing?.auth_user_id as string | undefined;
   if (authUserId) {
     const { error: passwordError } = await adminClient.auth.admin.updateUserById(authUserId, {
-      password: temporaryPassword,
+      password: initialPassword,
       email_confirm: true,
       user_metadata: {
         role: 'student',
@@ -1706,7 +1708,7 @@ app.post('/api/student-portal/accounts', async (request, response) => {
         full_name: `${firstName} ${surname}`.trim(),
         school_id: schoolId,
         student_id: studentId,
-        must_change_password: true
+        must_change_password: false
       }
     });
     if (passwordError) {
@@ -1716,7 +1718,7 @@ app.post('/api/student-portal/accounts', async (request, response) => {
   } else {
     const { data: created, error: createError } = await adminClient.auth.admin.createUser({
       email: internalEmail,
-      password: temporaryPassword,
+      password: initialPassword,
       email_confirm: true,
       user_metadata: {
         role: 'student',
@@ -1724,7 +1726,7 @@ app.post('/api/student-portal/accounts', async (request, response) => {
         full_name: `${firstName} ${surname}`.trim(),
         school_id: schoolId,
         student_id: studentId,
-        must_change_password: true
+        must_change_password: false
       }
     });
     if (createError || !created.user) {
@@ -1757,7 +1759,7 @@ app.post('/api/student-portal/accounts', async (request, response) => {
       portal_username: portalUsername,
       internal_email: internalEmail,
       status: 'active',
-      must_change_password: true,
+      must_change_password: false,
       updated_at: new Date().toISOString()
     }, { onConflict: 'school_id,student_id' });
   if (mappingError) {
@@ -1769,8 +1771,9 @@ app.post('/api/student-portal/accounts', async (request, response) => {
   response.status(201).json({
     authUserId,
     portalUsername,
-    temporaryPassword,
-    mustChangePassword: true,
+    initialPassword,
+    temporaryPassword: initialPassword,
+    mustChangePassword: false,
     role: 'student',
     sharedRoles: ['student', 'parent']
   });
@@ -1823,7 +1826,7 @@ app.post('/api/auth/portal/login', async (request, response) => {
     user: data.user,
     schoolId: mapping.school_id,
     studentId: mapping.student_id,
-    mustChangePassword: mapping.must_change_password,
+    mustChangePassword: false,
     role: 'student',
     sharedRoles: ['student', 'parent']
   });
@@ -2064,8 +2067,8 @@ app.post('/api/auth/portal/change-password', async (request, response) => {
     return;
   }
   const newPassword = typeof request.body?.newPassword === 'string' ? request.body.newPassword : '';
-  if (newPassword.length < 12 || newPassword.length > 128) {
-    response.status(400).json({ error: 'Choose a password containing 12 to 128 characters.' });
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    response.status(400).json({ error: 'Choose a password containing 8 to 128 characters.' });
     return;
   }
   const adminClient = createClient(supabaseUrl, supabaseSecretKey, {

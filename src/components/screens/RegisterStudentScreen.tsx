@@ -77,7 +77,7 @@ export const RegisterStudentScreen: React.FC = () => {
     medicalConditions: '',
     emergencyContact: ''
   });
-  const temporaryPassword = buildPortalInitialPassword(formData.lastName, enrollmentDate);
+  const initialPassword = buildPortalInitialPassword(formData.lastName, enrollmentDate);
 
   const handleChange = (field: string, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -90,7 +90,7 @@ export const RegisterStudentScreen: React.FC = () => {
       addNotification({ title: 'Required information missing', message: 'Complete student, placement, and guardian fields before saving.', type: 'warning' });
       return;
     }
-    if (createPortalAccount && temporaryPassword.length < 6) {
+    if (createPortalAccount && initialPassword.length < 6) {
       addNotification({
         title: 'Portal password cannot be created',
         message: 'The student surname and enrollment year must form a password of at least 6 characters.',
@@ -214,11 +214,12 @@ export const RegisterStudentScreen: React.FC = () => {
             body: JSON.stringify({
               schoolId: currentUser.schoolId,
               studentId: created.id,
-              temporaryPassword
+              initialPassword
             })
           });
           const portal = await response.json().catch(() => null) as {
             portalUsername?: string;
+            initialPassword?: string;
             temporaryPassword?: string;
             error?: string;
           } | null;
@@ -229,9 +230,10 @@ export const RegisterStudentScreen: React.FC = () => {
               type: 'error'
             });
           } else {
+            const passwordToShare = portal.initialPassword || portal.temporaryPassword || initialPassword;
             addNotification({
               title: 'Student & guardian account activated',
-              message: `Portal username: ${portal.portalUsername} • Temporary password: ${portal.temporaryPassword} • Give these credentials to the guardian and student; password change is required on first login.`,
+              message: `Portal username: ${portal.portalUsername} • Initial password: ${passwordToShare} • Students can change it later from their account.`,
               type: 'success'
             });
           }
@@ -606,7 +608,7 @@ export const RegisterStudentScreen: React.FC = () => {
                       {t("Create / activate shared student & guardian account", "Unda / wezesha akaunti ya mwanafunzi na mzazi")}
                     </strong>
                     <span className="block text-slate-600">
-                      {t("One first-name portal username is assigned for both the student and guardian. A number is added when another account already uses that name. The initial password is the student's surname in lowercase followed by the enrollment year, and must be changed at first login.", "Jina la portal linalotokana na jina la kwanza hutumika kwa mwanafunzi na mzazi. Namba huongezwa jina likitumika tayari. Nenosiri la mwanzo ni jina la ukoo kwa herufi ndogo pamoja na mwaka wa kujiunga, na lazima libadilishwe wakati wa kuingia kwa mara ya kwanza.")}
+                      {t("One first-name portal username is assigned for both the student and guardian. A number is added when another account already uses that name. The initial password is the student's surname in lowercase followed by the enrollment year. Students can change it later from their account.", "Jina la portal linalotokana na jina la kwanza hutumika kwa mwanafunzi na mzazi. Namba huongezwa jina likitumika tayari. Nenosiri la mwanzo ni jina la ukoo kwa herufi ndogo pamoja na mwaka wa kujiunga. Mwanafunzi anaweza kulibadilisha baadaye kwenye akaunti yake.")}
                     </span>
                   </span>
                 </label>
@@ -620,7 +622,7 @@ export const RegisterStudentScreen: React.FC = () => {
                       required
                       minLength={6}
                       readOnly
-                      value={temporaryPassword}
+                      value={initialPassword}
                       className="w-full p-2.5 bg-white border border-emerald-300 rounded-lg font-mono text-slate-900"
                     />
                   </div>

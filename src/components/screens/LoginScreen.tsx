@@ -34,8 +34,8 @@ export const LoginScreen: React.FC = () => {
 
   const handleChangePassword = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (newPassword.length < 12) {
-      addNotification({ title: t('Password too short', 'Nenosiri ni fupi'), message: t('Use at least 12 characters.', 'Tumia herufi angalau 12.'), type: 'warning' });
+    if (newPassword.length < 8) {
+      addNotification({ title: t('Password too short', 'Nenosiri ni fupi'), message: t('Use at least 8 characters.', 'Tumia herufi angalau 8.'), type: 'warning' });
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -202,16 +202,16 @@ export const LoginScreen: React.FC = () => {
                 <input
                   type="password"
                   required
-                  minLength={12}
+                  minLength={8}
                   value={newPassword}
                   onChange={event => setNewPassword(event.target.value)}
-                  placeholder={t('New password (12+ characters)', 'Nenosiri jipya (herufi 12+)')}
+                  placeholder={t('New password (8+ characters)', 'Nenosiri jipya (herufi 8+)')}
                   className="w-full px-4 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white"
                 />
                 <input
                   type="password"
                   required
-                  minLength={12}
+                  minLength={8}
                   value={confirmNewPassword}
                   onChange={event => setConfirmNewPassword(event.target.value)}
                   placeholder={t('Confirm new password', 'Thibitisha nenosiri jipya')}

@@ -69,8 +69,12 @@ export const StudentProfileScreen: React.FC = () => {
   const [isEditing, setIsEditing] = useState(false);
   const [isSavingStudentChanges, setIsSavingStudentChanges] = useState(false);
   const [showPortalAccessForm, setShowPortalAccessForm] = useState(false);
-  const [portalTemporaryPassword, setPortalTemporaryPassword] = useState('');
+  const [portalInitialPassword, setPortalInitialPassword] = useState('');
   const [isActivatingPortal, setIsActivatingPortal] = useState(false);
+  const [showPasswordChangeForm, setShowPasswordChangeForm] = useState(false);
+  const [newPortalPassword, setNewPortalPassword] = useState('');
+  const [confirmPortalPassword, setConfirmPortalPassword] = useState('');
+  const [isChangingPortalPassword, setIsChangingPortalPassword] = useState(false);
   const [paymentInvoiceId, setPaymentInvoiceId] = useState('');
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'Bank Transfer' | 'Mobile Money'>('Cash');
@@ -296,24 +300,26 @@ export const StudentProfileScreen: React.FC = () => {
         body: JSON.stringify({
           schoolId: currentUser.schoolId,
           studentId: student.id,
-          temporaryPassword: portalTemporaryPassword
+          initialPassword: portalInitialPassword
         })
       });
       const result = await response.json().catch(() => null) as {
         portalUsername?: string;
+        initialPassword?: string;
         temporaryPassword?: string;
         error?: string;
       } | null;
-      if (!response.ok || !result?.portalUsername || !result.temporaryPassword) {
+      const passwordToShare = result?.initialPassword || result?.temporaryPassword;
+      if (!response.ok || !result?.portalUsername || !passwordToShare) {
         throw new Error(result?.error || 'The student portal account could not be activated.');
       }
 
       addNotification({
         title: 'Student & guardian account activated',
-        message: `Portal username: ${result.portalUsername} • Temporary password: ${result.temporaryPassword} • Give these credentials securely to the student and guardian; password change is required on first login.`,
+        message: `Portal username: ${result.portalUsername} • Initial password: ${passwordToShare} • Give these credentials securely to the student and guardian. They can change the password later from their account.`,
         type: 'success'
       });
-      setPortalTemporaryPassword('');
+      setPortalInitialPassword('');
       setShowPortalAccessForm(false);
     } catch (error) {
       addNotification({
@@ -323,6 +329,56 @@ export const StudentProfileScreen: React.FC = () => {
       });
     } finally {
       setIsActivatingPortal(false);
+    }
+  };
+
+  const handleChangePortalPassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (newPortalPassword.length < 8) {
+      addNotification({
+        title: 'Password too short',
+        message: 'Choose a password with at least 8 characters.',
+        type: 'warning'
+      });
+      return;
+    }
+    if (newPortalPassword !== confirmPortalPassword) {
+      addNotification({
+        title: 'Passwords do not match',
+        message: 'Re-enter the new password and try again.',
+        type: 'warning'
+      });
+      return;
+    }
+
+    setIsChangingPortalPassword(true);
+    try {
+      const response = await apiFetch('/api/auth/portal/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ newPassword: newPortalPassword })
+      });
+      const result = await response.json().catch(() => null) as { success?: boolean; error?: string } | null;
+      if (!response.ok || !result?.success) {
+        throw new Error(result?.error || 'The password could not be changed.');
+      }
+
+      setNewPortalPassword('');
+      setConfirmPortalPassword('');
+      setShowPasswordChangeForm(false);
+      addNotification({
+        title: 'Password updated',
+        message: 'Your student/guardian account password was changed.',
+        type: 'success'
+      });
+    } catch (error) {
+      addNotification({
+        title: 'Password change failed',
+        message: error instanceof Error ? error.message : 'The password could not be changed.',
+        type: 'error'
+      });
+    } finally {
+      setIsChangingPortalPassword(false);
     }
   };
 
@@ -339,6 +395,13 @@ export const StudentProfileScreen: React.FC = () => {
         </button>
 
         <div className="flex items-center space-x-2">
+          {isPortalUser && <button
+            type="button"
+            onClick={() => setShowPasswordChangeForm(true)}
+            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold shadow-xs"
+          >
+            {t('Change Password', 'Badilisha Nenosiri')}
+          </button>}
           {canEditStudentInfo && <button
             type="button"
             onClick={() => {
@@ -362,7 +425,7 @@ export const StudentProfileScreen: React.FC = () => {
                 });
                 return;
               }
-              setPortalTemporaryPassword(initialPassword);
+              setPortalInitialPassword(initialPassword);
               setShowPortalAccessForm(true);
             }}
             className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-semibold shadow-xs"
@@ -387,6 +450,74 @@ export const StudentProfileScreen: React.FC = () => {
         </div>
       </div>
 
+      {showPasswordChangeForm && isPortalUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="student-password-change-title"
+            onSubmit={handleChangePortalPassword}
+            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div>
+              <h2 id="student-password-change-title" className="text-lg font-bold text-slate-900">
+                {t('Change account password', 'Badilisha nenosiri la akaunti')}
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                {t('Choose a new password with at least 8 characters.', 'Chagua nenosiri jipya lenye angalau herufi 8.')}
+              </p>
+            </div>
+            <label className="block text-sm font-semibold text-slate-700">
+              {t('New password', 'Nenosiri jipya')}
+              <input
+                type="password"
+                required
+                minLength={8}
+                maxLength={128}
+                autoComplete="new-password"
+                value={newPortalPassword}
+                onChange={event => setNewPortalPassword(event.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-slate-900"
+              />
+            </label>
+            <label className="block text-sm font-semibold text-slate-700">
+              {t('Confirm new password', 'Thibitisha nenosiri jipya')}
+              <input
+                type="password"
+                required
+                minLength={8}
+                maxLength={128}
+                autoComplete="new-password"
+                value={confirmPortalPassword}
+                onChange={event => setConfirmPortalPassword(event.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-slate-900"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={isChangingPortalPassword}
+                onClick={() => {
+                  setShowPasswordChangeForm(false);
+                  setNewPortalPassword('');
+                  setConfirmPortalPassword('');
+                }}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50"
+              >
+                {t('Cancel', 'Ghairi')}
+              </button>
+              <button
+                type="submit"
+                disabled={isChangingPortalPassword}
+                className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+              >
+                {isChangingPortalPassword ? t('Saving…', 'Inahifadhi…') : t('Save password', 'Hifadhi nenosiri')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {showPortalAccessForm && canManageStudentPortal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <form
@@ -402,22 +533,22 @@ export const StudentProfileScreen: React.FC = () => {
               </h2>
               <p className="mt-1 text-sm text-slate-600">
                 {t(
-                  'This creates or resets the shared student and guardian login. The initial password is the surname in lowercase followed by the enrollment year, and must be changed on first login.',
-                  'Hii huunda au kubadilisha akaunti ya pamoja ya mwanafunzi na mzazi. Nenosiri la mwanzo ni jina la ukoo kwa herufi ndogo pamoja na mwaka wa kujiunga, na lazima libadilishwe wakati wa kuingia kwa mara ya kwanza.'
+                  'This creates or resets the shared student and guardian login. The initial password is the surname in lowercase followed by the enrollment year. The student can change it later from their account.',
+                  'Hii huunda au kubadilisha akaunti ya pamoja ya mwanafunzi na mzazi. Nenosiri la mwanzo ni jina la ukoo kwa herufi ndogo pamoja na mwaka wa kujiunga. Mwanafunzi anaweza kulibadilisha baadaye kwenye akaunti yake.'
                 )}
               </p>
             </div>
-            <label htmlFor="student-portal-temporary-password" className="block text-sm font-semibold text-slate-700">
+            <label htmlFor="student-portal-initial-password" className="block text-sm font-semibold text-slate-700">
               {t('Initial password (surname + enrollment year)', 'Nenosiri la mwanzo (jina la ukoo + mwaka wa kujiunga)')}
             </label>
             <input
-              id="student-portal-temporary-password"
+              id="student-portal-initial-password"
               type="text"
               required
               minLength={6}
               maxLength={128}
               readOnly
-              value={portalTemporaryPassword}
+              value={portalInitialPassword}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
             />
             <div className="flex justify-end gap-2">

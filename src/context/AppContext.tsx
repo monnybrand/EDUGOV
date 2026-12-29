@@ -823,8 +823,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       studentId: portalStudentId || undefined
     };
     setCurrentUser(restoredUser);
-    const mustChangePassword = portalSession?.mustChangePassword
-      ?? data.user.user_metadata?.must_change_password === true;
+    const mustChangePassword = role === 'student' || role === 'parent'
+      ? false
+      : portalSession?.mustChangePassword ?? data.user.user_metadata?.must_change_password === true;
     const savedNavigation = restoredSession && !mustChangePassword ? getSavedNavigation() : null;
     const destination = savedNavigation
       && isScreenAllowed(savedNavigation.screen, role, restoredUser, loadedStaff, {
