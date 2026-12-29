@@ -899,7 +899,8 @@ export const SystemOwnerScreen: React.FC = () => {
                 <p className="text-[10px] text-amber-700">Credentials can be saved encrypted, but connection testing is disabled until AzamPay's auth contract is confirmed.</p>
               </>}
               {gatewaySettings?.payment.lastTestedAt && <p className="text-[10px] text-slate-500">Last tested: {new Date(gatewaySettings.payment.lastTestedAt).toLocaleString()}</p>}
-              {paymentGatewayForm.provider !== 'clickpesa' && <p className="text-[10px] text-slate-500">This provider is saved for connection validation only; platform subscription checkout remains ClickPesa-only.</p>}
+              {paymentGatewayForm.provider === 'azampay' && <p className="text-[10px] text-amber-700">AzamPay credentials are saved encrypted, but checkout stays disabled until its authentication and payment contract are verified.</p>}
+              {(paymentGatewayForm.provider === 'pesapal' || paymentGatewayForm.provider === 'malipo') && <p className="text-[10px] text-slate-500">Schools can use this provider for subscription checkout. Payment status is verified server-side before package activation.</p>}
               <button type="button" onClick={() => void saveGateway('payment')} disabled={gatewaySaving !== null || gatewayTesting !== null} className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white text-xs font-bold">
                 {gatewaySaving === 'payment' ? 'Saving and testing...' : 'Save & test connection'}
               </button>

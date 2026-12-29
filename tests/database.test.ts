@@ -19,7 +19,7 @@ test('backup restore round-trip preserves separate schools', () => {
   storage.saveDataSnapshot(snapshot('school-one', 'ADM-001'));
   storage.saveDataSnapshot(snapshot('school-two', 'ADM-002'));
   storage.createSubscriptionPayment({
-    id: 'payment-one', schoolId: 'school-one', packageName: 'Starter', billingCycle: 'monthly',
+    id: 'payment-one', schoolId: 'school-one', packageName: 'Starter', provider: 'clickpesa', billingCycle: 'monthly',
     amount: 15000, currency: 'TZS', status: 'paid', createdAt: '2026-02-01T00:00:00.000Z', paidAt: '2026-02-01T00:01:00.000Z'
   });
   const backup = storage.createDatabaseBackup();
@@ -31,6 +31,7 @@ test('backup restore round-trip preserves separate schools', () => {
   assert.deepEqual(restored.snapshots.map(item => item.school.id), ['school-one', 'school-two']);
   assert.equal(restored.snapshots.find(item => item.school.id === 'school-one')?.students[0].admissionNumber, 'ADM-001');
   assert.equal(restored.subscriptionPayments[0].schoolId, 'school-one');
+  assert.equal(restored.subscriptionPayments[0].provider, 'clickpesa');
 });
 
 test('duplicate admission numbers and cross-school record references are rejected', () => {

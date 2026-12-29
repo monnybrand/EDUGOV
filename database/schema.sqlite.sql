@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS subscription_payments (
   id TEXT PRIMARY KEY,
   school_id TEXT NOT NULL,
   package_name TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT 'clickpesa',
   billing_cycle TEXT NOT NULL CHECK (billing_cycle IN ('monthly', 'yearly')),
   amount INTEGER NOT NULL CHECK (amount > 0),
   currency TEXT NOT NULL DEFAULT 'TZS',

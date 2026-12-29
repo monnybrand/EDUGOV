@@ -24,7 +24,7 @@ import {
   SubscriptionPayment,
   updateSubscriptionPayment
 } from './database/database';
-import { getPackageEntitlements, normalizePackageName } from './src/lib/packages';
+import { getPackageEntitlements, getSubscriptionPrice, normalizePackageName } from './src/lib/packages';
 import { normalizeSchoolSystemRole } from './src/lib/roles';
 import { buildPortalInternalEmail, buildPortalUsername, normalizePortalText } from './src/lib/studentPortal';
 import { sameClassLocation } from './src/lib/teacherAssignments';
@@ -147,6 +147,98 @@ const publicGatewaySettings = (config: PlatformGatewayConfig | undefined) => ({
 
 type PaymentConnectionTestResult = { verified: boolean; unsupported?: boolean; message: string };
 type PaymentCredentials = Record<string, string>;
+type CheckoutProvider = 'clickpesa' | 'pesapal' | 'malipo';
+
+const platformTokenCache = new Map<string, { token: string; expiresAt: number }>();
+const platformIpnCache = new Map<string, string>();
+
+const getPaymentProviderName = (provider: PlatformGatewayConfig['payment_provider']): string =>
+  provider === 'azampay'
+    ? 'AzamPay'
+    : provider === 'malipo'
+      ? 'Malipo by Tunzaa'
+      : provider === 'pesapal'
+        ? 'Pesapal'
+        : provider === 'selcom'
+          ? 'Selcom'
+          : 'ClickPesa';
+
+const getProviderApiBase = (provider: CheckoutProvider, environment: PlatformGatewayConfig['payment_environment']): string => {
+  if (provider === 'clickpesa') return 'https://api.clickpesa.com/third-parties';
+  if (provider === 'malipo') return 'https://pay.tunzaa.co.tz';
+  return environment === 'sandbox'
+    ? 'https://cybqa.pesapal.com/pesapalv3/api'
+    : 'https://pay.pesapal.com/v3/api';
+};
+
+const getPlatformGatewayToken = async (
+  provider: PlatformGatewayConfig['payment_provider'],
+  environment: PlatformGatewayConfig['payment_environment'],
+  credentials: PaymentCredentials
+): Promise<string> => {
+  if (provider === 'azampay' || provider === 'selcom') {
+    throw new Error(`${getPaymentProviderName(provider)} subscription checkout is not available yet.`);
+  }
+  if (provider === 'clickpesa' && environment !== 'live') {
+    throw new Error('ClickPesa has no sandbox environment. Select Live.');
+  }
+
+  const checkoutProvider = provider as CheckoutProvider;
+  const cacheKey = `${provider}:${environment}:${crypto.createHash('sha256')
+    .update(JSON.stringify(Object.entries(credentials).sort(([a], [b]) => a.localeCompare(b))))
+    .digest('hex')}`;
+  const cached = platformTokenCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now() + 10_000) return cached.token;
+  if (cached) platformTokenCache.delete(cacheKey);
+
+  const baseUrl = getProviderApiBase(checkoutProvider, environment);
+  let token: string | undefined;
+  let expiresAt = Date.now() + (provider === 'clickpesa' ? 55 : provider === 'pesapal' ? 4 : 50) * 60_000;
+  let response: globalThis.Response;
+  if (provider === 'clickpesa') {
+    response = await fetch(`${baseUrl}/generate-token`, {
+      method: 'POST',
+      headers: { 'client-id': credentials.clientId || '', 'api-key': credentials.apiKey || '', Accept: 'application/json' },
+      signal: AbortSignal.timeout(15_000)
+    });
+    const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+    if (response.ok && body.success === true && typeof body.token === 'string') token = body.token;
+  } else if (provider === 'pesapal') {
+    response = await fetch(`${baseUrl}/Auth/RequestToken`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ consumer_key: credentials.consumerKey || '', consumer_secret: credentials.consumerSecret || '' }),
+      signal: AbortSignal.timeout(15_000)
+    });
+    const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+    if (response.ok && body.status === '200' && typeof body.token === 'string') {
+      token = body.token;
+      if (typeof body.expiryDate === 'string') {
+        const providerExpiry = Date.parse(body.expiryDate) - 60_000;
+        if (Number.isFinite(providerExpiry)) expiresAt = Math.min(expiresAt, providerExpiry);
+      }
+    }
+  } else {
+    response = await fetch(`${baseUrl}/accounts/request/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Environment': environment, Accept: 'application/json' },
+      body: JSON.stringify({ api_key: credentials.apiKey || '', secret_key: credentials.secretKey || '' }),
+      signal: AbortSignal.timeout(15_000)
+    });
+    const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+    if (response.ok && typeof body.access_token === 'string' && typeof body.token_type === 'string'
+      && body.token_type.toLowerCase() === 'bearer') {
+      token = body.access_token;
+      if (typeof body.expires_in === 'number') expiresAt = Date.now() + Math.max(30, body.expires_in - 60) * 1000;
+    }
+  }
+
+  if (!response.ok || !token) {
+    throw new Error(`${getPaymentProviderName(provider)} rejected its authentication credentials.`);
+  }
+  platformTokenCache.set(cacheKey, { token, expiresAt });
+  return token;
+};
 
 const isPaymentProvider = (value: unknown): value is PlatformGatewayConfig['payment_provider'] =>
   value === 'clickpesa' || value === 'pesapal' || value === 'selcom' || value === 'azampay' || value === 'malipo';
@@ -156,15 +248,7 @@ const testPlatformPaymentConnection = async (
   environment: PlatformGatewayConfig['payment_environment'],
   credentials: PaymentCredentials
 ): Promise<PaymentConnectionTestResult> => {
-  const providerName = provider === 'azampay'
-    ? 'AzamPay'
-    : provider === 'malipo'
-      ? 'Malipo by Tunzaa'
-      : provider === 'pesapal'
-        ? 'Pesapal'
-        : provider === 'selcom'
-          ? 'Selcom'
-          : 'ClickPesa';
+  const providerName = getPaymentProviderName(provider);
   if (provider === 'selcom') {
     return { verified: false, unsupported: true, message: `${providerName} connection testing needs the merchant-specific API guide and endpoint.` };
   }
@@ -175,45 +259,11 @@ const testPlatformPaymentConnection = async (
     return { verified: false, message: 'ClickPesa does not provide a sandbox; select Live to test credentials.' };
   }
 
-  let url: string;
-  let headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
-  let body: Record<string, string>;
-  if (provider === 'clickpesa') {
-    url = 'https://api.clickpesa.com/third-parties/generate-token';
-    headers = { 'client-id': credentials.clientId || '', 'api-key': credentials.apiKey || '', Accept: 'application/json' };
-    body = {};
-  } else if (provider === 'pesapal') {
-    url = environment === 'sandbox'
-      ? 'https://cybqa.pesapal.com/pesapalv3/api/Auth/RequestToken'
-      : 'https://pay.pesapal.com/v3/api/Auth/RequestToken';
-    body = { consumer_key: credentials.consumerKey || '', consumer_secret: credentials.consumerSecret || '' };
-  } else if (provider === 'malipo') {
-    url = 'https://pay.tunzaa.co.tz/accounts/request/token';
-    headers['X-Environment'] = environment;
-    body = { api_key: credentials.apiKey || '', secret_key: credentials.secretKey || '' };
-  }
-
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      ...(provider === 'clickpesa' ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(15_000)
-    });
-    const result = await response.json().catch(() => ({}));
-    const verified = provider === 'clickpesa'
-      ? response.ok && result?.success === true && typeof result?.token === 'string'
-      : provider === 'pesapal'
-        ? response.ok && result?.status === '200' && typeof result?.token === 'string'
-        : response.ok && typeof result?.access_token === 'string' && result?.token_type?.toLowerCase() === 'bearer';
-    return {
-      verified,
-      message: verified
-        ? `${providerName} credentials verified (${environment}).`
-        : `${providerName} did not verify these credentials (${environment}).`
-    };
+    await getPlatformGatewayToken(provider, environment, credentials);
+    return { verified: true, message: `${providerName} credentials verified (${environment}).` };
   } catch {
-    return { verified: false, message: `Could not reach ${providerName} for a connection test.` };
+    return { verified: false, message: `${providerName} credentials could not be authenticated (${environment}).` };
   }
 };
 
@@ -236,6 +286,292 @@ const getSavedPlatformPaymentCredentials = (config: PlatformGatewayConfig | unde
   return config.payment_provider === 'clickpesa'
     ? { apiKey: decrypted, clientId: config.payment_client_id }
     : {};
+};
+
+const subscriptionPaymentFromRow = (row: Record<string, unknown>): SubscriptionPayment => ({
+  id: String(row.id),
+  schoolId: String(row.school_id),
+  packageName: String(row.package_name),
+  provider: isPaymentProvider(row.provider) ? row.provider : 'clickpesa',
+  billingCycle: row.billing_cycle === 'yearly' ? 'yearly' : 'monthly',
+  amount: Number(row.amount),
+  currency: 'TZS',
+  status: row.status === 'paid' || row.status === 'failed' ? row.status : 'pending',
+  createdAt: String(row.created_at),
+  paidAt: typeof row.paid_at === 'string' ? row.paid_at : undefined,
+  providerReference: typeof row.provider_reference === 'string' ? row.provider_reference : undefined
+});
+
+const loadPlatformSubscriptionPayment = async (paymentId: string): Promise<SubscriptionPayment | undefined> => {
+  const client = adminSupabaseClient();
+  if (!client) return getSubscriptionPayment(paymentId);
+  const { data, error } = await client
+    .from('subscription_payments')
+    .select('*')
+    .eq('id', paymentId)
+    .maybeSingle();
+  if (error) throw new Error('Subscription payment could not be loaded.');
+  return data ? subscriptionPaymentFromRow(data as Record<string, unknown>) : undefined;
+};
+
+const loadPlatformSubscriptionPayments = async (schoolId?: string): Promise<SubscriptionPayment[]> => {
+  const client = adminSupabaseClient();
+  if (!client) return listSubscriptionPayments(schoolId);
+  const result = schoolId
+    ? await client.from('subscription_payments').select('*').eq('school_id', schoolId).order('created_at', { ascending: false })
+    : await client.from('subscription_payments').select('*').order('created_at', { ascending: false });
+  if (result.error) throw new Error('Subscription payments could not be loaded.');
+  return ((result.data || []) as Record<string, unknown>[]).map(subscriptionPaymentFromRow);
+};
+
+const persistPlatformSubscriptionPayment = async (payment: SubscriptionPayment): Promise<void> => {
+  const client = adminSupabaseClient();
+  if (!client) {
+    createSubscriptionPayment(payment);
+    return;
+  }
+  const { error } = await client.from('subscription_payments').insert({
+    id: payment.id,
+    school_id: payment.schoolId,
+    package_name: payment.packageName,
+    provider: payment.provider,
+    billing_cycle: payment.billingCycle,
+    amount: payment.amount,
+    currency: payment.currency,
+    status: payment.status,
+    created_at: payment.createdAt,
+    paid_at: payment.paidAt || null,
+    provider_reference: payment.providerReference || null
+  });
+  if (error) throw new Error('Subscription payment could not be recorded.');
+};
+
+const persistPlatformSubscriptionPaymentUpdate = async (payment: SubscriptionPayment): Promise<void> => {
+  const client = adminSupabaseClient();
+  if (!client) {
+    updateSubscriptionPayment(payment);
+    return;
+  }
+  const { error } = await client
+    .from('subscription_payments')
+    .update({
+      status: payment.status,
+      paid_at: payment.paidAt || null,
+      provider_reference: payment.providerReference || null
+    })
+    .eq('id', payment.id);
+  if (error) throw new Error('Subscription payment status could not be saved.');
+};
+
+const applyVerifiedSubscriptionPayment = async (
+  payment: SubscriptionPayment,
+  providerReference?: string
+): Promise<{ payment: SubscriptionPayment; newlyApplied: boolean }> => {
+  const client = adminSupabaseClient();
+  if (!client) throw new Error('Supabase is required to activate a paid subscription.');
+  const { data, error } = await client.rpc('activate_subscription_payment', {
+    p_payment_id: payment.id,
+    p_provider_reference: providerReference || null
+  });
+  if (error) throw new Error('Payment was verified, but package activation could not be completed.');
+  const updatedPayment = await loadPlatformSubscriptionPayment(payment.id);
+  if (!updatedPayment || updatedPayment.status !== 'paid') {
+    throw new Error('Verified payment could not be applied to this subscription.');
+  }
+  return { payment: updatedPayment, newlyApplied: data === true };
+};
+
+const getPlatformPublicOrigin = (): string => {
+  const configuredOrigin = process.env.FRONTEND_ORIGIN || process.env.RENDER_EXTERNAL_URL;
+  if (!configuredOrigin) throw new Error('Set FRONTEND_ORIGIN or use Render so the payment provider can call the subscription callback.');
+  let parsed: URL;
+  try {
+    parsed = new URL(configuredOrigin);
+  } catch {
+    throw new Error('The platform public URL is invalid.');
+  }
+  if (parsed.protocol !== 'https:' && process.env.NODE_ENV === 'production') {
+    throw new Error('The platform payment callback URL must use HTTPS.');
+  }
+  return parsed.origin;
+};
+
+const getProviderAuthorizationHeader = (
+  provider: CheckoutProvider,
+  token: string
+): string => provider === 'clickpesa' && /^Bearer\s/i.test(token) ? token : `Bearer ${token}`;
+
+const getPesapalIpnId = async (
+  environment: PlatformGatewayConfig['payment_environment'],
+  token: string,
+  callbackUrl: string
+): Promise<string> => {
+  const cacheKey = `${environment}:${callbackUrl}`;
+  const cached = platformIpnCache.get(cacheKey);
+  if (cached) return cached;
+  const baseUrl = getProviderApiBase('pesapal', environment);
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  const listResponse = await fetch(`${baseUrl}/URLSetup/GetIpnList`, {
+    headers,
+    signal: AbortSignal.timeout(15_000)
+  });
+  const listed = await listResponse.json().catch(() => []);
+  if (listResponse.ok && Array.isArray(listed)) {
+    const existing = listed.find((entry: unknown) =>
+      typeof entry === 'object' && entry !== null
+      && (entry as Record<string, unknown>).url === callbackUrl
+      && typeof (entry as Record<string, unknown>).ipn_id === 'string'
+    ) as Record<string, unknown> | undefined;
+    if (existing && typeof existing.ipn_id === 'string') {
+      platformIpnCache.set(cacheKey, existing.ipn_id);
+      return existing.ipn_id;
+    }
+  }
+  const registerResponse = await fetch(`${baseUrl}/URLSetup/RegisterIPN`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: callbackUrl, ipn_notification_type: 'GET' }),
+    signal: AbortSignal.timeout(15_000)
+  });
+  const registered = await registerResponse.json().catch(() => ({})) as Record<string, unknown>;
+  if (!registerResponse.ok || registered.status !== '200' || typeof registered.ipn_id !== 'string') {
+    throw new Error('Pesapal could not register the payment notification URL.');
+  }
+  platformIpnCache.set(cacheKey, registered.ipn_id);
+  return registered.ipn_id;
+};
+
+type ProviderPaymentState = { status: 'pending' | 'paid' | 'failed'; providerReference?: string };
+
+const queryProviderPaymentState = async (
+  payment: SubscriptionPayment,
+  config: PlatformGatewayConfig
+): Promise<ProviderPaymentState> => {
+  if (config.payment_provider !== payment.provider) {
+    throw new Error('The active platform gateway differs from the gateway used for this pending payment.');
+  }
+  if (payment.provider === 'azampay' || payment.provider === 'selcom') {
+    throw new Error(`${getPaymentProviderName(payment.provider)} payment verification is not available yet.`);
+  }
+  const credentials = getSavedPlatformPaymentCredentials(config);
+  const token = await getPlatformGatewayToken(payment.provider, config.payment_environment, credentials);
+  const baseUrl = getProviderApiBase(payment.provider, config.payment_environment);
+  const headers = {
+    Authorization: getProviderAuthorizationHeader(payment.provider, token),
+    Accept: 'application/json'
+  };
+
+  if (payment.provider === 'clickpesa') {
+    const response = await fetch(`${baseUrl}/payments/${encodeURIComponent(payment.id)}`, {
+      headers,
+      signal: AbortSignal.timeout(15_000)
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error('ClickPesa could not confirm the payment status.');
+    const transactions = Array.isArray(body)
+      ? body
+      : Array.isArray((body as Record<string, unknown>)?.items)
+        ? (body as { items: unknown[] }).items
+        : [body];
+    const transaction = transactions.find((item: unknown) =>
+      typeof item === 'object' && item !== null
+      && (item as Record<string, unknown>).orderReference === payment.id
+    ) as Record<string, unknown> | undefined;
+    if (!transaction) return { status: 'pending' };
+    const amount = Number(transaction.collectedAmount);
+    if (transaction.collectedCurrency !== 'TZS' || !Number.isFinite(amount) || amount !== payment.amount) {
+      throw new Error('ClickPesa payment amount or currency does not match this subscription.');
+    }
+    const status = String(transaction.status || '').toUpperCase();
+    return {
+      status: status === 'SUCCESS' || status === 'SETTLED'
+        ? 'paid'
+        : status === 'FAILED'
+          ? 'failed'
+          : 'pending',
+      providerReference: typeof transaction.paymentReference === 'string'
+        ? transaction.paymentReference
+        : undefined
+    };
+  }
+
+  if (payment.provider === 'malipo') {
+    if (!payment.providerReference) return { status: 'pending' };
+    const response = await fetch(`${baseUrl}/payments/check-status/${encodeURIComponent(payment.providerReference)}`, {
+      headers: { ...headers, 'X-Environment': config.payment_environment },
+      signal: AbortSignal.timeout(15_000)
+    });
+    const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+    const result = typeof body.data === 'object' && body.data !== null
+      ? body.data as Record<string, unknown>
+      : body;
+    if (!response.ok || body.success === false) throw new Error('Malipo could not confirm the payment status.');
+    if (result.transactionID !== payment.providerReference) {
+      throw new Error('Malipo returned a different transaction than this subscription.');
+    }
+    const amount = Number(result.amount);
+    if (!Number.isFinite(amount) || amount !== payment.amount) {
+      throw new Error('Malipo payment amount does not match this subscription.');
+    }
+    const status = String(result.status || '').toUpperCase();
+    return {
+      status: status === 'COMPLETED'
+        ? 'paid'
+        : status === 'FAILED' || status === 'CANCELLED'
+          ? 'failed'
+          : 'pending',
+      providerReference: payment.providerReference
+    };
+  }
+
+  if (!payment.providerReference) return { status: 'pending' };
+  const response = await fetch(
+    `${baseUrl}/Transactions/GetTransactionStatus?orderTrackingId=${encodeURIComponent(payment.providerReference)}`,
+    { headers, signal: AbortSignal.timeout(15_000) }
+  );
+  const result = await response.json().catch(() => ({})) as Record<string, unknown>;
+  if (!response.ok || result.status !== '200') throw new Error('Pesapal could not confirm the payment status.');
+  if (result.order_tracking_id !== payment.providerReference || result.merchant_reference !== payment.id) {
+    throw new Error('Pesapal returned a different transaction than this subscription.');
+  }
+  const amount = Number(result.amount);
+  if (result.currency !== 'TZS' || !Number.isFinite(amount) || amount !== payment.amount) {
+    throw new Error('Pesapal payment amount or currency does not match this subscription.');
+  }
+  return {
+    status: Number(result.status_code) === 1
+      ? 'paid'
+      : Number(result.status_code) === 2 || Number(result.status_code) === 3
+        ? 'failed'
+        : 'pending',
+    providerReference: typeof result.confirmation_code === 'string'
+      ? result.confirmation_code
+      : payment.providerReference
+  };
+};
+
+const refreshSubscriptionPaymentStatus = async (payment: SubscriptionPayment): Promise<SubscriptionPayment> => {
+  if (payment.status !== 'pending') return payment;
+  const config = await loadPlatformGatewayConfig();
+  if (!config) throw new Error('Platform payment gateway settings are not configured.');
+  const providerState = await queryProviderPaymentState(payment, config);
+  if (providerState.status === 'paid') {
+    const applied = await applyVerifiedSubscriptionPayment(payment, providerState.providerReference);
+    if (applied.newlyApplied) {
+      await recordPlatformAudit(
+        { email: `${getPaymentProviderName(payment.provider)} payment callback` },
+        'Subscription payment confirmed',
+        `${payment.id} for school ${payment.schoolId} (${payment.packageName}, TZS ${payment.amount.toLocaleString()}) was provider-verified and activated.`
+      );
+    }
+    return applied.payment;
+  }
+  if (providerState.status === 'failed') {
+    const failed = { ...payment, status: 'failed' as const, providerReference: providerState.providerReference || payment.providerReference };
+    await persistPlatformSubscriptionPaymentUpdate(failed);
+    return failed;
+  }
+  return payment;
 };
 
 const normalizedHttpsUrl = (value: unknown, fieldName: string, optional = false): string => {
@@ -546,47 +882,6 @@ const loadSchoolPackageEntitlements = async (client: SupabaseClient<any, any, an
     .maybeSingle();
   const packageName = normalizePackageName((data?.profile as { packageName?: unknown } | null)?.packageName);
   return { packageName, entitlements: getPackageEntitlements(packageName) };
-};
-
-const activateSchoolSubscription = async (
-  client: SupabaseClient<any, any, any>,
-  schoolId: string,
-  payment: SubscriptionPayment
-) => {
-  const { data: schoolRow } = await client
-    .from('schools')
-    .select('profile')
-    .eq('id', schoolId)
-    .maybeSingle();
-  const profile = schoolRow?.profile && typeof schoolRow.profile === 'object'
-    ? schoolRow.profile as Record<string, unknown>
-    : {};
-  const now = new Date();
-  const existingEnd = typeof profile.subscriptionEndsAt === 'string'
-    ? new Date(profile.subscriptionEndsAt)
-    : null;
-  const start = existingEnd && existingEnd > now ? existingEnd : now;
-  const end = new Date(start);
-  if (payment.billingCycle === 'yearly') {
-    end.setFullYear(end.getFullYear() + 1);
-  } else {
-    end.setMonth(end.getMonth() + 1);
-  }
-
-  await client
-    .from('schools')
-    .update({
-      profile: {
-        ...profile,
-        packageName: normalizePackageName(payment.packageName),
-        billingCycle: payment.billingCycle,
-        subscriptionStatus: 'Active',
-        subscriptionActivatedAt: now.toISOString(),
-        subscriptionEndsAt: end.toISOString()
-      },
-      updated_at: now.toISOString()
-    })
-    .eq('id', schoolId);
 };
 
 const isRateLimited = (ip: string) => {
@@ -1825,8 +2120,12 @@ app.get('/api/payments/history/:schoolId', async (request: Request, response: Re
     response.status(403).json({ error: 'Only an authorized owner, administrator, or bursar can view payment history.' });
     return;
   }
-  const history = listSubscriptionPayments(schoolId);
-  response.json({ payments: history });
+  try {
+    const history = await loadPlatformSubscriptionPayments(schoolId);
+    response.json({ payments: history });
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'Payment history could not be loaded.' });
+  }
 });
 
 app.get('/api/payments/overview', async (request: Request, response: Response) => {
@@ -1835,16 +2134,20 @@ app.get('/api/payments/overview', async (request: Request, response: Response) =
     response.status(403).json({ error: 'System owner access required.' });
     return;
   }
-  const payments = listSubscriptionPayments();
-  response.json({
-    payments,
-    totals: {
-      pending: payments.filter(payment => payment.status === 'pending').length,
-      paid: payments.filter(payment => payment.status === 'paid').length,
-      failed: payments.filter(payment => payment.status === 'failed').length,
-      paidAmount: payments.filter(payment => payment.status === 'paid').reduce((sum, payment) => sum + payment.amount, 0)
-    }
-  });
+  try {
+    const payments = await loadPlatformSubscriptionPayments();
+    response.json({
+      payments,
+      totals: {
+        pending: payments.filter(payment => payment.status === 'pending').length,
+        paid: payments.filter(payment => payment.status === 'paid').length,
+        failed: payments.filter(payment => payment.status === 'failed').length,
+        paidAmount: payments.filter(payment => payment.status === 'paid').reduce((sum, payment) => sum + payment.amount, 0)
+      }
+    });
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'Subscription payments could not be loaded.' });
+  }
 });
 
 app.get('/api/system-owner/gateways', async (request: Request, response: Response) => {
@@ -2310,30 +2613,26 @@ app.post('/api/payments/confirm', async (request: Request, response: Response) =
     return;
   }
   const paymentId = typeof request.body?.paymentId === 'string' ? request.body.paymentId.trim() : '';
-  const payment = getSubscriptionPayment(paymentId);
-  if (!payment) {
-    response.status(404).json({ error: 'Payment record not found.' });
-    return;
-  }
-  payment.status = 'paid';
-  payment.paidAt = new Date().toISOString();
-  payment.providerReference = 'manual-owner-confirmation';
-  updateSubscriptionPayment(payment);
-  const client = adminSupabaseClient();
-  if (client) await activateSchoolSubscription(client, payment.schoolId, payment);
   try {
+    const payment = await loadPlatformSubscriptionPayment(paymentId);
+    if (!payment) {
+      response.status(404).json({ error: 'Payment record not found.' });
+      return;
+    }
+    if (payment.status !== 'pending') {
+      response.status(409).json({ error: 'Only pending payments can be manually confirmed.' });
+      return;
+    }
+    const confirmed = await applyVerifiedSubscriptionPayment(payment, 'manual-owner-confirmation');
     await recordPlatformAudit(
       { id: user.id, email: user.email },
       'Subscription payment confirmed',
       `${paymentId} for school ${payment.schoolId} (${payment.packageName}, TZS ${payment.amount.toLocaleString()}) was manually confirmed.`
     );
+    response.json({ payment: confirmed.payment });
   } catch (error) {
-    response.status(502).json({
-      error: `Payment was confirmed, but its audit event could not be saved: ${error instanceof Error ? error.message : 'unknown audit error'}`
-    });
-    return;
+    response.status(502).json({ error: error instanceof Error ? error.message : 'Payment could not be confirmed.' });
   }
-  response.json({ payment });
 });
 
 const resetTokens = new Map<string, { tokenHash: string; expiresAt: number }>();
@@ -2373,7 +2672,12 @@ app.get('/api/subscriptions/reminders', async (request, response) => {
     response.status(403).json({ error: 'System owner access required.' });
     return;
   }
-  response.json({ reminders: listSubscriptionPayments().filter(payment => payment.status === 'pending').map(payment => ({ ...payment, reminder: 'Payment is pending confirmation.' })) });
+  try {
+    const payments = await loadPlatformSubscriptionPayments();
+    response.json({ reminders: payments.filter(payment => payment.status === 'pending').map(payment => ({ ...payment, reminder: 'Payment is pending confirmation.' })) });
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'Subscription reminders could not be loaded.' });
+  }
 });
 
 app.get('/api/payments/receipt/:paymentId', async (request: Request, response: Response) => {
@@ -2382,22 +2686,26 @@ app.get('/api/payments/receipt/:paymentId', async (request: Request, response: R
     response.status(401).json({ error: 'Sign in to view a payment receipt.' });
     return;
   }
-  const payment = getSubscriptionPayment(request.params.paymentId);
-  if (!payment || payment.status !== 'paid') {
-    response.status(404).json({ error: 'A paid payment receipt was not found.' });
-    return;
-  }
-  if (user.user_metadata?.role !== 'system_owner') {
-    const membership = await authenticatedSchoolMembership({
-      ...request,
-      body: { schoolId: payment.schoolId }
-    } as Request, ['owner', 'admin', 'bursar']);
-    if (!membership) {
-      response.status(403).json({ error: 'You do not belong to this payment school.' });
+  try {
+    const payment = await loadPlatformSubscriptionPayment(request.params.paymentId);
+    if (!payment || payment.status !== 'paid') {
+      response.status(404).json({ error: 'A paid payment receipt was not found.' });
       return;
     }
+    if (user.user_metadata?.role !== 'system_owner') {
+      const membership = await authenticatedSchoolMembership({
+        ...request,
+        body: { schoolId: payment.schoolId }
+      } as Request, ['owner', 'admin', 'bursar']);
+      if (!membership) {
+        response.status(403).json({ error: 'You do not belong to this payment school.' });
+        return;
+      }
+    }
+    response.json({ receipt: { receiptNumber: `TSMS-${payment.id.slice(-8).toUpperCase()}`, ...payment } });
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'Payment receipt could not be loaded.' });
   }
-  response.json({ receipt: { receiptNumber: `TSMS-${payment.id.slice(-8).toUpperCase()}`, ...payment } });
 });
 
 app.get('/api/owner/backup', async (request, response) => {
@@ -2450,19 +2758,23 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
   }
   const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
   const packageName = typeof request.body?.packageName === 'string' ? request.body.packageName.trim() : '';
-  const billingCycle = request.body?.billingCycle === 'yearly' ? 'yearly' : 'monthly';
-  const amount = Number(request.body?.amount);
+  const billingCycle = request.body?.billingCycle;
 
   if (schoolId !== membership.schoolId) {
     response.status(403).json({ error: 'Payment belongs to another school.' });
     return;
   }
-
-  if (!schoolId || !packageName || !Number.isFinite(amount) || amount <= 0) {
-    response.status(400).json({ error: 'schoolId, packageName, billingCycle, and a valid amount are required.' });
+  if (!['Starter', 'Growth', 'Enterprise'].includes(packageName)
+    || (billingCycle !== 'monthly' && billingCycle !== 'yearly')) {
+    response.status(400).json({ error: 'Choose a valid subscription package and billing cycle.' });
     return;
   }
 
+  const amount = getSubscriptionPrice(packageName, billingCycle);
+  if (!amount) {
+    response.status(400).json({ error: 'The selected subscription price could not be calculated.' });
+    return;
+  }
   let gatewayConfig: PlatformGatewayConfig | undefined;
   try {
     gatewayConfig = await loadPlatformGatewayConfig();
@@ -2470,83 +2782,272 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
     response.status(502).json({ error: error instanceof Error ? error.message : 'Platform payment settings could not be loaded.' });
     return;
   }
-
-  let platformApiKey = process.env.CLICKPESA_API_KEY || '';
-  let platformClientId = gatewayConfig?.payment_client_id || process.env.CLICKPESA_CLIENT_ID || '';
-  try {
-    if (gatewayConfig?.payment_provider && gatewayConfig.payment_provider !== 'clickpesa') {
-      response.status(409).json({ error: 'This provider is saved for connection testing only; subscription checkout is not enabled for it yet.' });
-      return;
-    }
-    if (gatewayConfig?.payment_api_key_encrypted) {
-      const credentials = getSavedPlatformPaymentCredentials(gatewayConfig);
-      platformApiKey = credentials.apiKey || platformApiKey;
-      platformClientId = credentials.clientId || platformClientId;
-    }
-  } catch (error) {
-    response.status(503).json({ error: error instanceof Error ? error.message : 'Platform payment credentials are unavailable.' });
+  if (!gatewayConfig?.payment_api_key_encrypted) {
+    response.status(409).json({ error: 'The platform subscription payment gateway is not configured.' });
     return;
   }
-  const platformMerchantId = gatewayConfig?.payment_merchant_id || process.env.CLICKPESA_MERCHANT_ID;
-  const checkoutUrl = gatewayConfig?.payment_checkout_url || process.env.CLICKPESA_CHECKOUT_URL;
-  const clientId = platformClientId;
-  const webhookUrl = gatewayConfig?.payment_webhook_url || process.env.CLICKPESA_WEBHOOK_URL || '';
+  const provider = gatewayConfig.payment_provider;
+  if (provider === 'azampay' || provider === 'selcom') {
+    response.status(409).json({ error: `${getPaymentProviderName(provider)} subscription checkout is not available yet. Choose ClickPesa, Pesapal, or Malipo by Tunzaa.` });
+    return;
+  }
 
-  if (!platformMerchantId || !platformApiKey) {
-    response.status(409).json({ error: 'Platform subscription payment provider is not configured.' });
+  let credentials: PaymentCredentials;
+  let token: string;
+  let publicOrigin = '';
+  try {
+    credentials = getSavedPlatformPaymentCredentials(gatewayConfig);
+    token = await getPlatformGatewayToken(provider, gatewayConfig.payment_environment, credentials);
+    if (provider === 'clickpesa' || provider === 'pesapal') publicOrigin = getPlatformPublicOrigin();
+  } catch (error) {
+    response.status(503).json({ error: error instanceof Error ? error.message : 'Payment gateway authentication failed.' });
+    return;
+  }
+
+  const { data: schoolData, error: schoolLoadError } = await membership.client
+    .from('schools')
+    .select('profile')
+    .eq('id', schoolId)
+    .maybeSingle();
+  if (schoolLoadError || !schoolData) {
+    response.status(502).json({ error: 'School billing contact details could not be loaded.' });
+    return;
+  }
+  const profile = schoolData.profile && typeof schoolData.profile === 'object'
+    ? schoolData.profile as Record<string, unknown>
+    : {};
+  const email = membership.user.email
+    || (typeof profile.headEmail === 'string' ? profile.headEmail.trim() : '');
+  const customerName = typeof membership.user.user_metadata?.full_name === 'string'
+    ? membership.user.user_metadata.full_name
+    : typeof profile.headOfSchool === 'string'
+      ? profile.headOfSchool
+      : typeof profile.name === 'string' ? profile.name : schoolId;
+  const suppliedPhone = typeof request.body?.phoneNumber === 'string' ? request.body.phoneNumber : '';
+  const phone = normalizeContacts(suppliedPhone)[0] || '';
+  if (provider === 'malipo' && !phone) {
+    response.status(400).json({ error: 'Enter a valid Tanzania mobile number for the Malipo payment prompt.' });
+    return;
+  }
+  if (provider === 'pesapal' && !email && !phone) {
+    response.status(400).json({ error: 'Pesapal requires a school billing email address or phone number.' });
     return;
   }
 
   const payment: SubscriptionPayment = {
-    id: `pay_${crypto.randomUUID()}`,
+    id: `pay${crypto.randomBytes(8).toString('hex')}`,
     schoolId,
     packageName,
+    provider,
     billingCycle,
-    amount: Math.round(amount),
+    amount,
     currency: 'TZS',
     status: 'pending',
     createdAt: new Date().toISOString()
   };
-  createSubscriptionPayment(payment);
-
-  if (!checkoutUrl) {
-    response.status(202).json({
-      payment,
-      status: 'pending',
-      message: 'Payment record created. Configure CLICKPESA_CHECKOUT_URL to redirect to live checkout.'
-    });
+  try {
+    await persistPlatformSubscriptionPayment(payment);
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'Subscription payment could not be recorded.' });
     return;
   }
 
   try {
-    const providerResponse = await fetch(checkoutUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${platformApiKey}`,
-        'X-Client-Id': clientId
-      },
-      body: JSON.stringify({
-        merchant_id: platformMerchantId,
-        amount: payment.amount,
-        currency: payment.currency,
-        reference: payment.id,
-        description: `${payment.packageName} ${payment.billingCycle} subscription`,
-        callback_url: webhookUrl
-      })
-    });
-    const providerBody = await providerResponse.json().catch(() => ({}));
-    if (!providerResponse.ok) {
-      payment.status = 'failed';
-      updateSubscriptionPayment(payment);
-      response.status(502).json({ error: 'ClickPesa checkout request failed.' });
+    if (provider === 'clickpesa') {
+      const callbackUrl = new URL('/api/payments/webhook', publicOrigin).toString();
+      const providerResponse = await fetch(`${getProviderApiBase(provider, gatewayConfig.payment_environment)}/checkout-link/generate-checkout-url`, {
+        method: 'POST',
+        headers: {
+          Authorization: getProviderAuthorizationHeader(provider, token),
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: JSON.stringify({
+          totalPrice: String(payment.amount),
+          orderReference: payment.id,
+          orderCurrency: payment.currency,
+          customerName,
+          ...(email ? { customerEmail: email } : {}),
+          ...(phone ? { customerPhone: phone } : {}),
+          description: `${payment.packageName} ${payment.billingCycle} subscription`,
+          callbackUrl
+        }),
+        signal: AbortSignal.timeout(20_000)
+      });
+      const providerBody = await providerResponse.json().catch(() => ({})) as Record<string, unknown>;
+      if (!providerResponse.ok || typeof providerBody.checkoutLink !== 'string') {
+        payment.status = 'failed';
+        await persistPlatformSubscriptionPaymentUpdate(payment);
+        response.status(502).json({ error: 'ClickPesa could not create the hosted checkout. Confirm Hosted Checkout is enabled for its platform application.' });
+        return;
+      }
+      response.status(201).json({
+        payment,
+        provider,
+        checkoutUrl: providerBody.checkoutLink,
+        message: 'Hosted checkout is ready. Package access will update after ClickPesa confirms payment.'
+      });
       return;
     }
-    response.status(201).json({ payment, checkoutUrl: providerBody?.checkout_url || providerBody?.payment_url });
+
+    if (provider === 'pesapal') {
+      const callbackUrl = new URL(`/api/payments/pesapal/return?reference=${encodeURIComponent(payment.id)}`, publicOrigin).toString();
+      const notificationUrl = new URL('/api/payments/pesapal/ipn', publicOrigin).toString();
+      const notificationId = await getPesapalIpnId(gatewayConfig.payment_environment, token, notificationUrl);
+      const baseUrl = getProviderApiBase(provider, gatewayConfig.payment_environment);
+      const splitName = customerName.trim().split(/\s+/);
+      const providerResponse = await fetch(`${baseUrl}/Transactions/SubmitOrderRequest`, {
+        method: 'POST',
+        headers: {
+          Authorization: getProviderAuthorizationHeader(provider, token),
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: JSON.stringify({
+          id: payment.id,
+          currency: payment.currency,
+          amount: payment.amount,
+          description: `${payment.packageName} ${payment.billingCycle} subscription`,
+          callback_url: callbackUrl,
+          notification_id: notificationId,
+          billing_address: {
+            ...(email ? { email_address: email } : {}),
+            ...(phone ? { phone_number: phone } : {}),
+            country_code: 'TZ',
+            first_name: splitName[0] || 'School',
+            ...(splitName.length > 1 ? { last_name: splitName.slice(1).join(' ') } : {})
+          }
+        }),
+        signal: AbortSignal.timeout(20_000)
+      });
+      const providerBody = await providerResponse.json().catch(() => ({})) as Record<string, unknown>;
+      if (!providerResponse.ok || providerBody.status !== '200'
+        || typeof providerBody.order_tracking_id !== 'string' || typeof providerBody.redirect_url !== 'string') {
+        payment.status = 'failed';
+        await persistPlatformSubscriptionPaymentUpdate(payment);
+        response.status(502).json({ error: 'Pesapal could not create this checkout order.' });
+        return;
+      }
+      payment.providerReference = providerBody.order_tracking_id;
+      await persistPlatformSubscriptionPaymentUpdate(payment);
+      response.status(201).json({
+        payment,
+        provider,
+        checkoutUrl: providerBody.redirect_url,
+        message: 'Pesapal checkout is ready. Package access will update after Pesapal confirms payment.'
+      });
+      return;
+    }
+
+    const providerResponse = await fetch(`${getProviderApiBase(provider, gatewayConfig.payment_environment)}/payments/initiate-payment`, {
+      method: 'POST',
+      headers: {
+        Authorization: getProviderAuthorizationHeader(provider, token),
+        'X-Environment': gatewayConfig.payment_environment,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify({
+        customer_msisdn: phone,
+        amount: String(payment.amount),
+        reference: payment.id
+      }),
+      signal: AbortSignal.timeout(20_000)
+    });
+    const providerBody = await providerResponse.json().catch(() => ({})) as Record<string, unknown>;
+    if (!providerResponse.ok || providerBody.success !== true || typeof providerBody.transactionID !== 'string') {
+      payment.status = 'failed';
+      await persistPlatformSubscriptionPaymentUpdate(payment);
+      response.status(502).json({ error: 'Malipo could not start the mobile-money payment prompt.' });
+      return;
+    }
+    payment.providerReference = providerBody.transactionID;
+    await persistPlatformSubscriptionPaymentUpdate(payment);
+    response.status(201).json({
+      payment,
+      provider,
+      message: `Payment prompt sent to ${phone}. Complete it on your phone; package access will update after Malipo confirms payment.`
+    });
+  } catch (error) {
+    response.status(502).json({
+      error: error instanceof Error ? error.message : 'The subscription checkout could not be started. Check payment history before retrying.'
+    });
+  }
+});
+
+app.get('/api/payments/status/:paymentId', async (request: Request, response: Response) => {
+  try {
+    let payment = await loadPlatformSubscriptionPayment(request.params.paymentId);
+    if (!payment) {
+      response.status(404).json({ error: 'Subscription payment was not found.' });
+      return;
+    }
+    const membership = await authenticatedSchoolMembership({
+      ...request,
+      body: { schoolId: payment.schoolId }
+    } as Request, ['owner', 'admin', 'bursar']);
+    if (!membership) {
+      response.status(403).json({ error: 'You cannot view this school payment.' });
+      return;
+    }
+    payment = await refreshSubscriptionPaymentStatus(payment);
+    response.json({ payment });
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'Payment status could not be refreshed.' });
+  }
+});
+
+app.get('/api/payments/pesapal/ipn', async (request: Request, response: Response) => {
+  const trackingId = typeof request.query.OrderTrackingId === 'string' ? request.query.OrderTrackingId : '';
+  const merchantReference = typeof request.query.OrderMerchantReference === 'string' ? request.query.OrderMerchantReference : '';
+  const notificationType = typeof request.query.OrderNotificationType === 'string' ? request.query.OrderNotificationType : '';
+  try {
+    const payment = merchantReference ? await loadPlatformSubscriptionPayment(merchantReference) : undefined;
+    if (!payment || payment.provider !== 'pesapal' || !trackingId
+      || (payment.providerReference && payment.providerReference !== trackingId)) {
+      response.status(404).json({ error: 'Pesapal payment notification did not match a pending subscription.' });
+      return;
+    }
+    if (!payment.providerReference) {
+      payment.providerReference = trackingId;
+      await persistPlatformSubscriptionPaymentUpdate(payment);
+    }
+    await refreshSubscriptionPaymentStatus(payment);
+    response.json({
+      orderNotificationType: notificationType,
+      orderTrackingId: trackingId,
+      orderMerchantReference: merchantReference,
+      status: 200
+    });
   } catch {
-    payment.status = 'failed';
-    updateSubscriptionPayment(payment);
-    response.status(502).json({ error: 'ClickPesa could not be reached.' });
+    response.status(500).json({
+      orderNotificationType: notificationType,
+      orderTrackingId: trackingId,
+      orderMerchantReference: merchantReference,
+      status: 500
+    });
+  }
+});
+
+app.get('/api/payments/pesapal/return', async (request: Request, response: Response) => {
+  const paymentId = typeof request.query.reference === 'string' ? request.query.reference : '';
+  const trackingId = typeof request.query.OrderTrackingId === 'string' ? request.query.OrderTrackingId : '';
+  try {
+    const payment = paymentId ? await loadPlatformSubscriptionPayment(paymentId) : undefined;
+    if (!payment || payment.provider !== 'pesapal' || !trackingId
+      || (payment.providerReference && payment.providerReference !== trackingId)) {
+      response.status(400).send('This Pesapal return does not match a subscription payment.');
+      return;
+    }
+    if (!payment.providerReference) {
+      payment.providerReference = trackingId;
+      await persistPlatformSubscriptionPaymentUpdate(payment);
+    }
+    const updatedPayment = await refreshSubscriptionPaymentStatus(payment);
+    const status = updatedPayment.status === 'paid' ? 'paid' : updatedPayment.status === 'failed' ? 'failed' : 'pending';
+    response.redirect(303, `${getPlatformPublicOrigin()}/?subscriptionPayment=${encodeURIComponent(payment.id)}&subscriptionStatus=${status}`);
+  } catch {
+    response.status(502).send('Pesapal payment status could not be verified yet. Return to the app and refresh payment history.');
   }
 });
 
@@ -2876,36 +3377,46 @@ app.post('/api/payments/fee-checkout', async (request: Request, response: Respon
 });
 
 app.post('/api/payments/webhook', async (request: Request, response: Response) => {
-  const signature = request.header('x-clickpesa-signature') || '';
-  let platformConfig: PlatformGatewayConfig | undefined;
-  try {
-    platformConfig = await loadPlatformGatewayConfig();
-  } catch {
-    response.status(502).json({ error: 'Platform webhook settings could not be loaded.' });
-    return;
-  }
-  let webhookSecret = process.env.CLICKPESA_WEBHOOK_SECRET || process.env.CLICKPESA_CHECKSUM_SECRET;
-  try {
-    if (platformConfig?.payment_webhook_secret_encrypted) {
-      webhookSecret = decryptPlatformSecret(platformConfig.payment_webhook_secret_encrypted);
-    }
-  } catch {
-    response.status(503).json({ error: 'Platform webhook credentials are unavailable.' });
-    return;
-  }
   const rawBody = Buffer.isBuffer(request.body) ? request.body : Buffer.from(JSON.stringify(request.body || {}));
+  let payload: {
+    reference?: string;
+    status?: string;
+    provider_reference?: string;
+    data?: Record<string, unknown>;
+  };
+  try {
+    payload = JSON.parse(rawBody.toString('utf8')) as typeof payload;
+  } catch {
+    response.status(400).json({ error: 'Payment webhook body is not valid JSON.' });
+    return;
+  }
 
-  if (webhookSecret) {
-    const expectedSignature = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
-    const hasValidLength = signature.length === expectedSignature.length;
-    if (!hasValidLength || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature))) {
-      response.status(401).json({ error: 'Invalid webhook signature.' });
+  if (payload.reference?.startsWith('fee_') && supabaseUrl && supabaseSecretKey) {
+    const signature = request.header('x-clickpesa-signature') || '';
+    let platformConfig: PlatformGatewayConfig | undefined;
+    try {
+      platformConfig = await loadPlatformGatewayConfig();
+    } catch {
+      response.status(502).json({ error: 'Platform webhook settings could not be loaded.' });
       return;
     }
-  }
-
-  const payload = JSON.parse(rawBody.toString('utf8')) as { reference?: string; status?: string; provider_reference?: string };
-  if (payload.reference?.startsWith('fee_') && supabaseUrl && supabaseSecretKey) {
+    let webhookSecret = process.env.CLICKPESA_WEBHOOK_SECRET || process.env.CLICKPESA_CHECKSUM_SECRET;
+    try {
+      if (platformConfig?.payment_webhook_secret_encrypted) {
+        webhookSecret = decryptPlatformSecret(platformConfig.payment_webhook_secret_encrypted);
+      }
+    } catch {
+      response.status(503).json({ error: 'Platform webhook credentials are unavailable.' });
+      return;
+    }
+    if (webhookSecret) {
+      const expectedSignature = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
+      const hasValidLength = signature.length === expectedSignature.length;
+      if (!hasValidLength || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature))) {
+        response.status(401).json({ error: 'Invalid webhook signature.' });
+        return;
+      }
+    }
     const client = createClient(supabaseUrl, supabaseSecretKey, {
       auth: { autoRefreshToken: false, persistSession: false }
     });
@@ -3031,36 +3542,19 @@ app.post('/api/payments/webhook', async (request: Request, response: Response) =
     return;
   }
 
-  const payment = payload.reference ? getSubscriptionPayment(payload.reference) : undefined;
-  if (!payment) {
-    response.status(404).json({ error: 'Payment reference not found.' });
-    return;
-  }
-
-  const alreadyPaid = payment.status === 'paid';
-  if (payload.status === 'paid' || payload.status === 'successful' || payload.status === 'success') {
-    payment.status = 'paid';
-    payment.paidAt = new Date().toISOString();
-    payment.providerReference = payload.provider_reference;
-  } else if (payload.status === 'failed' || payload.status === 'cancelled') {
-    payment.status = 'failed';
-  }
-  updateSubscriptionPayment(payment);
-  if (payment.status === 'paid') {
-    const client = adminSupabaseClient();
-    if (client) await activateSchoolSubscription(client, payment.schoolId, payment);
-    if (!alreadyPaid) {
-      try {
-        await recordPlatformAudit(
-          { email: 'ClickPesa webhook' },
-          'Subscription payment confirmed',
-          `${payment.id} for school ${payment.schoolId} (${payment.packageName}, TZS ${payment.amount.toLocaleString()}) was confirmed by the gateway.`
-        );
-      } catch {
-        response.status(502).json({ error: 'Payment confirmation was applied, but the audit event could not be saved.' });
-        return;
-      }
+  try {
+    const paymentReference = typeof payload.data?.orderReference === 'string'
+      ? payload.data.orderReference
+      : payload.reference;
+    const payment = paymentReference ? await loadPlatformSubscriptionPayment(paymentReference) : undefined;
+    if (!payment || payment.provider !== 'clickpesa') {
+      response.status(404).json({ error: 'Payment reference not found.' });
+      return;
     }
+    await refreshSubscriptionPaymentStatus(payment);
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'ClickPesa payment status could not be verified.' });
+    return;
   }
   response.status(204).send();
 });

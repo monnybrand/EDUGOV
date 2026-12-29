@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getPackageEntitlements, hasEntitlement, normalizePackageName } from '../src/lib/packages.ts';
+import { getPackageEntitlements, getSubscriptionPrice, hasEntitlement, normalizePackageName } from '../src/lib/packages.ts';
 
 test('Starter entitlements are restricted to core modules', () => {
   const starter = getPackageEntitlements('Starter');
@@ -33,4 +33,11 @@ test('Enterprise has all modules and unlimited seats and SMS', () => {
   assert.equal(enterprise.smsQuota, null);
   assert.equal(normalizePackageName('unknown'), 'Starter');
   assert.equal(enterprise.entitlements.length, 9);
+});
+
+test('subscription prices match package and billing-cycle totals', () => {
+  assert.equal(getSubscriptionPrice('Growth', 'monthly'), 95000);
+  assert.equal(getSubscriptionPrice('Enterprise', 'yearly'), 1944000);
+  assert.equal(getSubscriptionPrice('unknown', 'monthly'), undefined);
+  assert.equal(getSubscriptionPrice('Starter', 'weekly'), undefined);
 });

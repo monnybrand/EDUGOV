@@ -7,6 +7,7 @@ export type SubscriptionPayment = {
   id: string;
   schoolId: string;
   packageName: string;
+  provider: 'clickpesa' | 'pesapal' | 'malipo' | 'azampay' | 'selcom';
   billingCycle: 'monthly' | 'yearly';
   amount: number;
   currency: 'TZS';
@@ -512,6 +513,7 @@ export const listSubscriptionPayments = (schoolId?: string): SubscriptionPayment
     id: String(row.id),
     schoolId: String(row.school_id),
     packageName: String(row.package_name),
+    provider: (row.provider || 'clickpesa') as SubscriptionPayment['provider'],
     billingCycle: row.billing_cycle as SubscriptionPayment['billingCycle'],
     amount: Number(row.amount),
     currency: 'TZS',
@@ -528,9 +530,9 @@ export const getSubscriptionPayment = (paymentId: string): SubscriptionPayment |
 export const createSubscriptionPayment = (payment: SubscriptionPayment): void => {
   database.prepare(`
     INSERT INTO subscription_payments
-      (id, school_id, package_name, billing_cycle, amount, currency, status, created_at, paid_at, provider_reference)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(payment.id, payment.schoolId, payment.packageName, payment.billingCycle, payment.amount,
+      (id, school_id, package_name, provider, billing_cycle, amount, currency, status, created_at, paid_at, provider_reference)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(payment.id, payment.schoolId, payment.packageName, payment.provider || 'clickpesa', payment.billingCycle, payment.amount,
     payment.currency, payment.status, payment.createdAt, payment.paidAt || null, payment.providerReference || null);
 };
 
@@ -552,7 +554,8 @@ export const restoreDatabaseBackup = (backup: DatabaseBackup): void => {
   const schoolIds = new Set(backup.snapshots.map(snapshot => snapshot.school.id));
   if (schoolIds.size !== backup.snapshots.length) throw new Error('Backup contains duplicate school ids.');
   backup.subscriptionPayments.forEach(payment => {
-    if (!payment.id || !payment.schoolId || !payment.packageName || !Number.isInteger(payment.amount) || payment.amount <= 0 ||
+    if (!payment.id || !payment.schoolId || !payment.packageName || (payment.provider && !['clickpesa', 'pesapal', 'malipo', 'azampay', 'selcom'].includes(payment.provider)) ||
+      !Number.isInteger(payment.amount) || payment.amount <= 0 ||
       !['monthly', 'yearly'].includes(payment.billingCycle) || !['pending', 'paid', 'failed'].includes(payment.status)) {
       throw new Error(`Subscription payment ${payment.id || '(unknown)'} is invalid.`);
     }

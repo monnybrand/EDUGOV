@@ -2,13 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Clock3, CreditCard, Landmark, MessageSquare, Smartphone, ArrowRight, Download } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
-import { normalizePackageName } from '../../lib/packages';
+import { getSubscriptionPrice, PACKAGE_MONTHLY_PRICES, normalizePackageName } from '../../lib/packages';
 
-const packagePrices = {
-  Starter: 50000,
-  Growth: 95000,
-  Enterprise: 180000
-};
+const packagePrices = PACKAGE_MONTHLY_PRICES;
 
 const packageFeatures = {
   Starter: ['Student directory', 'Fee tracking', 'Manual payments', 'Basic reporting', '1 admin seat', '50 staff seats'],
@@ -19,6 +15,7 @@ const packageFeatures = {
 type PaymentRecord = {
   id: string;
   packageName: string;
+  provider?: string;
   billingCycle: 'monthly' | 'yearly';
   amount: number;
   status: 'pending' | 'paid' | 'failed';
@@ -31,6 +28,8 @@ export const SubscriptionScreen: React.FC = () => {
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [isStartingPayment, setIsStartingPayment] = useState(false);
+  const [paymentPhone, setPaymentPhone] = useState('');
+  const [paymentStatusError, setPaymentStatusError] = useState('');
 
   useEffect(() => {
     const schoolId = currentUser?.schoolId;
@@ -55,9 +54,7 @@ export const SubscriptionScreen: React.FC = () => {
   const packageName = selectedPackage;
   const currentMonthlyPrice = packagePrices[currentPackageName];
   const monthlyPrice = packagePrices[selectedPackage];
-  const amountDue = billingCycle === 'yearly'
-    ? Math.round(monthlyPrice * 12 * 0.9)
-    : monthlyPrice;
+  const amountDue = getSubscriptionPrice(packageName, billingCycle) || 0;
   const [trialEndsOn] = useState(() => {
     const key = `sims-trial-start-${currentUser?.schoolId || 'unassigned'}`;
     const savedStart = window.localStorage.getItem(key);
@@ -68,6 +65,37 @@ export const SubscriptionScreen: React.FC = () => {
     return end;
   });
   const daysRemaining = Math.max(0, Math.ceil((trialEndsOn.getTime() - Date.now()) / (24 * 60 * 60 * 1000)));
+
+  const refreshPaymentStatus = async (paymentId: string) => {
+    const currentPayment = payments.find(payment => payment.id === paymentId);
+    try {
+      const response = await apiFetch(`/api/payments/status/${encodeURIComponent(paymentId)}`);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Payment status could not be checked.');
+      setPaymentStatusError('');
+      setPayments(previous => previous.map(payment => payment.id === paymentId ? data.payment : payment));
+      if (currentPayment?.status === 'pending' && data.payment?.status === 'paid') {
+        addNotification({
+          title: 'Subscription payment confirmed',
+          message: `${data.payment.packageName} is active for your school.`,
+          type: 'success'
+        });
+        window.setTimeout(() => window.location.reload(), 900);
+      }
+    } catch (error) {
+      setPaymentStatusError(error instanceof Error ? error.message : 'Payment status could not be checked.');
+    }
+  };
+
+  const pendingPaymentIds = payments.filter(payment => payment.status === 'pending').map(payment => payment.id).join('|');
+  useEffect(() => {
+    if (!pendingPaymentIds) return;
+    const checkPendingPayments = () => {
+      pendingPaymentIds.split('|').forEach(paymentId => void refreshPaymentStatus(paymentId));
+    };
+    const timer = window.setInterval(checkPendingPayments, 12_000);
+    return () => window.clearInterval(timer);
+  }, [pendingPaymentIds]);
 
   const requestPayment = () => {
     addNotification({
@@ -85,7 +113,7 @@ export const SubscriptionScreen: React.FC = () => {
     });
   };
 
-  const payWithClickPesa = async () => {
+  const startSubscriptionPayment = async () => {
     setIsStartingPayment(true);
     try {
       const response = await apiFetch('/api/payments/checkout', {
@@ -95,22 +123,22 @@ export const SubscriptionScreen: React.FC = () => {
           schoolId: currentUser?.schoolId,
           packageName,
           billingCycle,
-          amount: amountDue
+          phoneNumber: paymentPhone
         })
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Checkout failed');
       setPayments(prev => [data.payment, ...prev]);
       if (data.checkoutUrl) window.location.assign(data.checkoutUrl);
       addNotification({
-        title: 'Payment started',
-        message: `${packageName} ${billingCycle} payment of TZS ${amountDue.toLocaleString()} is pending.`,
+        title: data.provider === 'malipo' ? 'Payment prompt sent' : 'Payment started',
+        message: data.message || `${packageName} ${billingCycle} payment of TZS ${amountDue.toLocaleString()} is pending.`,
         type: 'success'
       });
     } catch (error) {
       addNotification({
         title: 'Payment could not start',
-        message: error instanceof Error ? error.message : 'Configure ClickPesa and try again.',
+        message: error instanceof Error ? error.message : 'The subscription payment could not be started.',
         type: 'warning'
       });
     } finally {
@@ -151,7 +179,7 @@ export const SubscriptionScreen: React.FC = () => {
         <div className="bg-white border border-slate-200 rounded-2xl p-5">
           <CheckCircle2 className="w-5 h-5 text-emerald-600" />
           <p className="mt-4 text-xs font-semibold text-slate-600">Current package</p>
-          <p className="mt-1 text-xl font-black text-slate-900">{packageName}</p>
+          <p className="mt-1 text-xl font-black text-slate-900">{currentPackageName}</p>
           <p className="mt-1 text-[11px] text-slate-500">TZS {currentMonthlyPrice.toLocaleString()} per month</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-5">
@@ -213,7 +241,18 @@ export const SubscriptionScreen: React.FC = () => {
           <button type="button" onClick={requestPayment} className="mt-5 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">
             <MessageSquare className="w-4 h-4" /> Request payment instructions
           </button>
-          <button type="button" onClick={payWithClickPesa} disabled={isStartingPayment} className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-60">
+          <label className="mt-4 block text-xs font-semibold text-slate-700">Mobile number
+            <input
+              type="tel"
+              inputMode="tel"
+              value={paymentPhone}
+              onChange={event => setPaymentPhone(event.target.value)}
+              className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white"
+              placeholder="+255 7XX XXX XXX (required for Malipo)"
+            />
+          </label>
+          {paymentStatusError && <p role="status" className="mt-3 text-xs text-amber-700">{paymentStatusError}</p>}
+          <button type="button" onClick={startSubscriptionPayment} disabled={isStartingPayment} className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-60">
             <CreditCard className="w-4 h-4" /> Pay System Subscription
             <ArrowRight className="w-4 h-4" />
           </button>
@@ -243,6 +282,7 @@ export const SubscriptionScreen: React.FC = () => {
               <thead className="bg-slate-50">
                 <tr>
                   <th className="px-3 py-2 font-semibold text-slate-600">Package</th>
+                  <th className="px-3 py-2 font-semibold text-slate-600">Provider</th>
                   <th className="px-3 py-2 font-semibold text-slate-600">Cycle</th>
                   <th className="px-3 py-2 font-semibold text-slate-600">Amount</th>
                   <th className="px-3 py-2 font-semibold text-slate-600">Status</th>
@@ -253,11 +293,15 @@ export const SubscriptionScreen: React.FC = () => {
                 {payments.map(payment => (
                   <tr key={payment.id} className="border-t border-slate-200">
                     <td className="px-3 py-2 font-semibold text-slate-900">{payment.packageName}</td>
+                    <td className="px-3 py-2 capitalize text-slate-600">{payment.provider || 'clickpesa'}</td>
                     <td className="px-3 py-2 text-slate-600">{payment.billingCycle}</td>
                     <td className="px-3 py-2 font-mono text-slate-800">TZS {payment.amount.toLocaleString()}</td>
                     <td className="px-3 py-2 capitalize text-slate-700">{payment.status}</td>
                     <td className="px-3 py-2 text-slate-600">{new Date(payment.createdAt).toLocaleDateString()}</td>
-                    <td className="px-3 py-2">{payment.status === 'paid' && <button type="button" onClick={() => downloadReceipt(payment.id)} className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700"><Download className="w-3 h-3" /> Receipt</button>}</td>
+                    <td className="px-3 py-2">
+                      {payment.status === 'pending' && <button type="button" onClick={() => void refreshPaymentStatus(payment.id)} className="text-[10px] font-bold text-blue-700">Check status</button>}
+                      {payment.status === 'paid' && <button type="button" onClick={() => downloadReceipt(payment.id)} className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700"><Download className="w-3 h-3" /> Receipt</button>}
+                    </td>
                   </tr>
                 ))}
               </tbody>

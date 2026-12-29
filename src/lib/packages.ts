@@ -1,4 +1,18 @@
 export type PackageName = 'Starter' | 'Growth' | 'Enterprise';
+export type BillingCycle = 'monthly' | 'yearly';
+
+export const PACKAGE_MONTHLY_PRICES: Record<PackageName, number> = {
+  Starter: 50_000,
+  Growth: 95_000,
+  Enterprise: 180_000
+};
+
+export const getSubscriptionPrice = (packageName: unknown, billingCycle: unknown): number | undefined => {
+  const packageEntry = Object.entries(PACKAGE_MONTHLY_PRICES).find(([name]) => name === packageName);
+  if (!packageEntry || (billingCycle !== 'monthly' && billingCycle !== 'yearly')) return undefined;
+  const monthlyPrice = packageEntry[1];
+  return billingCycle === 'yearly' ? Math.round(monthlyPrice * 12 * 0.9) : monthlyPrice;
+};
 
 export type Entitlement =
   | 'studentDirectory'
