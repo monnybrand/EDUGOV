@@ -70,6 +70,10 @@ export interface SchoolInfo {
   packageName?: PackageName;
   billingCycle?: 'monthly' | 'yearly';
   subscriptionStatus?: string;
+  createdAt?: string;
+  trialEndsAt?: string;
+  trialStatus?: string;
+  trialDaysCarriedOver?: number;
   subscriptionActivatedAt?: string;
   subscriptionEndsAt?: string;
   registrationNumber?: string;

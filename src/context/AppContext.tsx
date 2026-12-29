@@ -668,7 +668,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : role);
     const { data: school, error: schoolError } = await supabase
       .from('schools')
-      .select('profile')
+      .select('profile, created_at')
       .eq('id', membership.school_id)
       .maybeSingle();
     if (schoolError) {
@@ -682,10 +682,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const schoolProfile = school?.profile;
     const schoolName = typeof schoolProfile?.name === 'string' ? schoolProfile.name : membership.school_id;
+    const schoolCreatedAt = typeof school?.created_at === 'string' ? school.created_at : undefined;
+    const trialEndsAt = typeof schoolProfile?.trialEndsAt === 'string'
+      ? schoolProfile.trialEndsAt
+      : schoolCreatedAt
+        ? new Date(new Date(schoolCreatedAt).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
+        : undefined;
     setSchool({
       ...INITIAL_SCHOOL,
       ...(schoolProfile || {}),
       packageName: normalizePackageName(schoolProfile?.packageName),
+      createdAt: schoolCreatedAt,
+      trialEndsAt,
       id: membership.school_id,
       name: schoolName
     });
@@ -876,6 +884,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: schoolId.trim(),
       name: schoolName.trim(),
       packageName: 'Starter',
+      createdAt: new Date().toISOString(),
+      trialEndsAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
       status: 'Active'
     });
     resetNavigation('dashboard');

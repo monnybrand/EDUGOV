@@ -104,10 +104,17 @@ export const SubscriptionScreen: React.FC = () => {
   const subscriptionDaysRemaining = subscriptionEndDate
     ? Math.max(0, Math.ceil((subscriptionEndDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)))
     : 0;
-  const estimateStartDate = subscriptionEndDate && subscriptionEndDate > now ? subscriptionEndDate : now;
-  const estimatedEndDate = getSubscriptionEndDate(estimateStartDate, billingCycle);
-  const estimatedDaysRemaining = Math.max(0, Math.ceil((estimatedEndDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)));
   const [trialEndsOn] = useState(() => {
+    if (typeof school.trialEndsAt === 'string') {
+      const savedTrialEnd = new Date(school.trialEndsAt);
+      if (Number.isFinite(savedTrialEnd.getTime())) return savedTrialEnd;
+    }
+    if (typeof school.createdAt === 'string') {
+      const createdAt = new Date(school.createdAt);
+      if (Number.isFinite(createdAt.getTime())) {
+        return new Date(createdAt.getTime() + 30 * 24 * 60 * 60 * 1000);
+      }
+    }
     const key = `sims-trial-start-${currentUser?.schoolId || 'unassigned'}`;
     const savedStart = window.localStorage.getItem(key);
     const start = savedStart ? new Date(savedStart) : new Date();
@@ -117,6 +124,14 @@ export const SubscriptionScreen: React.FC = () => {
     return end;
   });
   const daysRemaining = Math.max(0, Math.ceil((trialEndsOn.getTime() - Date.now()) / (24 * 60 * 60 * 1000)));
+  const trialRemainingDaysAtPurchase = Math.max(0, Math.ceil((trialEndsOn.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)));
+  const estimateStartDate = subscriptionEndDate && subscriptionEndDate > now
+    ? subscriptionEndDate
+    : !hasPaidSubscription && trialEndsOn > now
+      ? trialEndsOn
+      : now;
+  const estimatedEndDate = getSubscriptionEndDate(estimateStartDate, billingCycle);
+  const estimatedDaysRemaining = Math.max(0, Math.ceil((estimatedEndDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)));
 
   const refreshPaymentStatus = async (paymentId: string) => {
     const currentPayment = payments.find(payment => payment.id === paymentId);
@@ -239,6 +254,11 @@ export const SubscriptionScreen: React.FC = () => {
             <p className="mt-1 text-[11px] text-slate-600">
               {currentPackageName} {school.billingCycle || 'monthly'} term ends {subscriptionEndDate.toLocaleDateString()}.
             </p>
+            {school.trialDaysCarriedOver ? (
+              <p className="mt-1 text-[11px] text-emerald-800">
+                Includes {school.trialDaysCarriedOver} unused trial days carried into the paid package.
+              </p>
+            ) : null}
           </div>
         ) : (
           <div className="bg-sky-50 border border-sky-200 rounded-2xl p-5">
@@ -320,7 +340,9 @@ export const SubscriptionScreen: React.FC = () => {
             <p className="mt-1 text-[10px] text-blue-800">
               {subscriptionEndDate && subscriptionEndDate > now
                 ? 'This term is estimated to start after your current paid term.'
-                : 'The paid term starts when the provider confirms your payment. Monthly is one calendar month; yearly is one calendar year.'}
+                : trialRemainingDaysAtPurchase > 0
+                  ? `Your ${trialRemainingDaysAtPurchase} remaining trial days are added to the paid term. Monthly is one calendar month; yearly is one calendar year.`
+                  : 'The paid term starts when the provider confirms your payment. Monthly is one calendar month; yearly is one calendar year.'}
             </p>
           </div>
           <label className="mt-4 block text-xs font-semibold text-slate-700">Mobile number
