@@ -360,7 +360,7 @@ export const StudentProfileScreen: React.FC = () => {
           >
             {t('Issue / Reset Portal Access', 'Weka / Badilisha Taarifa za Portal')}
           </button>}
-          {hasEntitlement(school.packageName, 'sms') && !isTeacher && <button
+          {hasEntitlement(school.packageName, 'sms') && !isTeacher && !isPortalUser && <button
             onClick={() => setShowSmsModal(true)}
             className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold shadow-xs flex items-center space-x-1.5 transition-colors"
           >
@@ -399,7 +399,7 @@ export const StudentProfileScreen: React.FC = () => {
               </p>
             </div>
             <label htmlFor="student-portal-temporary-password" className="block text-sm font-semibold text-slate-700">
-              {t('Temporary password (at least 12 characters)', 'Nenosiri la muda (angalau herufi 12)')}
+              {t('Secure temporary password (generated automatically)', 'Nenosiri salama la muda (hutengenezwa moja kwa moja)')}
             </label>
             <input
               id="student-portal-temporary-password"
@@ -407,8 +407,8 @@ export const StudentProfileScreen: React.FC = () => {
               required
               minLength={12}
               maxLength={128}
+              readOnly
               value={portalTemporaryPassword}
-              onChange={event => setPortalTemporaryPassword(event.target.value)}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
             />
             <div className="flex justify-end gap-2">
@@ -1006,7 +1006,7 @@ export const StudentProfileScreen: React.FC = () => {
       {/* SMS Modal */}
       <SendSmsModal
         student={student}
-        isOpen={showSmsModal}
+        isOpen={showSmsModal && !isPortalUser}
         onClose={() => setShowSmsModal(false)}
       />
     </div>

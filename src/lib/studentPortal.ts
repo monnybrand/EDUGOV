@@ -18,13 +18,10 @@ export const buildPortalInternalEmail = (uniqueId: string): string =>
   `portal-${uniqueId.toLowerCase()}@portal.edugov.local`;
 
 export const buildPortalUsername = (
-  surname: string,
-  admissionNumber: string,
-  schoolId: string,
-  nonce: string
+  firstName: string,
+  suffix?: number
 ): string => {
-  const namePart = normalizePortalText(surname) || normalizePortalText(admissionNumber) || 'student';
-  const schoolPart = normalizePortalText(schoolId).slice(0, 8) || 'school';
-  const noncePart = normalizePortalText(nonce).replace(/-/g, '').slice(0, 6) || 'portal';
-  return `${namePart}-${schoolPart}-${noncePart}`.slice(0, 48);
+  const namePart = normalizePortalText(firstName) || 'student';
+  const suffixPart = Number.isSafeInteger(suffix) && (suffix || 0) > 1 ? `-${suffix}` : '';
+  return `${namePart}${suffixPart}`.slice(0, 48);
 };

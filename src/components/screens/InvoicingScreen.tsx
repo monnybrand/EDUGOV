@@ -83,6 +83,23 @@ export const InvoicingScreen: React.FC = () => {
     const matchesTerm = selectedTermFilter === 'All' || inv.term === selectedTermFilter;
     return matchesSearch && matchesTerm;
   });
+  const portalStudent = isStudentPortalUser
+    ? students.find(student => student.id === portalStudentId)
+    : undefined;
+  const portalTotals = filteredInvoices.length
+    ? filteredInvoices.reduce(
+        (totals, invoice) => ({
+          invoiced: totals.invoiced + invoice.amountTzs,
+          paid: totals.paid + invoice.paidAmountTzs,
+          balance: totals.balance + invoice.balanceTzs
+        }),
+        { invoiced: 0, paid: 0, balance: 0 }
+      )
+    : {
+        invoiced: portalStudent?.totalFeesInvoiced || 0,
+        paid: portalStudent?.totalFeesPaid || 0,
+        balance: portalStudent?.balanceDue || 0
+      };
 
   const handleCreateInvoice = (e: React.FormEvent) => {
     e.preventDefault();
@@ -273,6 +290,20 @@ export const InvoicingScreen: React.FC = () => {
           This portal account is not linked to a student record. Please contact the school administrator.
         </div>
       )}
+      {isStudentPortalUser && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {[
+            { label: t('Total invoiced', 'Jumla ya Ankara'), amount: portalTotals.invoiced },
+            { label: t('Amount paid', 'Kiasi Kilicholipwa'), amount: portalTotals.paid },
+            { label: t('Balance due', 'Baki la Kulipa'), amount: portalTotals.balance }
+          ].map(item => (
+            <div key={item.label} className="rounded-xl border border-slate-200 bg-white p-4 text-center">
+              <p className="text-xs font-semibold text-slate-500">{item.label}</p>
+              <p className="mt-1 font-mono text-lg font-black text-slate-900">TZS {item.amount.toLocaleString()}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Search and Filters */}
       {!isStudentPortalUser && (
@@ -321,7 +352,11 @@ export const InvoicingScreen: React.FC = () => {
               {filteredInvoices.length === 0 ? (
                 <tr>
                   <td colSpan={isStudentPortalUser ? 6 : 8} className="p-8 text-center text-slate-400">
-                    {isStudentPortalUser ? 'No invoices are currently available for your student account.' : 'No invoices found.'}
+                    {isStudentPortalUser
+                      ? portalStudent?.balanceDue
+                        ? 'Your account shows an outstanding balance, but no payable invoice is available yet. Contact the school office.'
+                        : 'No invoices are currently available for your student account.'
+                      : 'No invoices found.'}
                   </td>
                 </tr>
               ) : (

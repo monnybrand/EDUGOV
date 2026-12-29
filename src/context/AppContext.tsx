@@ -398,6 +398,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const teacherDutyScreen = ['student_directory', 'student_profile', 'academic_performance', 'exam_marks_entry', 'attendance_tracking'].includes(screen);
     if (!allowed.includes(screen) && !(role === 'academic_master' && assignedTeacher && teacherDutyScreen)) return false;
     if (role === 'system_owner') return true;
+    if (screen === 'attendance_tracking' && (role === 'student' || role === 'parent')) return true;
 
     const packageName = normalizePackageName(schoolInfo.packageName);
     let entitlementRequired: Parameters<typeof hasEntitlement>[1] | null = null;
@@ -721,9 +722,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .filter(record => record.collection === collection)
       .map(record => record.payload)
       .filter(Boolean);
-    const loadedStudents = recordsFor('students') as Student[];
+    let loadedStudents = recordsFor('students') as Student[];
     const loadedExamRecords = recordsFor('examRecords') as ExamRecord[];
     const loadedStaff = recordsFor('staff') as TeacherStaff[];
+    let loadedInvoices = recordsFor('invoices') as Invoice[];
+    const portalStudentId = portalSession?.studentId
+      || (typeof data.user.user_metadata?.student_id === 'string' ? data.user.user_metadata.student_id : '');
+    if (role === 'student' || role === 'parent') {
+      if (!portalStudentId) {
+        addNotification({
+          title: 'Student portal is not linked',
+          message: 'Your account has no linked student record. Contact the school administrator.',
+          type: 'alert'
+        });
+      } else {
+        try {
+          const response = await apiFetch('/api/student-portal/fee-invoices/reconcile', { method: 'POST' });
+          const result = await response.json().catch(() => ({})) as {
+            invoices?: Invoice[];
+            student?: Student;
+            error?: string;
+          };
+          if (!response.ok || !result.student || !result.invoices) {
+            throw new Error(result.error || 'Your invoices could not be refreshed.');
+          }
+          loadedStudents = loadedStudents.some(student => student.id === result.student!.id)
+            ? loadedStudents.map(student => student.id === result.student!.id ? result.student! : student)
+            : [result.student, ...loadedStudents];
+          loadedInvoices = [
+            ...loadedInvoices.filter(invoice => invoice.studentId !== result.student!.id),
+            ...result.invoices
+          ];
+        } catch (error) {
+          addNotification({
+            title: 'Student invoices could not be refreshed',
+            message: error instanceof Error ? error.message : 'School billing records are unavailable.',
+            type: 'warning'
+          });
+        }
+      }
+    }
     if (role === 'academic_master') {
       try {
         const response = await apiFetch(`/api/teacher/assignment?schoolId=${encodeURIComponent(membership.school_id)}`);
@@ -753,15 +791,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStaff(loadedStaff);
     setFeeStructure(recordsFor('feeStructure') as FeeStructureItem[]);
     setAuditLogs(recordsFor('auditLogs').reverse() as AuditLogEntry[]);
-    setInvoices(recordsFor('invoices') as Invoice[]);
+    setInvoices(loadedInvoices);
     setTransactions(recordsFor('transactions') as PaymentTransaction[]);
     setAttendanceRecords(recordsFor('attendanceRecords') as AttendanceRecord[]);
     setLibraryBooks(recordsFor('libraryBooks') as LibraryBook[]);
     setLibraryLoans(recordsFor('libraryLoans') as LibraryLoan[]);
     setExamRecords(loadedExamRecords);
     setSelectedStudentId(
-      portalSession?.studentId
-      || (typeof data.user.user_metadata?.student_id === 'string' ? data.user.user_metadata.student_id : '')
+      portalStudentId
     );
     const targetScreen = getDefaultScreenForRole(role);
     const restoredUser: User = {
@@ -774,9 +811,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       avatar: data.user.user_metadata?.avatar_url || '',
       schoolId: membership.school_id,
       schoolName,
-      studentId: portalSession?.studentId || (typeof data.user.user_metadata?.student_id === 'string'
-        ? data.user.user_metadata.student_id
-        : undefined)
+      studentId: portalStudentId || undefined
     };
     setCurrentUser(restoredUser);
     const mustChangePassword = portalSession?.mustChangePassword

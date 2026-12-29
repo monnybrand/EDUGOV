@@ -30,7 +30,7 @@ export const RegisterStudentScreen: React.FC = () => {
   const [avatarUrl, setAvatarUrl] = useState<string>('');
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [createPortalAccount, setCreatePortalAccount] = useState(true);
-  const [temporaryPassword, setTemporaryPassword] = useState(generateTemporaryPassword);
+  const [temporaryPassword] = useState(generateTemporaryPassword);
 
   const handlePassportUpload = async (file: File) => {
     setIsUploadingPhoto(true);
@@ -597,21 +597,21 @@ export const RegisterStudentScreen: React.FC = () => {
                       {t("Create / activate shared student & guardian account", "Unda / wezesha akaunti ya mwanafunzi na mzazi")}
                     </strong>
                     <span className="block text-slate-600">
-                      {t("One surname-based portal username is assigned for both the student and guardian. The guardian phone is contact information only and is never used as the password.", "Jina moja la portal linalotokana na ukoo hutumika kwa mwanafunzi na mzazi. Simu ya mzazi ni mawasiliano pekee, si nenosiri.")}
+                      {t("One first-name portal username is assigned for both the student and guardian. A number is added when another account already uses that name. The secure temporary password must be changed at first login.", "Jina la portal linalotokana na jina la kwanza hutumika kwa mwanafunzi na mzazi. Namba huongezwa jina likitumika tayari. Nenosiri la muda lazima libadilishwe wakati wa kuingia kwa mara ya kwanza.")}
                     </span>
                   </span>
                 </label>
                 {createPortalAccount && (
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      {t("Administrator-assigned temporary password", "Nenosiri la muda lililopewa na msimamizi")} *
+                      {t("Secure temporary password (generated automatically)", "Nenosiri salama la muda (hutengenezwa moja kwa moja)")} *
                     </label>
                     <input
                       type="text"
                       required
                       minLength={12}
+                      readOnly
                       value={temporaryPassword}
-                      onChange={event => setTemporaryPassword(event.target.value)}
                       className="w-full p-2.5 bg-white border border-emerald-300 rounded-lg font-mono text-slate-900"
                     />
                   </div>

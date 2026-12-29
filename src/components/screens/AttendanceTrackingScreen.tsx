@@ -15,9 +15,11 @@ import {
 import { useApp } from '../../context/AppContext';
 import { getSchoolClassLevelOptions, getTeacherAssignmentScope, isTeachingUser, matchesTeacherScope } from '../../lib/teacherAssignments';
 import { apiFetch } from '../../lib/api';
+import { summarizeStudentAttendance } from '../../lib/attendance';
 
 export const AttendanceTrackingScreen: React.FC = () => {
   const { students, staff, school, currentUser, attendanceRecords, t, addNotification, markAttendance } = useApp();
+  const isStudentPortalUser = currentUser?.role === 'student' || currentUser?.role === 'parent';
 
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10));
   const [selectedClass, setSelectedClass] = useState('');
@@ -157,6 +159,111 @@ export const AttendanceTrackingScreen: React.FC = () => {
       });
     }
   };
+
+  if (isStudentPortalUser) {
+    const portalStudent = students.find(student => student.id === currentUser?.studentId);
+    const personalRecords = attendanceRecords
+      .filter(record => record.studentId === currentUser?.studentId)
+      .sort((left, right) => right.date.localeCompare(left.date) || right.session.localeCompare(left.session));
+    const summary = summarizeStudentAttendance(personalRecords);
+
+    return (
+      <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8">
+        <header>
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-700">
+            <CalendarCheck className="h-4 w-4" />
+            <span>{school.name || 'School'} • Student Portal</span>
+          </div>
+          <h1 className="mt-1 text-xl font-black text-slate-900 sm:text-2xl">
+            {t('My Attendance & Conduct', 'Mahudhurio na Tabia Yangu')}
+          </h1>
+          {portalStudent && (
+            <p className="mt-1 text-sm text-slate-600">
+              {portalStudent.firstName} {portalStudent.middleName} {portalStudent.lastName}
+              {' • '}{portalStudent.classLevel} {portalStudent.stream}
+            </p>
+          )}
+        </header>
+
+        {!portalStudent && (
+          <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+            This portal account is not linked to a student record. Please contact the school administrator.
+          </div>
+        )}
+
+        <section className="grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
+          {[
+            { label: t('Attendance rate', 'Kiwango cha mahudhurio'), value: `${summary.attendanceRate}%` },
+            { label: t('Days present', 'Siku alizohudhuria'), value: summary.daysPresent },
+            { label: t('Excused absences', 'Kutohudhuria kwa ruhusa'), value: summary.daysExcused },
+            { label: t('Unexcused absences', 'Kutohudhuria bila ruhusa'), value: summary.daysAbsent }
+          ].map(item => (
+            <div key={item.label} className="rounded-xl border border-slate-200 bg-white p-4">
+              <p className="text-xs font-semibold text-slate-500">{item.label}</p>
+              <p className="mt-1 text-2xl font-black text-slate-900">{item.value}</p>
+            </div>
+          ))}
+        </section>
+
+        {portalStudent && (
+          <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
+            <h2 className="font-bold text-slate-900">{t('Conduct & activities', 'Tabia na shughuli')}</h2>
+            <p className="text-sm text-slate-700">
+              {t('Conduct grade:', 'Daraja la tabia:')} {' '}
+              <span className="font-semibold">
+                {portalStudent.conductGrade === 'Pending' ? t('Not assessed', 'Bado haijapimwa') : portalStudent.conductGrade}
+              </span>
+            </p>
+            <p className="text-sm text-slate-700">
+              {t('Leadership & clubs:', 'Uongozi na vilabu:')} {' '}
+              {portalStudent.extracurricular?.length
+                ? portalStudent.extracurricular.join(', ')
+                : t('No activities recorded', 'Hakuna shughuli zilizorekodiwa')}
+            </p>
+            {portalStudent.headmasterRemarks && (
+              <p className="border-t border-slate-100 pt-3 text-sm text-slate-600">
+                {t('School remarks:', 'Maoni ya shule:')} {portalStudent.headmasterRemarks}
+              </p>
+            )}
+          </section>
+        )}
+
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 p-4">
+            <h2 className="font-bold text-slate-900">{t('Attendance history', 'Historia ya mahudhurio')}</h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="p-3">{t('Date', 'Tarehe')}</th>
+                  <th className="p-3">{t('Class', 'Darasa')}</th>
+                  <th className="p-3">{t('Session', 'Kipindi')}</th>
+                  <th className="p-3">{t('Status', 'Hali')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {personalRecords.length ? personalRecords.map(record => (
+                  <tr key={record.id}>
+                    <td className="p-3">{record.date}</td>
+                    <td className="p-3">{record.classLevel} {record.stream}</td>
+                    <td className="p-3">{record.session}</td>
+                    <td className="p-3 font-semibold">{record.status}</td>
+                  </tr>
+                )) : (
+                  <tr>
+                    <td colSpan={4} className="p-6 text-center text-slate-500">
+                      {t('No attendance records have been published yet.', 'Bado hakuna rekodi za mahudhurio zilizowekwa.')}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">

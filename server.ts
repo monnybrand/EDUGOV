@@ -1650,18 +1650,38 @@ app.post('/api/student-portal/accounts', async (request, response) => {
   }
   const student = studentRecord.payload as Record<string, unknown>;
   const surname = typeof student.lastName === 'string' ? student.lastName : '';
-  const admissionNumber = typeof student.admissionNumber === 'string' ? student.admissionNumber : '';
   const firstName = typeof student.firstName === 'string' ? student.firstName : '';
 
   const { data: existing } = await adminClient
     .from('student_portal_accounts')
-    .select('auth_user_id, portal_username, internal_email')
+    .select('auth_user_id, internal_email')
     .eq('school_id', schoolId)
     .eq('student_id', studentId)
     .maybeSingle();
 
-  const nonce = crypto.randomBytes(4).toString('hex').toUpperCase();
-  const portalUsername = existing?.portal_username || buildPortalUsername(surname, admissionNumber, schoolId, nonce);
+  const usernameBase = buildPortalUsername(firstName);
+  const { data: matchingUsernames, error: matchingUsernamesError } = await adminClient
+    .from('student_portal_accounts')
+    .select('auth_user_id, portal_username')
+    .like('portal_username', `${usernameBase}%`);
+  if (matchingUsernamesError) {
+    response.status(502).json({ error: 'Could not verify an available student portal username.' });
+    return;
+  }
+  const usernameOwners = new Map((matchingUsernames || []).map(account => [account.portal_username, account.auth_user_id]));
+  let portalUsername = '';
+  for (let suffix = 1; suffix <= 1000; suffix += 1) {
+    const candidate = buildPortalUsername(firstName, suffix === 1 ? undefined : suffix);
+    const usernameOwner = usernameOwners.get(candidate);
+    if (!usernameOwner || usernameOwner === existing?.auth_user_id) {
+      portalUsername = candidate;
+      break;
+    }
+  }
+  if (!portalUsername) {
+    response.status(409).json({ error: 'Could not assign a unique first-name portal username. Contact support.' });
+    return;
+  }
   const internalEmail = existing?.internal_email || buildPortalInternalEmail(crypto.randomUUID());
   const temporaryPassword = assignedPassword || `Portal-${crypto.randomBytes(12).toString('base64url')}-9`;
 
@@ -1797,6 +1817,143 @@ app.post('/api/auth/portal/login', async (request, response) => {
     role: 'student',
     sharedRoles: ['student', 'parent']
   });
+});
+
+app.post('/api/student-portal/fee-invoices/reconcile', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to load student invoices.' });
+    return;
+  }
+  const client = adminSupabaseClient();
+  if (!client) {
+    response.status(503).json({ error: 'Student billing is not configured on the server.' });
+    return;
+  }
+
+  const { data: portalAccount, error: portalError } = await client
+    .from('student_portal_accounts')
+    .select('school_id, student_id, status')
+    .eq('auth_user_id', user.id)
+    .maybeSingle();
+  if (portalError) {
+    response.status(502).json({ error: 'Your student portal account could not be verified.' });
+    return;
+  }
+  if (!portalAccount || portalAccount.status !== 'active') {
+    response.status(403).json({ error: 'An active student portal account is required to load invoices.' });
+    return;
+  }
+
+  const { data: membership, error: membershipError } = await client
+    .from('school_members')
+    .select('role')
+    .eq('school_id', portalAccount.school_id)
+    .eq('auth_user_id', user.id)
+    .maybeSingle();
+  if (membershipError) {
+    response.status(502).json({ error: 'Your school portal access could not be verified.' });
+    return;
+  }
+  if (!membership || !['student', 'parent'].includes(membership.role)) {
+    response.status(403).json({ error: 'A student or guardian portal role is required.' });
+    return;
+  }
+
+  const [schoolResult, studentResult, feeResult, invoiceResult] = await Promise.all([
+    client.from('schools').select('profile').eq('id', portalAccount.school_id).maybeSingle(),
+    client.from('school_records').select('payload')
+      .eq('school_id', portalAccount.school_id).eq('collection', 'students')
+      .eq('record_id', portalAccount.student_id).maybeSingle(),
+    client.from('school_records').select('payload')
+      .eq('school_id', portalAccount.school_id).eq('collection', 'feeStructure'),
+    client.from('school_records').select('payload')
+      .eq('school_id', portalAccount.school_id).eq('collection', 'invoices')
+      .eq('payload->>studentId', portalAccount.student_id)
+  ]);
+  if (schoolResult.error || !schoolResult.data
+    || studentResult.error || !studentResult.data?.payload
+    || feeResult.error || invoiceResult.error) {
+    console.error('Student portal invoices could not be loaded for reconciliation.', {
+      errors: [schoolResult.error, studentResult.error, feeResult.error, invoiceResult.error]
+        .filter((error): error is NonNullable<typeof error> => Boolean(error))
+        .map(error => ({ code: error.code, message: error.message }))
+    });
+    response.status(502).json({ error: 'Student billing records could not be loaded.' });
+    return;
+  }
+
+  const student = studentResult.data.payload as Student;
+  const feeItems = (feeResult.data || []).map(row => row.payload as FeeStructureItem);
+  const currentInvoices = (invoiceResult.data || [])
+    .map(row => row.payload as Invoice)
+    .filter(invoice => invoice.studentId === portalAccount.student_id);
+  const profile = schoolResult.data.profile && typeof schoolResult.data.profile === 'object'
+    ? schoolResult.data.profile as { academicTerms?: Parameters<typeof getAcademicTerms>[0] }
+    : {};
+  const year = new Date().getFullYear();
+  const reconciledInvoices = reconcileAnnualStudentInvoices(
+    [student],
+    feeItems,
+    getAcademicTerms(profile.academicTerms),
+    year,
+    currentInvoices
+  );
+  const studentInvoices = reconciledInvoices.filter(invoice => invoice.studentId === portalAccount.student_id);
+  const updatedStudent = studentInvoices.length
+    ? (() => {
+        const totalFeesInvoiced = studentInvoices.reduce((total, invoice) => total + invoice.amountTzs, 0);
+        const totalFeesPaid = studentInvoices.reduce((total, invoice) => total + invoice.paidAmountTzs, 0);
+        const balanceDue = Math.max(0, totalFeesInvoiced - totalFeesPaid);
+        return {
+          ...student,
+          totalFeesInvoiced,
+          totalFeesPaid,
+          balanceDue,
+          feeStatus: balanceDue === 0 ? 'Cleared' as const : totalFeesPaid > 0 ? 'Partial' as const : 'Arrears' as const
+        };
+      })()
+    : student;
+  const changedInvoices = studentInvoices.filter(invoice => {
+    const previous = currentInvoices.find(existing => existing.id === invoice.id);
+    return !previous || JSON.stringify(previous) !== JSON.stringify(invoice);
+  });
+  const studentChanged = updatedStudent.totalFeesInvoiced !== student.totalFeesInvoiced
+    || updatedStudent.totalFeesPaid !== student.totalFeesPaid
+    || updatedStudent.balanceDue !== student.balanceDue
+    || updatedStudent.feeStatus !== student.feeStatus;
+  const updatedAt = new Date().toISOString();
+  const records = [
+    ...changedInvoices.map(invoice => ({
+      school_id: portalAccount.school_id,
+      collection: 'invoices',
+      record_id: invoice.id,
+      payload: invoice,
+      updated_at: updatedAt
+    })),
+    ...(studentChanged ? [{
+      school_id: portalAccount.school_id,
+      collection: 'students',
+      record_id: updatedStudent.id,
+      payload: updatedStudent,
+      updated_at: updatedAt
+    }] : [])
+  ];
+  if (records.length) {
+    const { error } = await client
+      .from('school_records')
+      .upsert(records, { onConflict: 'school_id,collection,record_id' });
+    if (error) {
+      console.error('Student portal invoice reconciliation could not save records.', {
+        code: error.code,
+        message: error.message
+      });
+      response.status(502).json({ error: 'Student invoices and balances could not be saved.' });
+      return;
+    }
+  }
+
+  response.json({ invoices: studentInvoices, student: updatedStudent });
 });
 
 app.get('/api/auth/school-membership', async (request: Request, response: Response) => {
