@@ -26,7 +26,12 @@ import {
 } from './database/database';
 import { getPackageEntitlements, getSubscriptionPrice, normalizePackageName } from './src/lib/packages';
 import { normalizeSchoolSystemRole } from './src/lib/roles';
-import { buildPortalInternalEmail, buildPortalUsername, normalizePortalText } from './src/lib/studentPortal';
+import {
+  buildPortalInitialPassword,
+  buildPortalInternalEmail,
+  buildPortalUsername,
+  normalizePortalText
+} from './src/lib/studentPortal';
 import { sameClassLocation } from './src/lib/teacherAssignments';
 import { formatExamReviewAuditDetails, getExamSubmissionId } from './src/lib/examReview';
 import { applyPaymentToInvoice, reconcileAnnualStudentInvoices } from './src/lib/feeBilling';
@@ -1618,8 +1623,8 @@ app.post('/api/student-portal/accounts', async (request, response) => {
     response.status(400).json({ error: 'School and student identifiers are required.' });
     return;
   }
-  if (assignedPassword && (assignedPassword.length < 12 || assignedPassword.length > 128)) {
-    response.status(400).json({ error: 'Temporary passwords must contain 12 to 128 characters.' });
+  if (assignedPassword && (assignedPassword.length < 6 || assignedPassword.length > 128)) {
+    response.status(400).json({ error: 'Portal passwords must contain 6 to 128 characters.' });
     return;
   }
 
@@ -1683,7 +1688,12 @@ app.post('/api/student-portal/accounts', async (request, response) => {
     return;
   }
   const internalEmail = existing?.internal_email || buildPortalInternalEmail(crypto.randomUUID());
-  const temporaryPassword = assignedPassword || `Portal-${crypto.randomBytes(12).toString('base64url')}-9`;
+  const enrollmentDate = typeof student.dateEnrolled === 'string' ? student.dateEnrolled : '';
+  const temporaryPassword = assignedPassword || buildPortalInitialPassword(surname, enrollmentDate);
+  if (temporaryPassword.length < 6) {
+    response.status(400).json({ error: 'The student surname and enrollment year must form a password of at least 6 characters.' });
+    return;
+  }
 
   let authUserId = existing?.auth_user_id as string | undefined;
   if (authUserId) {
@@ -3354,11 +3364,45 @@ app.post('/api/billing/reconcile', async (request: Request, response: Response) 
 });
 
 app.post('/api/payments/manual', async (request: Request, response: Response) => {
-  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar']);
-  if (!membership) {
-    response.status(403).json({ error: 'Only an owner, administrator, or bursar can record school payments.' });
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Your sign-in session is missing or expired. Sign in again before recording a payment.' });
     return;
   }
+  const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
+  if (!schoolId) {
+    response.status(400).json({ error: 'schoolId is required to record a payment.' });
+    return;
+  }
+  const client = adminSupabaseClient();
+  if (!client) {
+    response.status(503).json({ error: 'Recording school payments is unavailable because the server database key is not configured.' });
+    return;
+  }
+  const { data: schoolMembership, error: membershipError } = await client
+    .from('school_members')
+    .select('role')
+    .eq('school_id', schoolId)
+    .eq('auth_user_id', user.id)
+    .maybeSingle();
+  if (membershipError) {
+    console.error('Manual payment could not verify school membership.', {
+      code: membershipError.code,
+      message: membershipError.message
+    });
+    response.status(502).json({ error: 'Your school payment permissions could not be verified.' });
+    return;
+  }
+  if (!schoolMembership) {
+    response.status(403).json({ error: 'Your signed-in account is not a member of this school.' });
+    return;
+  }
+  const role = typeof schoolMembership.role === 'string' ? schoolMembership.role.trim().toLowerCase() : '';
+  if (!['owner', 'admin', 'bursar'].includes(role)) {
+    response.status(403).json({ error: 'Your school membership does not have payment access. An owner, administrator, or bursar role is required.' });
+    return;
+  }
+  const membership = { user, schoolId, role, client };
 
   const invoiceId = typeof request.body?.invoiceId === 'string' ? request.body.invoiceId.trim() : '';
   const amountTzs = request.body?.amountTzs;

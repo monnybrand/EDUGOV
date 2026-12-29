@@ -7,11 +7,10 @@ export const normalizePortalText = (value: string): string =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 24);
 
-export const generateTemporaryPassword = (): string => {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-  const random = new Uint32Array(16);
-  crypto.getRandomValues(random);
-  return `Portal-${Array.from(random, value => alphabet[value % alphabet.length]).join('')}-9`;
+export const buildPortalInitialPassword = (surname: string, dateEnrolled: string): string => {
+  const surnamePart = normalizePortalText(surname).replace(/-/g, '');
+  const enrollmentYear = dateEnrolled.match(/(?:^|[^\d])((?:19|20)\d{2})(?:[^\d]|$)/)?.[1] || '';
+  return surnamePart && enrollmentYear ? `${surnamePart}${enrollmentYear}` : '';
 };
 
 export const buildPortalInternalEmail = (uniqueId: string): string =>

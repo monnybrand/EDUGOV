@@ -69,9 +69,10 @@ attendance/exam records. Passwords are held only by Supabase Auth and never in
 the mapping or JSON record tables.
 
 Administrators, owners, and receptionists can activate an account from student
-registration. The server generates or accepts a temporary password and a
-school-scoped surname/admission fallback username. The account must change that
-password before continuing. The guardian phone remains contact data only.
+registration. The username is based on the student's first name with a numeric
+suffix when needed; the initial password is the normalized surname followed by
+the enrollment year. The account must change that password before continuing.
+The guardian phone remains contact data only.
 
 ## Platform payment and SMS gateways
 

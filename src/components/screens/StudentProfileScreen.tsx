@@ -40,7 +40,7 @@ import { hasEntitlement } from '../../lib/packages';
 import { getSchoolClassLevelOptions, getTeacherAssignmentScope, matchesTeacherScope } from '../../lib/teacherAssignments';
 import { summarizeStudentAttendance } from '../../lib/attendance';
 import { apiFetch } from '../../lib/api';
-import { generateTemporaryPassword } from '../../lib/studentPortal';
+import { buildPortalInitialPassword } from '../../lib/studentPortal';
 import { canEditStudentRecord } from '../../lib/roles';
 import type { Invoice } from '../../types';
 
@@ -353,7 +353,16 @@ export const StudentProfileScreen: React.FC = () => {
           {canManageStudentPortal && <button
             type="button"
             onClick={() => {
-              setPortalTemporaryPassword(generateTemporaryPassword());
+              const initialPassword = buildPortalInitialPassword(student.lastName, student.dateEnrolled);
+              if (initialPassword.length < 6) {
+                addNotification({
+                  title: 'Portal password cannot be created',
+                  message: 'The student surname and enrollment year must form a password of at least 6 characters.',
+                  type: 'warning'
+                });
+                return;
+              }
+              setPortalTemporaryPassword(initialPassword);
               setShowPortalAccessForm(true);
             }}
             className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-semibold shadow-xs"
@@ -393,19 +402,19 @@ export const StudentProfileScreen: React.FC = () => {
               </h2>
               <p className="mt-1 text-sm text-slate-600">
                 {t(
-                  'This creates or resets the shared student and guardian login. The new temporary password must be changed on first login.',
-                  'Hii huunda au kubadilisha akaunti ya pamoja ya mwanafunzi na mzazi. Nenosiri la muda litabadilishwa wakati wa kuingia kwa mara ya kwanza.'
+                  'This creates or resets the shared student and guardian login. The initial password is the surname in lowercase followed by the enrollment year, and must be changed on first login.',
+                  'Hii huunda au kubadilisha akaunti ya pamoja ya mwanafunzi na mzazi. Nenosiri la mwanzo ni jina la ukoo kwa herufi ndogo pamoja na mwaka wa kujiunga, na lazima libadilishwe wakati wa kuingia kwa mara ya kwanza.'
                 )}
               </p>
             </div>
             <label htmlFor="student-portal-temporary-password" className="block text-sm font-semibold text-slate-700">
-              {t('Secure temporary password (generated automatically)', 'Nenosiri salama la muda (hutengenezwa moja kwa moja)')}
+              {t('Initial password (surname + enrollment year)', 'Nenosiri la mwanzo (jina la ukoo + mwaka wa kujiunga)')}
             </label>
             <input
               id="student-portal-temporary-password"
               type="text"
               required
-              minLength={12}
+              minLength={6}
               maxLength={128}
               readOnly
               value={portalTemporaryPassword}

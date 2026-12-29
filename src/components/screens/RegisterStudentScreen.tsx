@@ -19,7 +19,7 @@ import { supabase } from '../../lib/supabase';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
 import { assignStudentToClass } from '../../lib/classAssignment';
 import { apiFetch } from '../../lib/api';
-import { generateTemporaryPassword } from '../../lib/studentPortal';
+import { buildPortalInitialPassword } from '../../lib/studentPortal';
 import { createSchoolIdentifier, getAcademicTerms, getIdentifierSettings } from '../../lib/schoolSettings';
 import { getFeeItemAmountForClass } from '../../lib/feeBilling';
 
@@ -30,7 +30,7 @@ export const RegisterStudentScreen: React.FC = () => {
   const [avatarUrl, setAvatarUrl] = useState<string>('');
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [createPortalAccount, setCreatePortalAccount] = useState(true);
-  const [temporaryPassword] = useState(generateTemporaryPassword);
+  const [enrollmentDate] = useState(() => new Date().toISOString().slice(0, 10));
 
   const handlePassportUpload = async (file: File) => {
     setIsUploadingPhoto(true);
@@ -77,6 +77,7 @@ export const RegisterStudentScreen: React.FC = () => {
     medicalConditions: '',
     emergencyContact: ''
   });
+  const temporaryPassword = buildPortalInitialPassword(formData.lastName, enrollmentDate);
 
   const handleChange = (field: string, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -87,6 +88,14 @@ export const RegisterStudentScreen: React.FC = () => {
 
     if (!formData.firstName.trim() || !formData.lastName.trim() || !formData.dob || !formData.gender || !formData.stream || !formData.category || !formData.guardianName.trim() || !formData.guardianPhone.trim() || (formData.subjectScope === 'Combination' && !formData.combination)) {
       addNotification({ title: 'Required information missing', message: 'Complete student, placement, and guardian fields before saving.', type: 'warning' });
+      return;
+    }
+    if (createPortalAccount && temporaryPassword.length < 6) {
+      addNotification({
+        title: 'Portal password cannot be created',
+        message: 'The student surname and enrollment year must form a password of at least 6 characters.',
+        type: 'warning'
+      });
       return;
     }
 
@@ -152,7 +161,7 @@ export const RegisterStudentScreen: React.FC = () => {
       category: formData.category,
       boardingHouse: formData.category === 'Boarder' && formData.boardingHouse ? formData.boardingHouse : undefined,
       avatar: avatarUrl,
-      dateEnrolled: new Date().toISOString().slice(0, 10),
+      dateEnrolled: enrollmentDate,
       status: 'Active',
       guardianName: formData.guardianName.trim(),
       guardianRelation: formData.guardianRelation,
@@ -597,19 +606,19 @@ export const RegisterStudentScreen: React.FC = () => {
                       {t("Create / activate shared student & guardian account", "Unda / wezesha akaunti ya mwanafunzi na mzazi")}
                     </strong>
                     <span className="block text-slate-600">
-                      {t("One first-name portal username is assigned for both the student and guardian. A number is added when another account already uses that name. The secure temporary password must be changed at first login.", "Jina la portal linalotokana na jina la kwanza hutumika kwa mwanafunzi na mzazi. Namba huongezwa jina likitumika tayari. Nenosiri la muda lazima libadilishwe wakati wa kuingia kwa mara ya kwanza.")}
+                      {t("One first-name portal username is assigned for both the student and guardian. A number is added when another account already uses that name. The initial password is the student's surname in lowercase followed by the enrollment year, and must be changed at first login.", "Jina la portal linalotokana na jina la kwanza hutumika kwa mwanafunzi na mzazi. Namba huongezwa jina likitumika tayari. Nenosiri la mwanzo ni jina la ukoo kwa herufi ndogo pamoja na mwaka wa kujiunga, na lazima libadilishwe wakati wa kuingia kwa mara ya kwanza.")}
                     </span>
                   </span>
                 </label>
                 {createPortalAccount && (
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      {t("Secure temporary password (generated automatically)", "Nenosiri salama la muda (hutengenezwa moja kwa moja)")} *
+                      {t("Initial password (surname + enrollment year)", "Nenosiri la mwanzo (jina la ukoo + mwaka wa kujiunga)")} *
                     </label>
                     <input
                       type="text"
                       required
-                      minLength={12}
+                      minLength={6}
                       readOnly
                       value={temporaryPassword}
                       className="w-full p-2.5 bg-white border border-emerald-300 rounded-lg font-mono text-slate-900"
