@@ -17,7 +17,10 @@ export type SubscriptionPayment = {
 };
 
 export type PlatformGatewayConfig = {
-  payment_provider: 'clickpesa';
+  payment_provider: 'clickpesa' | 'pesapal' | 'selcom' | 'azampay' | 'malipo';
+  payment_environment: 'sandbox' | 'live';
+  payment_connection_status: 'not_tested' | 'connected' | 'disconnected' | 'unsupported';
+  payment_last_tested_at: string;
   payment_merchant_id: string;
   payment_api_key_encrypted: string;
   payment_client_id: string;
@@ -349,13 +352,17 @@ export const getPlatformGatewayConfig = (): PlatformGatewayConfig | undefined =>
 export const setPlatformGatewayConfig = (config: Omit<PlatformGatewayConfig, 'updated_at'>): void => {
   database.prepare(`
     INSERT INTO platform_gateway_configs (
-      id, payment_provider, payment_merchant_id, payment_api_key_encrypted,
+      id, payment_provider, payment_environment, payment_connection_status, payment_last_tested_at,
+      payment_merchant_id, payment_api_key_encrypted,
       payment_client_id, payment_checkout_url, payment_webhook_url,
       payment_webhook_secret_encrypted, sms_provider, sms_api_key_encrypted,
       sms_sender_id, sms_api_base_url, updated_at
-    ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       payment_provider = excluded.payment_provider,
+      payment_environment = excluded.payment_environment,
+      payment_connection_status = excluded.payment_connection_status,
+      payment_last_tested_at = excluded.payment_last_tested_at,
       payment_merchant_id = excluded.payment_merchant_id,
       payment_api_key_encrypted = excluded.payment_api_key_encrypted,
       payment_client_id = excluded.payment_client_id,
@@ -369,6 +376,9 @@ export const setPlatformGatewayConfig = (config: Omit<PlatformGatewayConfig, 'up
       updated_at = excluded.updated_at
   `).run(
     config.payment_provider,
+    config.payment_environment,
+    config.payment_connection_status,
+    config.payment_last_tested_at,
     config.payment_merchant_id,
     config.payment_api_key_encrypted,
     config.payment_client_id,

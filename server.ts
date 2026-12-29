@@ -86,6 +86,9 @@ const decryptPlatformSecret = (value: string) => {
 
 const defaultPlatformGatewayConfig = (): Omit<PlatformGatewayConfig, 'updated_at'> => ({
   payment_provider: 'clickpesa',
+  payment_environment: 'live',
+  payment_connection_status: 'not_tested',
+  payment_last_tested_at: '',
   payment_merchant_id: '',
   payment_api_key_encrypted: '',
   payment_client_id: '',
@@ -125,11 +128,14 @@ const savePlatformGatewayConfig = async (config: Omit<PlatformGatewayConfig, 'up
 const publicGatewaySettings = (config: PlatformGatewayConfig | undefined) => ({
   payment: {
     provider: config?.payment_provider || 'clickpesa',
+    environment: config?.payment_environment || 'live',
+    connectionStatus: config?.payment_connection_status || 'not_tested',
+    lastTestedAt: config?.payment_last_tested_at || '',
     merchantId: config?.payment_merchant_id || '',
     clientId: config?.payment_client_id || '',
     checkoutUrl: config?.payment_checkout_url || '',
     webhookUrl: config?.payment_webhook_url || '',
-    configured: Boolean(config?.payment_merchant_id && config?.payment_api_key_encrypted),
+    configured: Boolean(config?.payment_api_key_encrypted),
     hasWebhookSecret: Boolean(config?.payment_webhook_secret_encrypted)
   },
   sms: {
@@ -138,6 +144,99 @@ const publicGatewaySettings = (config: PlatformGatewayConfig | undefined) => ({
     configured: Boolean(config?.sms_api_key_encrypted && config?.sms_sender_id)
   }
 });
+
+type PaymentConnectionTestResult = { verified: boolean; unsupported?: boolean; message: string };
+type PaymentCredentials = Record<string, string>;
+
+const isPaymentProvider = (value: unknown): value is PlatformGatewayConfig['payment_provider'] =>
+  value === 'clickpesa' || value === 'pesapal' || value === 'selcom' || value === 'azampay' || value === 'malipo';
+
+const testPlatformPaymentConnection = async (
+  provider: PlatformGatewayConfig['payment_provider'],
+  environment: PlatformGatewayConfig['payment_environment'],
+  credentials: PaymentCredentials
+): Promise<PaymentConnectionTestResult> => {
+  const providerName = provider === 'azampay'
+    ? 'AzamPay'
+    : provider === 'malipo'
+      ? 'Malipo by Tunzaa'
+      : provider === 'pesapal'
+        ? 'Pesapal'
+        : provider === 'selcom'
+          ? 'Selcom'
+          : 'ClickPesa';
+  if (provider === 'selcom') {
+    return { verified: false, unsupported: true, message: `${providerName} connection testing needs the merchant-specific API guide and endpoint.` };
+  }
+  if (provider === 'azampay') {
+    return { verified: false, unsupported: true, message: `${providerName} authentication details are not verified yet, so credentials were not sent.` };
+  }
+  if (provider === 'clickpesa' && environment !== 'live') {
+    return { verified: false, message: 'ClickPesa does not provide a sandbox; select Live to test credentials.' };
+  }
+
+  let url: string;
+  let headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+  let body: Record<string, string>;
+  if (provider === 'clickpesa') {
+    url = 'https://api.clickpesa.com/third-parties/generate-token';
+    headers = { 'client-id': credentials.clientId || '', 'api-key': credentials.apiKey || '', Accept: 'application/json' };
+    body = {};
+  } else if (provider === 'pesapal') {
+    url = environment === 'sandbox'
+      ? 'https://cybqa.pesapal.com/pesapalv3/api/Auth/RequestToken'
+      : 'https://pay.pesapal.com/v3/api/Auth/RequestToken';
+    body = { consumer_key: credentials.consumerKey || '', consumer_secret: credentials.consumerSecret || '' };
+  } else if (provider === 'malipo') {
+    url = 'https://pay.tunzaa.co.tz/accounts/request/token';
+    headers['X-Environment'] = environment;
+    body = { api_key: credentials.apiKey || '', secret_key: credentials.secretKey || '' };
+  }
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      ...(provider === 'clickpesa' ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(15_000)
+    });
+    const result = await response.json().catch(() => ({}));
+    const verified = provider === 'clickpesa'
+      ? response.ok && result?.success === true && typeof result?.token === 'string'
+      : provider === 'pesapal'
+        ? response.ok && result?.status === '200' && typeof result?.token === 'string'
+        : response.ok && typeof result?.access_token === 'string' && result?.token_type?.toLowerCase() === 'bearer';
+    return {
+      verified,
+      message: verified
+        ? `${providerName} credentials verified (${environment}).`
+        : `${providerName} did not verify these credentials (${environment}).`
+    };
+  } catch {
+    return { verified: false, message: `Could not reach ${providerName} for a connection test.` };
+  }
+};
+
+const getSavedPlatformPaymentCredentials = (config: PlatformGatewayConfig | undefined): PaymentCredentials => {
+  if (!config?.payment_api_key_encrypted) return {};
+  const decrypted = decryptPlatformSecret(config.payment_api_key_encrypted);
+  try {
+    const parsed = JSON.parse(decrypted) as unknown;
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      return Object.fromEntries(
+        Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+      );
+    }
+    throw new Error('Saved payment gateway credentials could not be decoded.');
+  } catch {
+    if (config.payment_provider !== 'clickpesa') {
+      throw new Error('Saved payment gateway credentials could not be decoded.');
+    }
+  }
+  return config.payment_provider === 'clickpesa'
+    ? { apiKey: decrypted, clientId: config.payment_client_id }
+    : {};
+};
 
 const normalizedHttpsUrl = (value: unknown, fieldName: string, optional = false): string => {
   if (typeof value !== 'string' || !value.trim()) {
@@ -1785,31 +1884,71 @@ app.put('/api/system-owner/gateways', async (request: Request, response: Respons
     const current = await loadPlatformGatewayConfig();
     const next = { ...defaultPlatformGatewayConfig(), ...current };
     const body = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {};
+    let paymentTest: PaymentConnectionTestResult | undefined;
 
     if (body.payment && typeof body.payment === 'object') {
       const payment = body.payment as Record<string, unknown>;
       const provider = payment.provider ?? next.payment_provider;
-      if (provider !== 'clickpesa') throw new Error('Only the integrated ClickPesa subscription gateway is currently supported.');
+      if (!isPaymentProvider(provider)) throw new Error('Select a supported payment gateway.');
+      if (provider === 'selcom') throw new Error('Selcom is unavailable until its merchant-specific credentials and API details are documented.');
+      const environment = payment.environment;
+      if (environment !== 'sandbox' && environment !== 'live') throw new Error('Choose Sandbox or Live mode.');
+      if (provider === 'clickpesa' && environment !== 'live') {
+        throw new Error('ClickPesa has no sandbox environment. Select Live; the test only requests an API token.');
+      }
+
+      const inputKeys = provider === 'clickpesa'
+        ? ['clientId', 'apiKey']
+        : provider === 'pesapal'
+          ? ['consumerKey', 'consumerSecret']
+          : provider === 'malipo'
+            ? ['apiKey', 'secretKey']
+            : ['appName', 'clientId', 'clientSecret'];
+      const suppliedCredentials: PaymentCredentials = {};
+      for (const key of inputKeys) {
+        const value = typeof payment[key] === 'string' ? (payment[key] as string).trim() : '';
+        if (value.length > 2000) throw new Error('Gateway credentials must be 2,000 characters or fewer.');
+        if (value) suppliedCredentials[key] = value;
+      }
+      const priorCredentials = provider === next.payment_provider
+        ? getSavedPlatformPaymentCredentials(current)
+        : {};
+      const credentials = { ...priorCredentials, ...suppliedCredentials };
+      const requiredKeys = provider === 'clickpesa'
+        ? ['clientId', 'apiKey']
+        : provider === 'pesapal'
+          ? ['consumerKey', 'consumerSecret']
+          : provider === 'malipo'
+            ? ['apiKey', 'secretKey']
+            : ['appName', 'clientId', 'clientSecret'];
+      if (requiredKeys.some(key => !credentials[key])) {
+        throw new Error(`Enter the required ${provider === 'malipo' ? 'Malipo by Tunzaa' : provider} credentials before saving.`);
+      }
 
       const merchantId = typeof payment.merchantId === 'string' ? payment.merchantId.trim() : next.payment_merchant_id;
       const clientId = typeof payment.clientId === 'string' ? payment.clientId.trim() : next.payment_client_id;
-      const checkoutUrl = payment.checkoutUrl === undefined
+      const checkoutUrl = payment.checkoutUrl === undefined || payment.checkoutUrl === ''
         ? next.payment_checkout_url
         : normalizedHttpsUrl(payment.checkoutUrl, 'Checkout URL');
-      const webhookUrl = payment.webhookUrl === undefined
+      const webhookUrl = payment.webhookUrl === undefined || payment.webhookUrl === ''
         ? next.payment_webhook_url
         : normalizedHttpsUrl(payment.webhookUrl, 'Webhook URL', true);
-      const apiKey = typeof payment.apiKey === 'string' ? payment.apiKey.trim() : '';
       const webhookSecret = typeof payment.webhookSecret === 'string' ? payment.webhookSecret.trim() : '';
-
-      if (!merchantId || merchantId.length > 120 || clientId.length > 300 || apiKey.length > 2000 || webhookSecret.length > 2000) {
-        throw new Error('Enter a valid merchant ID and gateway credentials within the allowed lengths.');
+      if (merchantId.length > 120 || clientId.length > 300 || webhookSecret.length > 2000) {
+        throw new Error('Gateway settings exceed the allowed field lengths.');
       }
-      const encryptedApiKey = apiKey ? encryptPlatformSecret(apiKey) : next.payment_api_key_encrypted;
-      if (!encryptedApiKey) throw new Error('Enter the ClickPesa API key before saving this gateway.');
-      next.payment_provider = 'clickpesa';
+
+      const encryptedCredentials = encryptPlatformSecret(JSON.stringify(credentials));
+      const testResult = await testPlatformPaymentConnection(provider, environment, credentials);
+      paymentTest = testResult;
+      next.payment_provider = provider;
+      next.payment_environment = environment;
+      next.payment_connection_status = testResult.unsupported
+        ? 'unsupported'
+        : testResult.verified ? 'connected' : 'disconnected';
+      next.payment_last_tested_at = new Date().toISOString();
       next.payment_merchant_id = merchantId;
-      next.payment_api_key_encrypted = encryptedApiKey;
+      next.payment_api_key_encrypted = encryptedCredentials;
       next.payment_client_id = clientId;
       next.payment_checkout_url = checkoutUrl;
       next.payment_webhook_url = webhookUrl;
@@ -1843,6 +1982,9 @@ app.put('/api/system-owner/gateways', async (request: Request, response: Respons
 
     const configToSave: Omit<PlatformGatewayConfig, 'updated_at'> = {
       payment_provider: next.payment_provider,
+      payment_environment: next.payment_environment,
+      payment_connection_status: next.payment_connection_status,
+      payment_last_tested_at: next.payment_last_tested_at,
       payment_merchant_id: next.payment_merchant_id,
       payment_api_key_encrypted: next.payment_api_key_encrypted,
       payment_client_id: next.payment_client_id,
@@ -1860,14 +2002,17 @@ app.put('/api/system-owner/gateways', async (request: Request, response: Respons
       await recordPlatformAudit(
         { id: user.id, email: user.email },
         body.payment ? 'Platform payment gateway updated' : 'Platform SMS gateway updated',
-        body.payment ? 'ClickPesa subscription gateway settings changed.' : 'Meseji school SMS gateway settings changed.'
+        body.payment
+          ? `${configToSave.payment_provider} ${configToSave.payment_environment} settings saved; connection ${configToSave.payment_connection_status}.`
+          : 'Meseji school SMS gateway settings changed.'
       );
     } catch (error) {
       auditWarning = error instanceof Error ? error.message : 'The platform audit event could not be saved.';
     }
     response.json({
       settings: publicGatewaySettings({ ...configToSave, updated_at: new Date().toISOString() }),
-      auditWarning
+      auditWarning,
+      paymentTest
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Gateway settings could not be saved.';
@@ -1897,45 +2042,33 @@ app.post('/api/system-owner/gateways/test', async (request: Request, response: R
   try {
     const config = await loadPlatformGatewayConfig();
     if (request.body.gateway === 'payment') {
-      const merchantId = config?.payment_merchant_id || process.env.CLICKPESA_MERCHANT_ID || '';
-      const apiKey = config?.payment_api_key_encrypted
-        ? decryptPlatformSecret(config.payment_api_key_encrypted)
-        : process.env.CLICKPESA_API_KEY || '';
-      if (!merchantId || !apiKey) {
-        response.status(409).json({ error: 'Save ClickPesa merchant credentials before testing.' });
+      if (!config?.payment_api_key_encrypted) {
+        response.status(409).json({ error: 'Save payment gateway credentials before testing.' });
         return;
       }
-      const testUrl = process.env.CLICKPESA_TEST_URL;
-      if (!testUrl) {
-        await recordPlatformAudit(
-          { id: user.id, email: user.email },
-          'ClickPesa connection test deferred',
-          'Credentials are saved; CLICKPESA_TEST_URL is not configured for live verification.'
-        );
-        response.status(202).json({
-          verified: false,
-          message: 'Credentials are present. Add CLICKPESA_TEST_URL on the server to verify authentication live.'
-        });
-        return;
-      }
-      const providerResponse = await fetch(testUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`,
-          'X-Client-Id': config?.payment_client_id || process.env.CLICKPESA_CLIENT_ID || ''
-        },
-        body: JSON.stringify({ merchant_id: merchantId })
-      });
-      const verified = providerResponse.ok;
+      const credentials = getSavedPlatformPaymentCredentials(config);
+      const testResult = await testPlatformPaymentConnection(
+        config.payment_provider,
+        config.payment_environment,
+        credentials
+      );
+      const updatedConfig = {
+        ...config,
+        payment_connection_status: testResult.unsupported
+          ? 'unsupported' as const
+          : testResult.verified ? 'connected' as const : 'disconnected' as const,
+        payment_last_tested_at: new Date().toISOString()
+      };
+      await savePlatformGatewayConfig(updatedConfig);
       await recordPlatformAudit(
         { id: user.id, email: user.email },
-        'ClickPesa connection tested',
-        verified ? 'ClickPesa accepted the connection test.' : 'ClickPesa rejected the connection test.'
+        `${config.payment_provider} connection tested`,
+        `${config.payment_provider} ${config.payment_environment} connection test ${testResult.verified ? 'succeeded' : 'failed'}.`
       );
-      response.status(verified ? 200 : 502).json({
-        verified,
-        message: verified ? 'ClickPesa connection verified.' : 'ClickPesa rejected the saved credentials.'
+      response.json({
+        settings: publicGatewaySettings(updatedConfig),
+        verified: testResult.verified,
+        message: testResult.message
       });
       return;
     }
@@ -2339,15 +2472,24 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
   }
 
   let platformApiKey = process.env.CLICKPESA_API_KEY || '';
+  let platformClientId = gatewayConfig?.payment_client_id || process.env.CLICKPESA_CLIENT_ID || '';
   try {
-    if (gatewayConfig?.payment_api_key_encrypted) platformApiKey = decryptPlatformSecret(gatewayConfig.payment_api_key_encrypted);
+    if (gatewayConfig?.payment_provider && gatewayConfig.payment_provider !== 'clickpesa') {
+      response.status(409).json({ error: 'This provider is saved for connection testing only; subscription checkout is not enabled for it yet.' });
+      return;
+    }
+    if (gatewayConfig?.payment_api_key_encrypted) {
+      const credentials = getSavedPlatformPaymentCredentials(gatewayConfig);
+      platformApiKey = credentials.apiKey || platformApiKey;
+      platformClientId = credentials.clientId || platformClientId;
+    }
   } catch (error) {
     response.status(503).json({ error: error instanceof Error ? error.message : 'Platform payment credentials are unavailable.' });
     return;
   }
   const platformMerchantId = gatewayConfig?.payment_merchant_id || process.env.CLICKPESA_MERCHANT_ID;
   const checkoutUrl = gatewayConfig?.payment_checkout_url || process.env.CLICKPESA_CHECKOUT_URL;
-  const clientId = gatewayConfig?.payment_client_id || process.env.CLICKPESA_CLIENT_ID || '';
+  const clientId = platformClientId;
   const webhookUrl = gatewayConfig?.payment_webhook_url || process.env.CLICKPESA_WEBHOOK_URL || '';
 
   if (!platformMerchantId || !platformApiKey) {

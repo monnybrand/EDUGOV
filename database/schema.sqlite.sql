@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS payment_configs (
 CREATE TABLE IF NOT EXISTS platform_gateway_configs (
   id TEXT PRIMARY KEY CHECK (id = 'default'),
   payment_provider TEXT NOT NULL DEFAULT 'clickpesa',
+  payment_environment TEXT NOT NULL DEFAULT 'live',
+  payment_connection_status TEXT NOT NULL DEFAULT 'not_tested',
+  payment_last_tested_at TEXT NOT NULL DEFAULT '',
   payment_merchant_id TEXT NOT NULL DEFAULT '',
   payment_api_key_encrypted TEXT NOT NULL DEFAULT '',
   payment_client_id TEXT NOT NULL DEFAULT '',

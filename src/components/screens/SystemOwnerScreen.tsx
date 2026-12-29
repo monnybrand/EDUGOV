@@ -36,7 +36,10 @@ type OwnerPayment = {
 
 type GatewaySettings = {
   payment: {
-    provider: 'clickpesa';
+    provider: 'clickpesa' | 'pesapal' | 'selcom' | 'azampay' | 'malipo';
+    environment: 'sandbox' | 'live';
+    connectionStatus: 'not_tested' | 'connected' | 'disconnected' | 'unsupported';
+    lastTestedAt: string;
     merchantId: string;
     clientId: string;
     checkoutUrl: string;
@@ -127,9 +130,15 @@ export const SystemOwnerScreen: React.FC = () => {
   const [gatewayError, setGatewayError] = useState('');
   const [gatewaySaving, setGatewaySaving] = useState<'payment' | 'sms' | null>(null);
   const [paymentGatewayForm, setPaymentGatewayForm] = useState({
+    provider: 'clickpesa' as GatewaySettings['payment']['provider'],
+    environment: 'live' as 'sandbox' | 'live',
     merchantId: '',
     apiKey: '',
     clientId: '',
+    consumerKey: '',
+    consumerSecret: '',
+    secretKey: '',
+    appName: '',
     checkoutUrl: '',
     webhookUrl: '',
     webhookSecret: ''
@@ -200,6 +209,8 @@ export const SystemOwnerScreen: React.FC = () => {
         setGatewaySettings(data.settings);
         setPaymentGatewayForm(previous => ({
           ...previous,
+          provider: data.settings.payment.provider,
+          environment: data.settings.payment.environment,
           merchantId: data.settings.payment.merchantId,
           clientId: data.settings.payment.clientId,
           checkoutUrl: data.settings.payment.checkoutUrl,
@@ -280,18 +291,56 @@ export const SystemOwnerScreen: React.FC = () => {
   const saveGateway = async (gateway: 'payment' | 'sms') => {
     setGatewaySaving(gateway);
     try {
+      const payment = paymentGatewayForm.provider === 'clickpesa'
+        ? {
+            provider: paymentGatewayForm.provider,
+            environment: paymentGatewayForm.environment,
+            merchantId: paymentGatewayForm.merchantId,
+            clientId: paymentGatewayForm.clientId,
+            apiKey: paymentGatewayForm.apiKey,
+            checkoutUrl: paymentGatewayForm.checkoutUrl,
+            webhookUrl: paymentGatewayForm.webhookUrl,
+            webhookSecret: paymentGatewayForm.webhookSecret
+          }
+        : paymentGatewayForm.provider === 'pesapal'
+          ? {
+              provider: paymentGatewayForm.provider,
+              environment: paymentGatewayForm.environment,
+              consumerKey: paymentGatewayForm.consumerKey,
+              consumerSecret: paymentGatewayForm.consumerSecret
+            }
+          : paymentGatewayForm.provider === 'malipo'
+            ? {
+                provider: paymentGatewayForm.provider,
+                environment: paymentGatewayForm.environment,
+                apiKey: paymentGatewayForm.apiKey,
+                secretKey: paymentGatewayForm.secretKey
+              }
+            : {
+                provider: paymentGatewayForm.provider,
+                environment: paymentGatewayForm.environment,
+                appName: paymentGatewayForm.appName,
+                clientId: paymentGatewayForm.clientId,
+                clientSecret: paymentGatewayForm.consumerSecret
+              };
       const response = await apiFetch('/api/system-owner/gateways', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(gateway === 'payment'
-          ? { payment: paymentGatewayForm }
+          ? { payment }
           : { sms: smsGatewayForm })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Gateway settings could not be saved.');
       setGatewaySettings(data.settings);
       if (gateway === 'payment') {
-        setPaymentGatewayForm(previous => ({ ...previous, apiKey: '', webhookSecret: '' }));
+        setPaymentGatewayForm(previous => ({
+          ...previous,
+          apiKey: '',
+          consumerSecret: '',
+          secretKey: '',
+          webhookSecret: ''
+        }));
       } else {
         setSmsGatewayForm(previous => ({ ...previous, apiKey: '' }));
       }
@@ -302,9 +351,11 @@ export const SystemOwnerScreen: React.FC = () => {
         auditWarning ||= 'Settings were saved, but the audit view could not be refreshed.';
       }
       addNotification({
-        title: `${gateway === 'payment' ? 'Payment' : 'SMS'} gateway saved`,
-        message: auditWarning || 'Credentials were encrypted and saved securely.',
-        type: auditWarning ? 'warning' : 'success'
+        title: gateway === 'payment'
+          ? (data.paymentTest?.verified ? 'Payment gateway connected' : 'Gateway saved; connection not verified')
+          : 'SMS gateway saved',
+        message: auditWarning || data.paymentTest?.message || 'Credentials were encrypted and saved securely.',
+        type: auditWarning ? 'warning' : gateway === 'payment' && !data.paymentTest?.verified ? 'warning' : 'success'
       });
     } catch (error) {
       addNotification({
@@ -331,6 +382,7 @@ export const SystemOwnerScreen: React.FC = () => {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Gateway test failed.');
+      if (gateway === 'payment' && data.settings) setGatewaySettings(data.settings);
       await refreshPlatformAudit().catch(() => {
         addNotification({ title: 'Audit view needs refresh', message: 'The gateway test finished, but the audit list could not be refreshed.', type: 'warning' });
       });
@@ -758,43 +810,104 @@ export const SystemOwnerScreen: React.FC = () => {
             <div className="rounded-xl border border-slate-200 p-4 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2"><CreditCard className="w-4 h-4 text-blue-700" /><h3 className="text-sm font-bold text-slate-900">Subscription payments</h3></div>
-                <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${gatewaySettings?.payment.configured ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                  {gatewaySettings?.payment.configured ? 'Configured' : 'Not configured'}
+                <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${gatewaySettings?.payment.connectionStatus === 'connected' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                  {gatewaySettings?.payment.connectionStatus === 'connected'
+                    ? 'Connected'
+                    : gatewaySettings?.payment.configured
+                      ? gatewaySettings.payment.connectionStatus === 'unsupported'
+                        ? 'Not verified'
+                        : gatewaySettings.payment.connectionStatus === 'disconnected' ? 'Not connected' : 'Not tested'
+                      : 'Not configured'}
                 </span>
               </div>
-              <p className="text-[10px] text-slate-500">Integrated provider: ClickPesa. Schools use this platform gateway for their subscription payments; school fee gateways remain separate.</p>
+              <p className="text-[10px] text-slate-500">Platform subscription gateway only. School fee gateways remain separate. Saving tests authentication only; it does not initiate a payment.</p>
               <label className="block text-xs font-semibold text-slate-700">Payment provider
-                <select value="clickpesa" disabled className="mt-1 w-full p-2.5 border rounded-xl bg-slate-100 text-slate-600">
+                <select value={paymentGatewayForm.provider} onChange={event => {
+                  const provider = event.target.value as GatewaySettings['payment']['provider'];
+                  setPaymentGatewayForm(previous => ({
+                    ...previous,
+                    provider,
+                    environment: provider === 'clickpesa' ? 'live' : previous.environment,
+                    apiKey: '',
+                    consumerKey: '',
+                    consumerSecret: '',
+                    secretKey: '',
+                    clientId: '',
+                    appName: ''
+                  }));
+                }} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50">
                   <option value="clickpesa">ClickPesa</option>
+                  <option value="pesapal">Pesapal</option>
+                  <option value="malipo">Malipo by Tunzaa</option>
+                  <option value="azampay">AzamPay (authentication not verified)</option>
+                  <option value="selcom" disabled>Selcom (merchant API details required)</option>
                 </select>
               </label>
-              <label className="block text-xs font-semibold text-slate-700">Merchant ID
-                <input value={paymentGatewayForm.merchantId} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, merchantId: event.target.value })} maxLength={120} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="Platform merchant account ID" />
+              <label className="block text-xs font-semibold text-slate-700">Environment
+                <select value={paymentGatewayForm.environment} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, environment: event.target.value as 'sandbox' | 'live' })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50">
+                  {paymentGatewayForm.provider === 'clickpesa'
+                    ? <option value="live">Live (ClickPesa has no sandbox)</option>
+                    : <><option value="sandbox">Sandbox</option><option value="live">Live</option></>}
+                </select>
               </label>
-              <label className="block text-xs font-semibold text-slate-700">API key
-                <input type="password" autoComplete="new-password" value={paymentGatewayForm.apiKey} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, apiKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.payment.configured ? 'Leave blank to keep the saved key' : 'ClickPesa API key'} />
-              </label>
-              <label className="block text-xs font-semibold text-slate-700">Client ID
-                <input value={paymentGatewayForm.clientId} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, clientId: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="Optional ClickPesa client ID" />
-              </label>
-              <label className="block text-xs font-semibold text-slate-700">Checkout URL
-                <input type="url" value={paymentGatewayForm.checkoutUrl} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, checkoutUrl: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="https://..." />
-              </label>
-              <label className="block text-xs font-semibold text-slate-700">Webhook URL
-                <input type="url" value={paymentGatewayForm.webhookUrl} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, webhookUrl: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="Optional HTTPS callback URL" />
-              </label>
-              <label className="block text-xs font-semibold text-slate-700">Webhook signing secret
-                <input type="password" autoComplete="new-password" value={paymentGatewayForm.webhookSecret} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, webhookSecret: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.payment.hasWebhookSecret ? 'Leave blank to keep the saved secret' : 'Optional webhook secret'} />
-              </label>
+              {paymentGatewayForm.provider === 'clickpesa' && <>
+                <label className="block text-xs font-semibold text-slate-700">Client ID
+                  <input value={paymentGatewayForm.clientId} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, clientId: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="ClickPesa client ID" />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">API key
+                  <input type="password" autoComplete="new-password" value={paymentGatewayForm.apiKey} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, apiKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.payment.configured && gatewaySettings.payment.provider === 'clickpesa' ? 'Leave blank to keep the saved key' : 'ClickPesa API key'} />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">Merchant ID (for existing checkout)
+                  <input value={paymentGatewayForm.merchantId} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, merchantId: event.target.value })} maxLength={120} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="Platform merchant account ID" />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">Checkout URL (for existing checkout)
+                  <input type="url" value={paymentGatewayForm.checkoutUrl} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, checkoutUrl: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="https://..." />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">Webhook URL
+                  <input type="url" value={paymentGatewayForm.webhookUrl} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, webhookUrl: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="Optional HTTPS callback URL" />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">Webhook signing secret
+                  <input type="password" autoComplete="new-password" value={paymentGatewayForm.webhookSecret} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, webhookSecret: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.payment.hasWebhookSecret ? 'Leave blank to keep the saved secret' : 'Optional webhook secret'} />
+                </label>
+              </>}
+              {paymentGatewayForm.provider === 'pesapal' && <>
+                <label className="block text-xs font-semibold text-slate-700">Consumer key
+                  <input value={paymentGatewayForm.consumerKey} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, consumerKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">Consumer secret
+                  <input type="password" autoComplete="new-password" value={paymentGatewayForm.consumerSecret} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, consumerSecret: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.payment.configured && gatewaySettings.payment.provider === 'pesapal' ? 'Leave blank to keep the saved secret' : 'Pesapal consumer secret'} />
+                </label>
+              </>}
+              {paymentGatewayForm.provider === 'malipo' && <>
+                <label className="block text-xs font-semibold text-slate-700">API key
+                  <input type="password" autoComplete="new-password" value={paymentGatewayForm.apiKey} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, apiKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.payment.configured && gatewaySettings.payment.provider === 'malipo' ? 'Leave blank to keep the saved key' : 'Malipo API key'} />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">Secret key
+                  <input type="password" autoComplete="new-password" value={paymentGatewayForm.secretKey} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, secretKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.payment.configured && gatewaySettings.payment.provider === 'malipo' ? 'Leave blank to keep the saved secret' : 'Malipo secret key'} />
+                </label>
+              </>}
+              {paymentGatewayForm.provider === 'azampay' && <>
+                <label className="block text-xs font-semibold text-slate-700">App name
+                  <input value={paymentGatewayForm.appName} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, appName: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">Client ID
+                  <input value={paymentGatewayForm.clientId} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, clientId: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">Client secret
+                  <input type="password" autoComplete="new-password" value={paymentGatewayForm.consumerSecret} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, consumerSecret: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" />
+                </label>
+                <p className="text-[10px] text-amber-700">Credentials can be saved encrypted, but connection testing is disabled until AzamPay's auth contract is confirmed.</p>
+              </>}
+              {gatewaySettings?.payment.lastTestedAt && <p className="text-[10px] text-slate-500">Last tested: {new Date(gatewaySettings.payment.lastTestedAt).toLocaleString()}</p>}
+              {paymentGatewayForm.provider !== 'clickpesa' && <p className="text-[10px] text-slate-500">This provider is saved for connection validation only; platform subscription checkout remains ClickPesa-only.</p>}
               <button type="button" onClick={() => void saveGateway('payment')} disabled={gatewaySaving !== null || gatewayTesting !== null} className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white text-xs font-bold">
-                {gatewaySaving === 'payment' ? 'Saving securely...' : 'Save subscription gateway'}
+                {gatewaySaving === 'payment' ? 'Saving and testing...' : 'Save & test connection'}
               </button>
               {gatewaySettings?.payment.configured && (
                 <button type="button" onClick={() => void testGateway('payment')} disabled={gatewayTesting !== null || gatewaySaving !== null} className="w-full py-2.5 rounded-xl border border-slate-300 text-slate-700 disabled:opacity-60 text-xs font-bold">
-                  {gatewayTesting === 'payment' ? 'Testing ClickPesa...' : 'Test ClickPesa connection'}
+                  {gatewayTesting === 'payment' ? 'Testing connection...' : 'Test saved connection'}
                 </button>
               )}
-              {gatewaySettings?.payment.configured && <p className="text-[10px] text-slate-500">Live verification uses the optional server setting CLICKPESA_TEST_URL.</p>}
             </div>
 
             <div className="rounded-xl border border-slate-200 p-4 space-y-3">
