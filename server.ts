@@ -2121,7 +2121,20 @@ app.get('/api/payments/history/:schoolId', async (request: Request, response: Re
     return;
   }
   try {
-    const history = await loadPlatformSubscriptionPayments(schoolId);
+    const storedHistory = await loadPlatformSubscriptionPayments(schoolId);
+    const history = await Promise.all(storedHistory.map(async payment => {
+      if (payment.status !== 'pending') return payment;
+      try {
+        return await refreshSubscriptionPaymentStatus(payment);
+      } catch (error) {
+        console.error('Subscription payment status refresh failed while loading history.', {
+          paymentId: payment.id,
+          provider: payment.provider,
+          error: error instanceof Error ? error.message : 'Unknown provider verification error.'
+        });
+        return payment;
+      }
+    }));
     response.json({ payments: history });
   } catch (error) {
     response.status(502).json({ error: error instanceof Error ? error.message : 'Payment history could not be loaded.' });
@@ -3069,6 +3082,11 @@ app.post('/api/billing/reconcile', async (request: Request, response: Response) 
   ]);
   if (schoolResult.error || !schoolResult.data
     || studentResult.error || feeResult.error || invoiceResult.error) {
+    console.error('Automatic billing reconciliation could not load school records.', {
+      errors: [schoolResult.error, studentResult.error, feeResult.error, invoiceResult.error]
+        .filter((error): error is NonNullable<typeof error> => Boolean(error))
+        .map(error => ({ code: error.code, message: error.message }))
+    });
     response.status(502).json({ error: 'School billing records could not be loaded for reconciliation.' });
     return;
   }
@@ -3133,12 +3151,18 @@ app.post('/api/billing/reconcile', async (request: Request, response: Response) 
     }))
   ];
   if (records.length) {
-    const { error } = await membership.client
-      .from('school_records')
-      .upsert(records, { onConflict: 'school_id,collection,record_id' });
-    if (error) {
-      response.status(502).json({ error: 'Automatic invoices and student balances could not be saved.' });
-      return;
+    for (let offset = 0; offset < records.length; offset += 100) {
+      const { error } = await membership.client
+        .from('school_records')
+        .upsert(records.slice(offset, offset + 100), { onConflict: 'school_id,collection,record_id' });
+      if (error) {
+        console.error('Automatic billing reconciliation could not save school records.', {
+          code: error.code,
+          message: error.message
+        });
+        response.status(502).json({ error: 'Automatic invoices and student balances could not be saved.' });
+        return;
+      }
     }
   }
   response.json({ invoices: changedInvoices, students: changedStudents });

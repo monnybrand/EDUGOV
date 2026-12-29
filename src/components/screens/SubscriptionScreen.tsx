@@ -1,10 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Clock3, CreditCard, Landmark, MessageSquare, Smartphone, ArrowRight, Download } from 'lucide-react';
+import { CheckCircle2, Clock3, CreditCard, Landmark, Smartphone, ArrowRight, Download } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
 import { getSubscriptionPrice, PACKAGE_MONTHLY_PRICES, normalizePackageName } from '../../lib/packages';
 
 const packagePrices = PACKAGE_MONTHLY_PRICES;
+const readApiResponse = async (response: Response): Promise<Record<string, unknown>> => {
+  const body = await response.text();
+  if (!body) return {};
+  try {
+    return JSON.parse(body) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+};
 
 const packageFeatures = {
   Starter: ['Student directory', 'Fee tracking', 'Manual payments', 'Basic reporting', '1 admin seat', '50 staff seats'],
@@ -22,23 +31,52 @@ type PaymentRecord = {
   createdAt: string;
 };
 
+const isPaymentRecord = (value: unknown): value is PaymentRecord =>
+  typeof value === 'object'
+  && value !== null
+  && typeof (value as Record<string, unknown>).id === 'string'
+  && typeof (value as Record<string, unknown>).packageName === 'string'
+  && typeof (value as Record<string, unknown>).amount === 'number'
+  && ['pending', 'paid', 'failed'].includes(String((value as Record<string, unknown>).status));
+
 export const SubscriptionScreen: React.FC = () => {
   const { currentUser, school, addNotification, addAuditLog } = useApp();
   const [selectedPackage, setSelectedPackage] = useState<keyof typeof packagePrices>(normalizePackageName(school.packageName));
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [isStartingPayment, setIsStartingPayment] = useState(false);
+  const [isPaymentHistoryLoaded, setIsPaymentHistoryLoaded] = useState(false);
+  const [historyLoadAttempt, setHistoryLoadAttempt] = useState(0);
   const [paymentPhone, setPaymentPhone] = useState('');
   const [paymentStatusError, setPaymentStatusError] = useState('');
 
   useEffect(() => {
     const schoolId = currentUser?.schoolId;
     if (!schoolId) return;
+    let active = true;
+    setIsPaymentHistoryLoaded(false);
     apiFetch(`/api/payments/history/${encodeURIComponent(schoolId)}`)
-      .then(response => response.ok ? response.json() : Promise.reject(new Error('History unavailable')))
-      .then(data => setPayments(data.payments || []))
-      .catch(() => setPayments([]));
-  }, [currentUser?.schoolId]);
+      .then(async response => {
+        const data = await readApiResponse(response);
+        if (!response.ok) {
+          throw new Error(typeof data.error === 'string' ? data.error : `Payment history could not be loaded (HTTP ${response.status}).`);
+        }
+        if (active) {
+          setPayments(Array.isArray(data.payments) ? data.payments as PaymentRecord[] : []);
+          setIsPaymentHistoryLoaded(true);
+          setPaymentStatusError('');
+        }
+      })
+      .catch(error => {
+        if (active) {
+          setIsPaymentHistoryLoaded(false);
+          setPaymentStatusError(error instanceof Error ? error.message : 'Payment history could not be loaded.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.schoolId, historyLoadAttempt]);
 
 
   useEffect(() => {
@@ -88,6 +126,7 @@ export const SubscriptionScreen: React.FC = () => {
   };
 
   const pendingPaymentIds = payments.filter(payment => payment.status === 'pending').map(payment => payment.id).join('|');
+  const hasPendingPayment = Boolean(pendingPaymentIds);
   useEffect(() => {
     if (!pendingPaymentIds) return;
     const checkPendingPayments = () => {
@@ -96,22 +135,6 @@ export const SubscriptionScreen: React.FC = () => {
     const timer = window.setInterval(checkPendingPayments, 12_000);
     return () => window.clearInterval(timer);
   }, [pendingPaymentIds]);
-
-  const requestPayment = () => {
-    addNotification({
-      title: 'Support request not sent',
-      message: 'Payment-instruction requests are not connected in this demo. Contact TSMS support through your agreed channel.',
-      type: 'warning'
-    });
-  };
-
-  const confirmPayment = () => {
-    addNotification({
-      title: 'Payment confirmation unavailable',
-      message: 'Manual confirmation is not connected. Use the configured online checkout or contact TSMS support.',
-      type: 'warning'
-    });
-  };
 
   const startSubscriptionPayment = async () => {
     setIsStartingPayment(true);
@@ -126,13 +149,21 @@ export const SubscriptionScreen: React.FC = () => {
           phoneNumber: paymentPhone
         })
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Checkout failed');
+      const data = await readApiResponse(response);
+      if (!response.ok) {
+        throw new Error(typeof data.error === 'string' ? data.error : `Checkout request failed (HTTP ${response.status}).`);
+      }
+      if (!isPaymentRecord(data.payment)) {
+        throw new Error(`Checkout returned an unexpected response (HTTP ${response.status}). Check payment history before retrying.`);
+      }
+      setPaymentStatusError('');
       setPayments(prev => [data.payment, ...prev]);
-      if (data.checkoutUrl) window.location.assign(data.checkoutUrl);
+      if (typeof data.checkoutUrl === 'string') window.location.assign(data.checkoutUrl);
       addNotification({
         title: data.provider === 'malipo' ? 'Payment prompt sent' : 'Payment started',
-        message: data.message || `${packageName} ${billingCycle} payment of TZS ${amountDue.toLocaleString()} is pending.`,
+        message: typeof data.message === 'string'
+          ? data.message
+          : `${packageName} ${billingCycle} payment of TZS ${amountDue.toLocaleString()} is pending.`,
         type: 'success'
       });
     } catch (error) {
@@ -238,9 +269,6 @@ export const SubscriptionScreen: React.FC = () => {
               <p className="text-[10px] text-emerald-700">10% discount included</p>
             </button>
           </div>
-          <button type="button" onClick={requestPayment} className="mt-5 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">
-            <MessageSquare className="w-4 h-4" /> Request payment instructions
-          </button>
           <label className="mt-4 block text-xs font-semibold text-slate-700">Mobile number
             <input
               type="tel"
@@ -251,23 +279,31 @@ export const SubscriptionScreen: React.FC = () => {
               placeholder="+255 7XX XXX XXX (required for Malipo)"
             />
           </label>
-          {paymentStatusError && <p role="status" className="mt-3 text-xs text-amber-700">{paymentStatusError}</p>}
-          <button type="button" onClick={startSubscriptionPayment} disabled={isStartingPayment} className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-60">
+          {paymentStatusError && (
+            <div role="status" className="mt-3 text-xs text-amber-700">
+              <p>{paymentStatusError}</p>
+              {!isPaymentHistoryLoaded && (
+                <button type="button" onClick={() => setHistoryLoadAttempt(attempt => attempt + 1)} className="mt-1 font-bold underline">
+                  Retry payment history
+                </button>
+              )}
+            </div>
+          )}
+          {!isPaymentHistoryLoaded && <p className="mt-3 text-xs text-amber-700">Wait for payment history to load before starting checkout, so you don’t pay twice for a pending transaction.</p>}
+          {hasPendingPayment && <p className="mt-3 text-xs text-amber-700">A payment is still pending. Check its status in payment history before starting another checkout to avoid being charged twice.</p>}
+          <button type="button" onClick={startSubscriptionPayment} disabled={isStartingPayment || hasPendingPayment || !isPaymentHistoryLoaded} className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-60">
             <CreditCard className="w-4 h-4" /> Pay System Subscription
             <ArrowRight className="w-4 h-4" />
           </button>
         </section>
 
         <section className="bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-sm text-white">
-          <h2 className="text-lg font-bold">How to pay</h2>
+          <h2 className="text-lg font-bold">Automatic payment confirmation</h2>
           <div className="mt-4 space-y-3 text-xs text-slate-300">
-            <p className="flex gap-3"><Smartphone className="w-4 h-4 text-emerald-400 shrink-0" /> M-Pesa, Tigo Pesa, or Airtel Money</p>
-            <p className="flex gap-3"><Landmark className="w-4 h-4 text-emerald-400 shrink-0" /> Bank transfer using your school name as reference</p>
-            <p className="flex gap-3"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Send the payment receipt to TSMS support for confirmation</p>
+            <p className="flex gap-3"><Smartphone className="w-4 h-4 text-emerald-400 shrink-0" /> Complete checkout using the selected payment provider.</p>
+            <p className="flex gap-3"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> TSMS checks the provider status and activates the package when payment is confirmed.</p>
+            <p className="flex gap-3"><Landmark className="w-4 h-4 text-emerald-400 shrink-0" /> If you already paid, check the existing history entry before trying again.</p>
           </div>
-          <button type="button" onClick={confirmPayment} className="mt-5 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-600 hover:bg-slate-800 text-white text-xs font-bold">
-            <CreditCard className="w-4 h-4" /> I have made payment
-          </button>
         </section>
       </div>
 
