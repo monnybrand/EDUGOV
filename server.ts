@@ -845,10 +845,16 @@ const adminSupabaseClient = () => {
   });
 };
 
-const authenticatedSchoolMembership = async (request: Request, allowedRoles: string[] = ['owner', 'admin', 'bursar']) => {
+const authenticatedSchoolMembership = async (
+  request: Request,
+  allowedRoles: string[] = ['owner', 'admin', 'bursar'],
+  schoolIdOverride?: string
+) => {
   const user = await authenticatedUser(request);
   if (!user) return null;
-  const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
+  const schoolId = typeof schoolIdOverride === 'string'
+    ? schoolIdOverride.trim()
+    : typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
   if (!schoolId) return null;
   const client = adminSupabaseClient();
   if (!client) return null;
@@ -2031,10 +2037,7 @@ app.post('/api/payments/configure', async (request: Request, response: Response)
 
 app.get('/api/payments/configured/:schoolId', async (request: Request, response: Response) => {
   const schoolId = request.params.schoolId.trim();
-  const membership = await authenticatedSchoolMembership({
-    ...request,
-    body: { schoolId }
-  } as Request);
+  const membership = await authenticatedSchoolMembership(request, undefined, schoolId);
   if (!membership) {
     response.status(403).json({ error: 'You do not belong to this school.' });
     return;
@@ -2122,7 +2125,7 @@ app.post('/api/payments/test', async (request: Request, response: Response) => {
 app.get('/api/payments/history/:schoolId', async (request: Request, response: Response) => {
   const schoolId = request.params.schoolId.trim();
   try {
-    const membership = await authenticatedSchoolMembership({ ...request, body: { schoolId } } as Request, ['owner', 'admin', 'bursar']);
+    const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar'], schoolId);
     if (!membership) {
       response.status(403).json({ error: 'Only an authorized owner, administrator, or bursar can view payment history.' });
       return;
@@ -2703,10 +2706,7 @@ app.get('/api/payments/receipt/:paymentId', async (request: Request, response: R
       return;
     }
     if (user.user_metadata?.role !== 'system_owner') {
-      const membership = await authenticatedSchoolMembership({
-        ...request,
-        body: { schoolId: payment.schoolId }
-      } as Request, ['owner', 'admin', 'bursar']);
+      const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar'], payment.schoolId);
       if (!membership) {
         response.status(403).json({ error: 'You do not belong to this payment school.' });
         return;
@@ -2992,10 +2992,7 @@ app.get('/api/payments/status/:paymentId', async (request: Request, response: Re
       response.status(404).json({ error: 'Subscription payment was not found.' });
       return;
     }
-    const membership = await authenticatedSchoolMembership({
-      ...request,
-      body: { schoolId: payment.schoolId }
-    } as Request, ['owner', 'admin', 'bursar']);
+    const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar'], payment.schoolId);
     if (!membership) {
       response.status(403).json({ error: 'You cannot view this school payment.' });
       return;
@@ -3659,7 +3656,7 @@ app.post('/api/sms/send', async (request: Request, response: Response) => {
 
 app.get('/api/sms/history/:schoolId', async (request: Request, response: Response) => {
   const schoolId = request.params.schoolId.trim();
-  const membership = await authenticatedSchoolMembership({ ...request, body: { schoolId } } as Request, ['owner', 'admin', 'bursar', 'receptionist']);
+  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar', 'receptionist'], schoolId);
   if (!membership) {
     response.status(403).json({ error: 'You are not authorized to view SMS history.' });
     return;
@@ -3706,7 +3703,7 @@ app.post('/api/sms/retry/:smsId', async (request: Request, response: Response) =
     return;
   }
   const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
-  const membership = await authenticatedSchoolMembership({ ...request, body: { schoolId } } as Request, ['owner', 'admin', 'bursar', 'receptionist']);
+  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar', 'receptionist'], schoolId);
   if (!membership) {
     response.status(403).json({ error: 'You are not authorized to retry this SMS.' });
     return;
@@ -3784,10 +3781,7 @@ app.get('/api/sms/stats/:batchId', async (request: Request, response: Response) 
     response.status(400).json({ error: 'schoolId is required.' });
     return;
   }
-  const membership = await authenticatedSchoolMembership({
-    ...request,
-    body: { schoolId }
-  } as Request, ['owner', 'admin', 'bursar', 'receptionist']);
+  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar', 'receptionist'], schoolId);
   if (!membership) {
     response.status(403).json({ error: 'You are not authorized to view SMS statistics.' });
     return;
