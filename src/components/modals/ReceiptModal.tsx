@@ -7,6 +7,9 @@ export const ReceiptModal: React.FC = () => {
   const printRef = useRef<HTMLDivElement>(null);
 
   if (!activeReceipt) return null;
+  const schoolDisplayName = typeof school.name === 'string' && school.name.trim()
+    ? school.name.trim()
+    : t('School', 'Shule');
 
   const handlePrint = () => {
     window.print();
@@ -128,8 +131,7 @@ export const ReceiptModal: React.FC = () => {
             <div className="text-right">
               <div className="inline-block border-2 border-dashed border-emerald-800/40 rounded-lg p-2 bg-emerald-50/50">
                 <p className="text-[10px] font-bold text-emerald-900 uppercase leading-tight">PAYMENT RECORD</p>
-                <p className="text-[9px] text-slate-600 font-serif italic">THE SHOTS ACADEMY</p>
-                <p className="text-[9px] text-emerald-700 font-mono font-semibold">LOCAL PREVIEW</p>
+                <p className="text-[9px] text-slate-600 font-serif italic">{schoolDisplayName}</p>
               </div>
             </div>
           </div>
