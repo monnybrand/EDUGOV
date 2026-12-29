@@ -118,6 +118,11 @@ test('school class options include configured streams without duplicates', () =>
   }), ['Form 1 A', 'Form 1 B', 'Form 2 B']);
 });
 
+test('school class level options ignore malformed persisted class values', () => {
+  const malformedLevels = [{ classLevel: 'Form 1' }] as unknown as string[];
+  assert.deepEqual(getSchoolClassLevelOptions({ classLevels: [], classes: [] }, malformedLevels), []);
+});
+
 test('teacher class result levels include assigned classes even without enrolled students', () => {
   assert.deepEqual(
     getTeacherClassLevels(['Form 1 A', 'Standard 3', 'Custom Class Stream A'], ['Form 1', 'Standard 3']),

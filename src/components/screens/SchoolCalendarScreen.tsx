@@ -204,23 +204,23 @@ export const SchoolCalendarScreen: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h1 className="text-xl font-black text-slate-900">{t('School Calendar', 'Kalenda ya Shule')}</h1>
           <p className="mt-1 text-sm text-slate-600">{t('Publish term dates, holidays, examinations, meetings, and school events for the year.', 'Weka tarehe za mihula, likizo, mitihani, mikutano na matukio ya shule kwa mwaka.')}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <label className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
+        <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-3 lg:w-auto">
+          <label className="flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
             Calendar year
             <select value={selectedYear} onChange={event => setSelectedYear(Number(event.target.value))} className="bg-transparent font-bold outline-none">
               {years.map(year => <option key={year} value={year}>{year}</option>)}
             </select>
           </label>
           {canManage && <>
-            <button type="button" onClick={() => void downloadTemplate()} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700">
+            <button type="button" onClick={() => void downloadTemplate()} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700">
               <Download className="h-4 w-4" /> Excel template
             </button>
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white">
+            <label className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white">
               <Upload className="h-4 w-4" /> Upload .xlsx
               <input type="file" accept=".xlsx" onChange={importSpreadsheet} className="hidden" />
             </label>
@@ -229,26 +229,26 @@ export const SchoolCalendarScreen: React.FC = () => {
       </header>
 
       {canManage && (
-        <form onSubmit={submitEvent} className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 md:grid-cols-4">
-          <h2 className="md:col-span-4 text-sm font-bold text-slate-800">{editingId ? 'Edit calendar event' : 'Add a calendar event'}</h2>
-          <label className="text-xs font-semibold text-slate-600">Event title
-            <input required value={form.title} onChange={event => setForm(previous => ({ ...previous, title: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm" />
+        <form onSubmit={submitEvent} className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-2 xl:grid-cols-4">
+          <h2 className="text-sm font-bold text-slate-800 sm:col-span-2 xl:col-span-4">{editingId ? 'Edit calendar event' : 'Add a calendar event'}</h2>
+          <label className="block text-xs font-semibold leading-5 text-slate-600">Event title
+            <input required value={form.title} onChange={event => setForm(previous => ({ ...previous, title: event.target.value }))} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </label>
-          <label className="text-xs font-semibold text-slate-600">Category
-            <select value={form.category} onChange={event => setForm(previous => ({ ...previous, category: event.target.value as SchoolCalendarEvent['category'] }))} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm">
+          <label className="block text-xs font-semibold leading-5 text-slate-600">Category
+            <select value={form.category} onChange={event => setForm(previous => ({ ...previous, category: event.target.value as SchoolCalendarEvent['category'] }))} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
               {SCHOOL_CALENDAR_CATEGORIES.map(category => <option key={category} value={category}>{category}</option>)}
             </select>
           </label>
-          <label className="text-xs font-semibold text-slate-600">Start date
-            <input required type="date" value={form.startDate} onChange={event => setForm(previous => ({ ...previous, startDate: event.target.value, endDate: previous.endDate || event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm" />
+          <label className="block text-xs font-semibold leading-5 text-slate-600">Start date
+            <input required type="date" value={form.startDate} onChange={event => setForm(previous => ({ ...previous, startDate: event.target.value, endDate: previous.endDate || event.target.value }))} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </label>
-          <label className="text-xs font-semibold text-slate-600">End date
-            <input required type="date" value={form.endDate} onChange={event => setForm(previous => ({ ...previous, endDate: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm" />
+          <label className="block text-xs font-semibold leading-5 text-slate-600">End date
+            <input required type="date" value={form.endDate} onChange={event => setForm(previous => ({ ...previous, endDate: event.target.value }))} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </label>
-          <label className="text-xs font-semibold text-slate-600 md:col-span-3">Description
-            <input value={form.description} onChange={event => setForm(previous => ({ ...previous, description: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm" />
+          <label className="block text-xs font-semibold leading-5 text-slate-600 sm:col-span-2 xl:col-span-3">Description
+            <input value={form.description} onChange={event => setForm(previous => ({ ...previous, description: event.target.value }))} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </label>
-          <div className="flex items-end gap-2">
+          <div className="flex items-end gap-2 sm:col-span-2 xl:col-span-1">
             <button type="submit" disabled={isSaving} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
               <Plus className="h-4 w-4" /> {isSaving ? 'Saving…' : editingId ? 'Save changes' : 'Add event'}
             </button>
@@ -258,7 +258,7 @@ export const SchoolCalendarScreen: React.FC = () => {
       )}
 
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-5 py-4">
           <CalendarDays className="h-4 w-4 text-emerald-700" />
           <h2 className="text-sm font-bold text-slate-800">{selectedYear} school calendar</h2>
           {!visibleEvents.length && <span className="text-xs text-slate-500">No events have been added for this year.</span>}
@@ -266,8 +266,8 @@ export const SchoolCalendarScreen: React.FC = () => {
         {visibleEvents.length > 0 && (
           <div className="divide-y divide-slate-100">
             {visibleEvents.map(event => (
-              <article key={event.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
-                <div className="min-w-0">
+              <article key={event.id} className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-bold text-slate-800">{event.title}</h3>
                     <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">{event.category}</span>
@@ -277,7 +277,7 @@ export const SchoolCalendarScreen: React.FC = () => {
                   </p>
                   {event.description && <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">{event.description}</p>}
                 </div>
-                {canManage && <div className="flex gap-2">
+                {canManage && <div className="flex shrink-0 gap-2">
                   <button type="button" onClick={() => editEvent(event)} title="Edit event" className="rounded p-1 text-slate-600 hover:bg-slate-100"><Pencil className="h-4 w-4" /></button>
                   <button type="button" onClick={() => void removeEvent(event)} title="Delete event" className="rounded p-1 text-rose-700 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button>
                 </div>}

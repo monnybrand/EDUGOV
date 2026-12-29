@@ -38,9 +38,23 @@ export const TimetableScreen: React.FC = () => {
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState('');
   const [isSaving, setIsSaving] = useState(false);
-  const classOptions = useMemo(() => getSchoolClassLevelOptions(school, students), [school, students]);
+  const classOptions = useMemo(() => getSchoolClassLevelOptions(
+    school,
+    students.map(student => student.classLevel).filter((classLevel): classLevel is string => typeof classLevel === 'string')
+  ), [school, students]);
   const visibleEntries = useMemo(() => timetableEntries
-    .filter(entry => !isStudentView || entry.classLevel.trim().toLocaleLowerCase() === selectedStudent?.classLevel.trim().toLocaleLowerCase())
+    .filter(entry => entry
+      && typeof entry.id === 'string'
+      && typeof entry.day === 'string'
+      && typeof entry.startTime === 'string'
+      && typeof entry.endTime === 'string'
+      && typeof entry.classLevel === 'string'
+      && typeof entry.subject === 'string'
+      && typeof entry.teacherName === 'string'
+      && (typeof entry.room === 'string' || entry.room == null))
+    .filter(entry => !isStudentView
+      || (typeof selectedStudent?.classLevel === 'string'
+        && entry.classLevel.trim().toLocaleLowerCase() === selectedStudent.classLevel.trim().toLocaleLowerCase()))
     .sort((left, right) => SCHOOL_WEEKDAYS.indexOf(left.day) - SCHOOL_WEEKDAYS.indexOf(right.day)
       || left.startTime.localeCompare(right.startTime)
       || left.classLevel.localeCompare(right.classLevel)), [isStudentView, selectedStudent?.classLevel, timetableEntries]);

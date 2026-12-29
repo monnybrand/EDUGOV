@@ -85,11 +85,19 @@ export const matchesClassAssignment = (
 export const getSchoolClassLevelOptions = (
   school: Pick<SchoolInfo, 'classes' | 'classLevels'>,
   additionalClassLevels: string[] = []
-): string[] => Array.from(new Set([
-  ...(school.classLevels || []),
-  ...(school.classes || []).map(configuration => configuration.name),
-  ...additionalClassLevels
-].map(level => level.trim()).filter(Boolean)));
+): string[] => {
+  const classLevels = Array.isArray(school.classLevels) ? school.classLevels : [];
+  const configuredClasses = Array.isArray(school.classes)
+    ? school.classes.map(configuration => configuration?.name)
+    : [];
+  return Array.from(new Set([
+    ...classLevels,
+    ...configuredClasses,
+    ...additionalClassLevels
+  ].filter((level): level is string => typeof level === 'string')
+    .map(level => level.trim())
+    .filter(Boolean)));
+};
 
 export const getClassLevelFromAssignment = (
   className: string,
