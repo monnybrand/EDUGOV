@@ -66,6 +66,8 @@ const collections = [
   'transactions',
   'attendanceRecords',
   'examRecords',
+  'classTimetables',
+  'schoolCalendar',
   'libraryBooks',
   'libraryLoans',
   'users',
@@ -194,7 +196,11 @@ const validateDataSnapshot = (snapshot: DataSnapshot): void => {
   const staffNumbers = new Set<string>();
 
   collections.forEach(collection => {
-    const records = snapshot[collection];
+    let records = snapshot[collection];
+    if (records === undefined && (collection === 'classTimetables' || collection === 'schoolCalendar')) {
+      (snapshot as unknown as Record<string, unknown>)[collection] = [];
+      records = [];
+    }
     if (!Array.isArray(records)) throw new Error(`Collection ${collection} must be an array.`);
     const ids = new Set<string>();
     records.forEach((record, index) => {

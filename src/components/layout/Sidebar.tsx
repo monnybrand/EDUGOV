@@ -7,6 +7,8 @@ import {
   Award, 
   FileSpreadsheet, 
   CalendarCheck, 
+  Calendar,
+  CalendarDays,
   DollarSign, 
   Layers, 
   ReceiptText, 
@@ -91,7 +93,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
           label: '4. Attendance & Conduct', 
           labelSw: '4. Mahudhurio na Tabia', 
           icon: CalendarCheck 
-        }
+        },
+        { id: 'class_timetable', label: '5. Class Timetable', labelSw: '5. Ratiba ya Madarasa', icon: Calendar },
+        { id: 'school_calendar', label: '6. School Calendar', labelSw: '6. Kalenda ya Shule', icon: CalendarDays }
       ]
     }
   ] : currentUser?.role === 'teacher' ? [
@@ -103,7 +107,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
         { id: 'exam_marks_entry', label: 'Enter Exam Marks', labelSw: 'Ingiza Alama za Mitihani', icon: FileSpreadsheet },
         { id: 'attendance_tracking', label: 'Class Attendance', labelSw: 'Mahudhurio ya Darasa', icon: CalendarCheck },
         { id: 'student_directory', label: 'My Students', labelSw: 'Wanafunzi Wangu', icon: Users },
-        { id: 'academic_performance', label: 'Class Results', labelSw: 'Matokeo ya Darasa', icon: Award }
+        { id: 'academic_performance', label: 'Class Results', labelSw: 'Matokeo ya Darasa', icon: Award },
+        { id: 'class_timetable', label: 'My Timetable', labelSw: 'Ratiba Yangu', icon: Calendar },
+        { id: 'school_calendar', label: 'School Calendar', labelSw: 'Kalenda ya Shule', icon: CalendarDays }
       ]
     }
   ] : currentUser?.role === 'academic_master' ? [
@@ -113,7 +119,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
       items: [
         { id: 'dashboard', label: 'Academic Master Dashboard', labelSw: 'Dashibodi ya Mkuu wa Taaluma', icon: LayoutDashboard },
         { id: 'academic_marks_review', label: 'Review Teacher Marks', labelSw: 'Kagua Alama za Walimu', icon: FileSpreadsheet },
-        { id: 'academic_performance', label: 'Academic Performance', labelSw: 'Matokeo ya Taaluma', icon: Award }
+        { id: 'academic_performance', label: 'Academic Performance', labelSw: 'Matokeo ya Taaluma', icon: Award },
+        { id: 'class_timetable', label: 'Class Timetable', labelSw: 'Ratiba ya Madarasa', icon: Calendar },
+        { id: 'school_calendar', label: 'School Calendar', labelSw: 'Kalenda ya Shule', icon: CalendarDays }
       ]
     }
   ] : [
@@ -148,6 +156,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
         { id: 'student_progression', label: 'Promotions & Graduation Clearance', labelSw: 'Uhamisho wa Madarasa na Uhakiki wa Mahafali', icon: ArrowRightLeft },
         { id: 'exam_marks_entry', label: '8. Exam Marks Entry', labelSw: '8. Ingiza Alama za Mitihani', icon: FileSpreadsheet, badge: 'Live' },
         { id: 'attendance_tracking', label: '9. Daily Attendance', labelSw: '9. Mahudhurio ya Kila Siku', icon: CalendarCheck }
+      ]
+    },
+    {
+      title: "School Planning",
+      titleSw: "Mipango ya Shule",
+      items: [
+        { id: 'class_timetable', label: 'Class Timetable', labelSw: 'Ratiba ya Madarasa', icon: Calendar },
+        { id: 'school_calendar', label: 'School Calendar', labelSw: 'Kalenda ya Shule', icon: CalendarDays }
       ]
     },
     {

@@ -46,6 +46,9 @@ test('school role menus use least-privilege module restrictions', () => {
   assert.equal(ROLE_PERMISSIONS.admin.includes('student_progression'), true);
   assert.equal(ROLE_PERMISSIONS.teacher.includes('student_progression'), false);
   assert.equal(ROLE_PERMISSIONS.bursar.includes('student_progression'), false);
+  assert.equal(ROLE_PERMISSIONS.teacher.includes('class_timetable'), true);
+  assert.equal(ROLE_PERMISSIONS.student.includes('school_calendar'), true);
+  assert.equal(ROLE_PERMISSIONS.academic_master.includes('class_timetable'), true);
   assert.equal(ROLE_DEFAULT_SCREENS.academic_master, 'academic_marks_review');
   assert.equal(ROLE_PERMISSIONS.academic_master.includes('academic_marks_review'), true);
   assert.equal(ROLE_PERMISSIONS.academic_master.includes('finance_overview'), false);
@@ -69,6 +72,8 @@ test('school data loading is restricted to role-appropriate collections', () => 
   assert.equal(ROLE_SCHOOL_RECORD_COLLECTIONS.librarian.includes('transactions'), false);
   assert.equal(ROLE_SCHOOL_RECORD_COLLECTIONS.parent.includes('staff'), false);
   assert.equal(ROLE_SCHOOL_RECORD_COLLECTIONS.student.includes('auditLogs'), false);
+  assert.equal(ROLE_SCHOOL_RECORD_COLLECTIONS.student.includes('classTimetables'), true);
+  assert.equal(ROLE_SCHOOL_RECORD_COLLECTIONS.parent.includes('schoolCalendar'), true);
 });
 
 test('teacher assignment matching is restricted to class and subject', () => {

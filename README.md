@@ -10,6 +10,8 @@ attendance, academics, staff, fees, invoicing, reporting, and SMS workflows.
 - Student admission and academic profiles
 - Custom classes, streams, combinations, and dormitories
 - Attendance and examination records
+- Class timetables with manual editing and Excel import
+- Annual school calendar with manual editing and Excel import
 - Staff account provisioning and role permissions
 - Fee structures and student invoicing
 - Supabase-backed persistent school data

@@ -12,7 +12,7 @@ const storage = await import('../database/database.ts');
 const snapshot = (schoolId: string, admissionNumber: string): DataSnapshot => ({
   school: { id: schoolId, classLevels: ['Form 1'], name: schoolId },
   students: [{ id: `${schoolId}-student`, admissionNumber, firstName: 'Asha', middleName: '', lastName: 'Moshi', gender: 'Female', dob: '2012-01-02', classLevel: 'Form 1', stream: 'A', category: 'Day Scholar', dateEnrolled: '2026-01-10', totalFeesInvoiced: 0, totalFeesPaid: 0, balanceDue: 0 }],
-  staff: [], feeStructure: [], invoices: [], transactions: [], attendanceRecords: [], examRecords: [], libraryBooks: [], libraryLoans: [], users: [], notifications: [], auditLogs: []
+  staff: [], feeStructure: [], invoices: [], transactions: [], attendanceRecords: [], examRecords: [], classTimetables: [], schoolCalendar: [], libraryBooks: [], libraryLoans: [], users: [], notifications: [], auditLogs: []
 });
 
 test('backup restore round-trip preserves separate schools', () => {
@@ -32,6 +32,16 @@ test('backup restore round-trip preserves separate schools', () => {
   assert.equal(restored.snapshots.find(item => item.school.id === 'school-one')?.students[0].admissionNumber, 'ADM-001');
   assert.equal(restored.subscriptionPayments[0].schoolId, 'school-one');
   assert.equal(restored.subscriptionPayments[0].provider, 'clickpesa');
+});
+
+test('older snapshots without school planning collections remain restorable', () => {
+  const previousSnapshot = snapshot('school-legacy', 'ADM-LEGACY');
+  delete (previousSnapshot as Partial<DataSnapshot>).classTimetables;
+  delete (previousSnapshot as Partial<DataSnapshot>).schoolCalendar;
+  storage.saveDataSnapshot(previousSnapshot);
+  const restored = storage.loadDataSnapshot();
+  assert.deepEqual(restored?.classTimetables, []);
+  assert.deepEqual(restored?.schoolCalendar, []);
 });
 
 test('duplicate admission numbers and cross-school record references are rejected', () => {

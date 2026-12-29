@@ -14,6 +14,8 @@ export type ScreenId =
   | 'student_progression'
   | 'exam_marks_entry'
   | 'attendance_tracking'
+  | 'class_timetable'
+  | 'school_calendar'
   | 'finance_overview'
   | 'fee_structure'
   | 'invoicing'
@@ -213,6 +215,30 @@ export interface StudentProgressionEntry {
   averageScore: number;
   completedAt: string;
   completedBy: string;
+}
+
+export type SchoolWeekday = 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday';
+
+export interface TimetableEntry {
+  id: string;
+  day: SchoolWeekday;
+  startTime: string;
+  endTime: string;
+  classLevel: string;
+  subject: string;
+  teacherName: string;
+  room: string;
+}
+
+export type SchoolCalendarCategory = 'Term' | 'Holiday' | 'Examination' | 'Meeting' | 'School Event' | 'Other';
+
+export interface SchoolCalendarEvent {
+  id: string;
+  title: string;
+  category: SchoolCalendarCategory;
+  startDate: string;
+  endDate: string;
+  description: string;
 }
 
 export interface ExamRecord {

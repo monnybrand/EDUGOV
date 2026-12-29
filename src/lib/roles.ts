@@ -25,38 +25,38 @@ export const ROLE_PERMISSIONS: Record<UserRole, ScreenId[]> = {
   owner: [
     'subscription', 'payment_settings', 'school_setup', 'dashboard',
     'student_directory', 'student_profile', 'register_student',
-    'academic_performance', 'student_progression', 'exam_marks_entry', 'attendance_tracking',
+    'academic_performance', 'student_progression', 'exam_marks_entry', 'attendance_tracking', 'class_timetable', 'school_calendar',
     'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments',
     'ministry_reporting', 'staff_management', 'security_audit', 'library'
   ],
   admin: [
     'subscription', 'payment_settings', 'school_setup', 'dashboard',
     'student_directory', 'student_profile', 'register_student',
-    'academic_performance', 'student_progression', 'exam_marks_entry', 'attendance_tracking',
+    'academic_performance', 'student_progression', 'exam_marks_entry', 'attendance_tracking', 'class_timetable', 'school_calendar',
     'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments',
     'ministry_reporting', 'staff_management', 'security_audit', 'library'
   ],
   academic_master: [
-    'dashboard', 'academic_performance', 'academic_marks_review'
+    'dashboard', 'academic_performance', 'academic_marks_review', 'class_timetable', 'school_calendar'
   ],
   librarian: [
-    'dashboard', 'library', 'student_directory', 'student_profile'
+    'dashboard', 'library', 'student_directory', 'student_profile', 'class_timetable', 'school_calendar'
   ],
   teacher: [
     'dashboard', 'student_directory', 'student_profile',
-    'academic_performance', 'exam_marks_entry', 'attendance_tracking'
+    'academic_performance', 'exam_marks_entry', 'attendance_tracking', 'class_timetable', 'school_calendar'
   ],
   bursar: [
     'dashboard', 'payment_settings', 'student_directory', 'student_profile',
-    'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments'
+    'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments', 'class_timetable', 'school_calendar'
   ],
   receptionist: [
     'dashboard', 'student_directory', 'student_profile',
-    'register_student', 'attendance_tracking'
+    'register_student', 'attendance_tracking', 'class_timetable', 'school_calendar'
   ],
-  inspector: ['dashboard', 'ministry_reporting', 'academic_performance', 'attendance_tracking', 'student_directory', 'student_profile'],
-  parent: ['dashboard', 'student_profile', 'academic_performance', 'invoicing_payments', 'attendance_tracking'],
-  student: ['dashboard', 'student_profile', 'academic_performance', 'invoicing_payments', 'attendance_tracking']
+  inspector: ['dashboard', 'ministry_reporting', 'academic_performance', 'attendance_tracking', 'student_directory', 'student_profile', 'class_timetable', 'school_calendar'],
+  parent: ['dashboard', 'student_profile', 'academic_performance', 'invoicing_payments', 'attendance_tracking', 'class_timetable', 'school_calendar'],
+  student: ['dashboard', 'student_profile', 'academic_performance', 'invoicing_payments', 'attendance_tracking', 'class_timetable', 'school_calendar']
 };
 
 export const ROLE_DEFAULT_SCREENS: Record<UserRole, ScreenId> = {
@@ -86,29 +86,32 @@ export type SchoolRecordCollection =
   | 'examRecords'
   | 'auditLogs'
   | 'libraryBooks'
-  | 'libraryLoans';
+  | 'libraryLoans'
+  | 'classTimetables'
+  | 'schoolCalendar';
 
 const SCHOOL_ADMIN_COLLECTIONS: readonly SchoolRecordCollection[] = [
   'students', 'staff', 'feeStructure', 'invoices', 'transactions',
-  'attendanceRecords', 'examRecords', 'auditLogs', 'libraryBooks', 'libraryLoans'
+  'attendanceRecords', 'examRecords', 'auditLogs', 'libraryBooks', 'libraryLoans',
+  'classTimetables', 'schoolCalendar'
 ];
 
 const STANDARD_STAFF_COLLECTIONS: readonly SchoolRecordCollection[] = [
   'students', 'staff', 'feeStructure', 'invoices', 'transactions',
-  'attendanceRecords', 'examRecords'
+  'attendanceRecords', 'examRecords', 'classTimetables', 'schoolCalendar'
 ];
 
 export const ROLE_SCHOOL_RECORD_COLLECTIONS: Record<UserRole, readonly SchoolRecordCollection[]> = {
   system_owner: [],
   owner: SCHOOL_ADMIN_COLLECTIONS,
   admin: SCHOOL_ADMIN_COLLECTIONS,
-  academic_master: ['students', 'examRecords'],
-  teacher: ['students', 'staff', 'attendanceRecords', 'examRecords'],
-  bursar: STANDARD_STAFF_COLLECTIONS,
-  receptionist: STANDARD_STAFF_COLLECTIONS,
-  librarian: ['students', 'libraryBooks', 'libraryLoans'],
-  inspector: [],
-  parent: ['students', 'feeStructure', 'invoices', 'transactions', 'attendanceRecords', 'examRecords'],
-  student: ['students', 'feeStructure', 'invoices', 'transactions', 'attendanceRecords', 'examRecords']
+  academic_master: ['students', 'examRecords', 'classTimetables', 'schoolCalendar'],
+  teacher: ['students', 'staff', 'attendanceRecords', 'examRecords', 'classTimetables', 'schoolCalendar'],
+  bursar: [...STANDARD_STAFF_COLLECTIONS, 'classTimetables', 'schoolCalendar'],
+  receptionist: [...STANDARD_STAFF_COLLECTIONS, 'classTimetables', 'schoolCalendar'],
+  librarian: ['students', 'libraryBooks', 'libraryLoans', 'classTimetables', 'schoolCalendar'],
+  inspector: ['classTimetables', 'schoolCalendar'],
+  parent: ['students', 'feeStructure', 'invoices', 'transactions', 'attendanceRecords', 'examRecords', 'classTimetables', 'schoolCalendar'],
+  student: ['students', 'feeStructure', 'invoices', 'transactions', 'attendanceRecords', 'examRecords', 'classTimetables', 'schoolCalendar']
 };
 

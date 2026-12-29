@@ -3389,7 +3389,16 @@ app.post('/api/payments/manual', async (request: Request, response: Response) =>
     response.status(503).json({ error: 'Recording school payments is unavailable because the server database key is not configured.' });
     return;
   }
-  const { data: schoolMembership, error: membershipError } = await client
+  const token = request.header('authorization')?.replace(/^Bearer\s+/i, '');
+  if (!token || !supabaseUrl || !supabasePublishableKey) {
+    response.status(401).json({ error: 'Your sign-in session is missing or expired. Sign in again before recording a payment.' });
+    return;
+  }
+  const membershipClient = createClient(supabaseUrl, supabasePublishableKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { headers: { Authorization: `Bearer ${token}` } }
+  });
+  const { data: schoolMembership, error: membershipError } = await membershipClient
     .from('school_members')
     .select('role')
     .eq('school_id', schoolId)
@@ -3409,7 +3418,9 @@ app.post('/api/payments/manual', async (request: Request, response: Response) =>
   }
   const role = typeof schoolMembership.role === 'string' ? schoolMembership.role.trim().toLowerCase() : '';
   if (!['owner', 'admin', 'bursar'].includes(role)) {
-    response.status(403).json({ error: 'Your school membership does not have payment access. An owner, administrator, or bursar role is required.' });
+    response.status(403).json({
+      error: `Your signed-in school role (${role || 'unrecognized'}) does not have payment access. An owner, administrator, or bursar role is required.`
+    });
     return;
   }
   const membership = { user, schoolId, role, client };

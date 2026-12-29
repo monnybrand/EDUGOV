@@ -15,8 +15,10 @@ import {
   AttendanceRecord,
   ExamRecord,
   LibraryBook,
-  LibraryLoan
-  ,AuditLogEntry
+  LibraryLoan,
+  TimetableEntry,
+  SchoolCalendarEvent,
+  AuditLogEntry
 } from '../types';
 import { 
   INITIAL_SCHOOL, 
@@ -140,6 +142,14 @@ interface AppContextType {
   deleteLibraryBook: (id: string) => void;
   saveLibraryLoan: (loan: LibraryLoan) => void;
 
+  // School planning
+  timetableEntries: TimetableEntry[];
+  saveTimetableEntries: (entries: TimetableEntry[]) => Promise<void>;
+  deleteTimetableEntry: (id: string) => Promise<void>;
+  schoolCalendarEvents: SchoolCalendarEvent[];
+  saveSchoolCalendarEvents: (events: SchoolCalendarEvent[]) => Promise<void>;
+  deleteSchoolCalendarEvent: (id: string) => Promise<void>;
+
   // Notifications
   notifications: NotificationItem[];
   markNotificationRead: (id: string) => void;
@@ -169,7 +179,8 @@ const knownScreens: ScreenId[] = [
   'login', 'school_registration', 'system_owner', 'subscription', 'payment_settings',
   'school_setup', 'dashboard', 'student_directory', 'student_profile', 'register_student',
   'academic_performance', 'academic_marks_review', 'student_progression', 'exam_marks_entry',
-  'attendance_tracking', 'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments',
+  'attendance_tracking', 'class_timetable', 'school_calendar',
+  'finance_overview', 'fee_structure', 'invoicing', 'invoicing_payments',
   'ministry_reporting', 'staff_management', 'library', 'security_audit'
 ];
 
@@ -213,6 +224,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [examRecords, setExamRecords] = useState<ExamRecord[]>([]);
   const [libraryBooks, setLibraryBooks] = useState<LibraryBook[]>([]);
   const [libraryLoans, setLibraryLoans] = useState<LibraryLoan[]>([]);
+  const [timetableEntries, setTimetableEntries] = useState<TimetableEntry[]>([]);
+  const [schoolCalendarEvents, setSchoolCalendarEvents] = useState<SchoolCalendarEvent[]>([]);
   const [activeReceipt, setActiveReceipt] = useState<PaymentTransaction | null>(null);
   const [activeReportCardStudent, setActiveReportCardStudent] = useState<Student | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
@@ -280,6 +293,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             transactions: readLocal<PaymentTransaction[]>('sims-local-transactions-v1', []),
             attendanceRecords: readLocal<AttendanceRecord[]>('sims-local-attendance-v1', []),
             examRecords: readLocal<ExamRecord[]>('sims-local-exams-v1', []),
+            classTimetables: [],
+            schoolCalendar: [],
             libraryBooks: [],
             libraryLoans: [],
             users: [],
@@ -310,6 +325,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setInvoices(snapshot.invoices || []);
           setAttendanceRecords(snapshot.attendanceRecords || []);
           setExamRecords(snapshot.examRecords || []);
+          setTimetableEntries(snapshot.classTimetables || []);
+          setSchoolCalendarEvents(snapshot.schoolCalendar || []);
           setLibraryBooks(snapshot.libraryBooks || []);
           setLibraryLoans(snapshot.libraryLoans || []);
           setNotifications(snapshot.notifications || []);
@@ -341,6 +358,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         transactions,
         attendanceRecords,
         examRecords,
+        classTimetables: timetableEntries,
+        schoolCalendar: schoolCalendarEvents,
         libraryBooks,
         libraryLoans,
         users: [],
@@ -353,7 +372,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setDatabaseStatus('connected');
       })
       .catch(() => setDatabaseStatus('unavailable'));
-  }, [databaseLoaded, currentUser?.schoolId, school, students, staff, feeStructure, invoices, transactions, attendanceRecords, examRecords, libraryBooks, libraryLoans, notifications, auditLogs]);
+  }, [databaseLoaded, currentUser?.schoolId, school, students, staff, feeStructure, invoices, transactions, attendanceRecords, examRecords, timetableEntries, schoolCalendarEvents, libraryBooks, libraryLoans, notifications, auditLogs]);
 
   const selectedStudent = students.find(s => s.id === selectedStudentId) || students[0];
 
@@ -369,6 +388,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNotifications([]);
     setAttendanceRecords([]);
     setExamRecords([]);
+    setTimetableEntries([]);
+    setSchoolCalendarEvents([]);
     setLibraryBooks([]);
     setLibraryLoans([]);
     setActiveReceipt(null);
@@ -803,6 +824,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setInvoices(loadedInvoices);
     setTransactions(recordsFor('transactions') as PaymentTransaction[]);
     setAttendanceRecords(recordsFor('attendanceRecords') as AttendanceRecord[]);
+    setTimetableEntries(recordsFor('classTimetables') as TimetableEntry[]);
+    setSchoolCalendarEvents(recordsFor('schoolCalendar') as SchoolCalendarEvent[]);
     setLibraryBooks(recordsFor('libraryBooks') as LibraryBook[]);
     setLibraryLoans(recordsFor('libraryLoans') as LibraryLoan[]);
     setExamRecords(loadedExamRecords);
@@ -1704,6 +1727,82 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const requirePlanningEditor = () => {
+    if (!['owner', 'admin', 'academic_master'].includes(currentUser?.role || '')) {
+      throw new Error('Only an owner, administrator, or academic master can edit school planning records.');
+    }
+  };
+
+  const saveTimetableEntries = async (entries: TimetableEntry[]) => {
+    requirePlanningEditor();
+    if (!entries.length) return;
+    if (supabase) {
+      if (!currentUser?.schoolId) throw new Error('Your school membership is missing. Sign in again and retry.');
+      const { error } = await supabase.from('school_records').upsert(entries.map(entry => ({
+        school_id: currentUser.schoolId!,
+        collection: 'classTimetables',
+        record_id: entry.id,
+        payload: entry,
+        updated_at: new Date().toISOString()
+      })), { onConflict: 'school_id,collection,record_id' });
+      if (error) throw new Error(`The timetable could not be saved: ${error.message}`);
+    }
+    setTimetableEntries(previous => {
+      const records = new Map(previous.map(entry => [entry.id, entry]));
+      entries.forEach(entry => records.set(entry.id, entry));
+      return [...records.values()];
+    });
+  };
+
+  const deleteTimetableEntry = async (id: string) => {
+    requirePlanningEditor();
+    if (supabase) {
+      if (!currentUser?.schoolId) throw new Error('Your school membership is missing. Sign in again and retry.');
+      const { error } = await supabase.from('school_records')
+        .delete()
+        .eq('school_id', currentUser.schoolId)
+        .eq('collection', 'classTimetables')
+        .eq('record_id', id);
+      if (error) throw new Error(`The timetable entry could not be deleted: ${error.message}`);
+    }
+    setTimetableEntries(previous => previous.filter(entry => entry.id !== id));
+  };
+
+  const saveSchoolCalendarEvents = async (events: SchoolCalendarEvent[]) => {
+    requirePlanningEditor();
+    if (!events.length) return;
+    if (supabase) {
+      if (!currentUser?.schoolId) throw new Error('Your school membership is missing. Sign in again and retry.');
+      const { error } = await supabase.from('school_records').upsert(events.map(event => ({
+        school_id: currentUser.schoolId!,
+        collection: 'schoolCalendar',
+        record_id: event.id,
+        payload: event,
+        updated_at: new Date().toISOString()
+      })), { onConflict: 'school_id,collection,record_id' });
+      if (error) throw new Error(`The school calendar could not be saved: ${error.message}`);
+    }
+    setSchoolCalendarEvents(previous => {
+      const records = new Map(previous.map(event => [event.id, event]));
+      events.forEach(event => records.set(event.id, event));
+      return [...records.values()];
+    });
+  };
+
+  const deleteSchoolCalendarEvent = async (id: string) => {
+    requirePlanningEditor();
+    if (supabase) {
+      if (!currentUser?.schoolId) throw new Error('Your school membership is missing. Sign in again and retry.');
+      const { error } = await supabase.from('school_records')
+        .delete()
+        .eq('school_id', currentUser.schoolId)
+        .eq('collection', 'schoolCalendar')
+        .eq('record_id', id);
+      if (error) throw new Error(`The calendar event could not be deleted: ${error.message}`);
+    }
+    setSchoolCalendarEvents(previous => previous.filter(event => event.id !== id));
+  };
+
   return (
     <AppContext.Provider value={{
       activeScreen,
@@ -1757,6 +1856,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       saveLibraryBook,
       deleteLibraryBook,
       saveLibraryLoan,
+      timetableEntries,
+      saveTimetableEntries,
+      deleteTimetableEntry,
+      schoolCalendarEvents,
+      saveSchoolCalendarEvents,
+      deleteSchoolCalendarEvent,
       notifications,
       markNotificationRead,
       dismissNotification,

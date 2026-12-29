@@ -29,6 +29,8 @@ import { StaffManagementScreen } from './components/screens/StaffManagementScree
 import { PaymentSettingsScreen } from './components/screens/PaymentSettingsScreen';
 import { SecurityAuditScreen } from './components/screens/SecurityAuditScreen';
 import { LibraryScreen } from './components/screens/LibraryScreen';
+import { TimetableScreen } from './components/screens/TimetableScreen';
+import { SchoolCalendarScreen } from './components/screens/SchoolCalendarScreen';
 import { ReceiptModal } from './components/modals/ReceiptModal';
 import { ReportCardModal } from './components/modals/ReportCardModal';
 import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
@@ -122,6 +124,10 @@ const AppContent: React.FC = () => {
         return <AcademicMarksReviewScreen />;
       case 'attendance_tracking':
         return <AttendanceTrackingScreen />;
+      case 'class_timetable':
+        return <TimetableScreen />;
+      case 'school_calendar':
+        return <SchoolCalendarScreen />;
       case 'finance_overview':
         return <FinanceOverviewScreen />;
       case 'fee_structure':
