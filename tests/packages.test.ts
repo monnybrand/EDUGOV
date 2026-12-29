@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getPackageEntitlements, getSubscriptionPrice, hasEntitlement, normalizePackageName } from '../src/lib/packages.ts';
+import { getPackageEntitlements, getSubscriptionEndDate, getSubscriptionPrice, hasEntitlement, normalizePackageName } from '../src/lib/packages.ts';
 
 test('Starter entitlements are restricted to core modules', () => {
   const starter = getPackageEntitlements('Starter');
@@ -40,4 +40,15 @@ test('subscription prices match package and billing-cycle totals', () => {
   assert.equal(getSubscriptionPrice('Enterprise', 'yearly'), 1944000);
   assert.equal(getSubscriptionPrice('unknown', 'monthly'), undefined);
   assert.equal(getSubscriptionPrice('Starter', 'weekly'), undefined);
+});
+
+test('subscription terms end on the matching calendar date, clamped to the last day when needed', () => {
+  assert.equal(
+    getSubscriptionEndDate(new Date('2026-01-31T12:00:00.000Z'), 'monthly').toISOString(),
+    '2026-02-28T12:00:00.000Z'
+  );
+  assert.equal(
+    getSubscriptionEndDate(new Date('2028-02-29T12:00:00.000Z'), 'yearly').toISOString(),
+    '2029-02-28T12:00:00.000Z'
+  );
 });

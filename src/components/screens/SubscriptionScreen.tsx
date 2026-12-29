@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Clock3, CreditCard, Landmark, Smartphone, ArrowRight, Download } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
-import { getSubscriptionPrice, PACKAGE_MONTHLY_PRICES, normalizePackageName } from '../../lib/packages';
+import { getSubscriptionEndDate, getSubscriptionPrice, PACKAGE_MONTHLY_PRICES, normalizePackageName } from '../../lib/packages';
 
 const packagePrices = PACKAGE_MONTHLY_PRICES;
 const readApiResponse = async (response: Response): Promise<Record<string, unknown>> => {
@@ -93,6 +93,20 @@ export const SubscriptionScreen: React.FC = () => {
   const currentMonthlyPrice = packagePrices[currentPackageName];
   const monthlyPrice = packagePrices[selectedPackage];
   const amountDue = getSubscriptionPrice(packageName, billingCycle) || 0;
+  const now = new Date();
+  const savedEndDate = typeof school.subscriptionEndsAt === 'string'
+    ? new Date(school.subscriptionEndsAt)
+    : undefined;
+  const subscriptionEndDate = savedEndDate && Number.isFinite(savedEndDate.getTime())
+    ? savedEndDate
+    : undefined;
+  const hasPaidSubscription = Boolean(subscriptionEndDate);
+  const subscriptionDaysRemaining = subscriptionEndDate
+    ? Math.max(0, Math.ceil((subscriptionEndDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)))
+    : 0;
+  const estimateStartDate = subscriptionEndDate && subscriptionEndDate > now ? subscriptionEndDate : now;
+  const estimatedEndDate = getSubscriptionEndDate(estimateStartDate, billingCycle);
+  const estimatedDaysRemaining = Math.max(0, Math.ceil((estimatedEndDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)));
   const [trialEndsOn] = useState(() => {
     const key = `sims-trial-start-${currentUser?.schoolId || 'unassigned'}`;
     const savedStart = window.localStorage.getItem(key);
@@ -207,16 +221,35 @@ export const SubscriptionScreen: React.FC = () => {
       <div className="bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 rounded-2xl p-6 text-white shadow-xl">
         <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-300 font-bold">TSMS Subscription</p>
         <h1 className="mt-2 text-2xl sm:text-3xl font-black">Keep {currentUser?.schoolName || 'your school'} active</h1>
-        <p className="mt-2 text-sm text-slate-300">Your first 30 days are free. Choose a billing cycle before the trial expires.</p>
+        <p className="mt-2 text-sm text-slate-300">
+          {hasPaidSubscription
+            ? `Your paid package is active through ${subscriptionEndDate.toLocaleDateString()}.`
+            : 'Your first 30 days are free. Choose a billing cycle before the trial expires.'}
+        </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-sky-50 border border-sky-200 rounded-2xl p-5">
-          <Clock3 className="w-5 h-5 text-sky-700" />
-          <p className="mt-4 text-xs font-semibold text-sky-800">Trial status</p>
-          <p className="mt-1 text-xl font-black text-slate-900">{daysRemaining} days left</p>
-          <p className="mt-1 text-[11px] text-slate-600">Trial ends {trialEndsOn.toLocaleDateString()}. Payment is required after the trial period.</p>
-        </div>
+        {hasPaidSubscription ? (
+          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-5">
+            <Clock3 className="w-5 h-5 text-emerald-700" />
+            <p className="mt-4 text-xs font-semibold text-emerald-800">Paid package status</p>
+            <p className="mt-1 text-xl font-black text-slate-900">
+              {subscriptionDaysRemaining > 0 ? `${subscriptionDaysRemaining} days left` : 'Term ended'}
+            </p>
+            <p className="mt-1 text-[11px] text-slate-600">
+              {currentPackageName} {school.billingCycle || 'monthly'} term ends {subscriptionEndDate.toLocaleDateString()}.
+            </p>
+          </div>
+        ) : (
+          <div className="bg-sky-50 border border-sky-200 rounded-2xl p-5">
+            <Clock3 className="w-5 h-5 text-sky-700" />
+            <p className="mt-4 text-xs font-semibold text-sky-800">Trial status</p>
+            <p className="mt-1 text-xl font-black text-slate-900">{daysRemaining} days left</p>
+            <p className="mt-1 text-[11px] text-slate-600">
+              Trial ends {trialEndsOn.toLocaleDateString()}. A confirmed payment ends the trial and starts the paid term.
+            </p>
+          </div>
+        )}
         <div className="bg-white border border-slate-200 rounded-2xl p-5">
           <CheckCircle2 className="w-5 h-5 text-emerald-600" />
           <p className="mt-4 text-xs font-semibold text-slate-600">Current package</p>
@@ -278,6 +311,17 @@ export const SubscriptionScreen: React.FC = () => {
               <p className="mt-1 text-lg font-black text-slate-900">TZS {Math.round(monthlyPrice * 12 * 0.9).toLocaleString()}</p>
               <p className="text-[10px] text-emerald-700">10% discount included</p>
             </button>
+          </div>
+          <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
+            <p className="text-xs font-bold text-blue-900">Estimated package end if payment is confirmed</p>
+            <p className="mt-1 text-sm font-semibold text-blue-900">
+              {estimatedEndDate.toLocaleDateString()} ({estimatedDaysRemaining} days from today)
+            </p>
+            <p className="mt-1 text-[10px] text-blue-800">
+              {subscriptionEndDate && subscriptionEndDate > now
+                ? 'This term is estimated to start after your current paid term.'
+                : 'The paid term starts when the provider confirms your payment. Monthly is one calendar month; yearly is one calendar year.'}
+            </p>
           </div>
           <label className="mt-4 block text-xs font-semibold text-slate-700">Mobile number
             <input

@@ -14,6 +14,20 @@ export const getSubscriptionPrice = (packageName: unknown, billingCycle: unknown
   return billingCycle === 'yearly' ? Math.round(monthlyPrice * 12 * 0.9) : monthlyPrice;
 };
 
+export const getSubscriptionEndDate = (startDate: Date, billingCycle: BillingCycle): Date => {
+  const endDate = new Date(startDate);
+  const startingDay = endDate.getUTCDate();
+  endDate.setUTCDate(1);
+  endDate.setUTCMonth(endDate.getUTCMonth() + (billingCycle === 'yearly' ? 12 : 1));
+  const lastDayOfTermMonth = new Date(Date.UTC(
+    endDate.getUTCFullYear(),
+    endDate.getUTCMonth() + 1,
+    0
+  )).getUTCDate();
+  endDate.setUTCDate(Math.min(startingDay, lastDayOfTermMonth));
+  return endDate;
+};
+
 export type Entitlement =
   | 'studentDirectory'
   | 'feeTracking'

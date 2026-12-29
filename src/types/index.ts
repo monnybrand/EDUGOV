@@ -68,6 +68,10 @@ export interface SchoolInfo {
   name: string;
   logoUrl?: string;
   packageName?: PackageName;
+  billingCycle?: 'monthly' | 'yearly';
+  subscriptionStatus?: string;
+  subscriptionActivatedAt?: string;
+  subscriptionEndsAt?: string;
   registrationNumber?: string;
   regNumber?: string;
   examinationCentreNo: string;
