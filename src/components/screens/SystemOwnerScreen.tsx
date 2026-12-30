@@ -85,6 +85,7 @@ const defaultPackagePlans = [
       '1 admin seat',
       '50 staff seats',
       'No attendance or exam marks',
+      'No class timetable or school calendar',
       'No SMS or online payments',
       'No advanced reporting'
     ]
@@ -96,6 +97,7 @@ const defaultPackagePlans = [
     features: [
       'Everything in Starter',
       'Attendance + exam marks',
+      'Class timetable + school calendar',
       'SMS alerts (500/month)',
       '3 admin seats',
       '200 staff seats',

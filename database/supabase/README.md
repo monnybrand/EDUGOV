@@ -176,6 +176,17 @@ Apply `202612280002_repair_school_member_role_check.sql` if staff membership
 creation fails with a `school_members_role_check` constraint error. It restores
 the supported owner, administrator, staff, student, and parent role values.
 
+Apply `202612300004_enforce_package_entitlements.sql` after the other
+migrations. It prevents school owners from changing their own package in the
+school profile, enforces package-specific attendance, exam, and planning access
+in Supabase row-level security, and applies admin/staff seat caps to direct
+membership changes as well as application-created accounts. Package changes
+must come through the System Owner or verified subscription activation.
+Growth includes attendance, exam marks, timetables, calendar, online payments,
+advanced reporting, and up to 500 SMS recipients per month. Enterprise adds
+WhatsApp messaging and removes the SMS and seat caps. Starter includes the
+core student, fee, manual-payment, and basic-reporting features.
+
 The school subject checklist is stored in `schools.profile.availableSubjects`.
 The academic-write endpoint validates marks against the current offered-subject
 list and writes a school-scoped audit event alongside each successful academic

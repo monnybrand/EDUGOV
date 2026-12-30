@@ -1186,11 +1186,12 @@ const loadSchoolPaymentConfig = async (client: SupabaseClient<any, any, any>, sc
 };
 
 const loadSchoolPackageEntitlements = async (client: SupabaseClient<any, any, any>, schoolId: string) => {
-  const { data } = await client
+  const { data, error } = await client
     .from('schools')
     .select('profile')
     .eq('id', schoolId)
     .maybeSingle();
+  if (error || !data) return null;
   const packageName = normalizePackageName((data?.profile as { packageName?: unknown } | null)?.packageName);
   return { packageName, entitlements: getPackageEntitlements(packageName) };
 };
@@ -1302,6 +1303,16 @@ app.put('/api/teacher/academic-write', async (request: Request, response: Respon
   const record = request.body?.record;
   if (!['attendanceRecords', 'examRecords'].includes(collection) || !record || typeof record !== 'object') {
     response.status(400).json({ error: 'A valid attendance or exam record is required.' });
+    return;
+  }
+  const schoolPackage = await loadSchoolPackageEntitlements(membership.client, membership.schoolId);
+  if (!schoolPackage) {
+    response.status(502).json({ error: 'The school package could not be verified before saving academic records.' });
+    return;
+  }
+  const requiredEntitlement = collection === 'attendanceRecords' ? 'attendance' : 'examMarks';
+  if (!schoolPackage.entitlements.entitlements.includes(requiredEntitlement)) {
+    response.status(403).json({ error: `${collection === 'attendanceRecords' ? 'Attendance' : 'Exam marks'} are not included in the ${schoolPackage.packageName} package.` });
     return;
   }
 
@@ -1635,6 +1646,15 @@ app.post('/api/academic/exam-review', async (request: Request, response: Respons
     response.status(403).json({ error: 'Only the school academic master can review teacher mark submissions.' });
     return;
   }
+  const schoolPackage = await loadSchoolPackageEntitlements(membership.client, membership.schoolId);
+  if (!schoolPackage) {
+    response.status(502).json({ error: 'The school package could not be verified before reviewing exam marks.' });
+    return;
+  }
+  if (!schoolPackage.entitlements.entitlements.includes('examMarks')) {
+    response.status(403).json({ error: `Exam marks are not included in the ${schoolPackage.packageName} package.` });
+    return;
+  }
 
   const submissionId = typeof request.body?.submissionId === 'string'
     ? request.body.submissionId
@@ -1789,13 +1809,12 @@ app.post('/api/staff/accounts', async (request, response) => {
     return;
   }
 
-  const { data: school } = await adminClient
-    .from('schools')
-    .select('profile')
-    .eq('id', schoolId)
-    .maybeSingle();
-  const packageName = normalizePackageName((school?.profile as { packageName?: unknown } | null)?.packageName);
-  const packageEntitlements = getPackageEntitlements(packageName);
+  const schoolPackage = await loadSchoolPackageEntitlements(adminClient, schoolId);
+  if (!schoolPackage) {
+    response.status(502).json({ error: 'The school package could not be verified before checking seat limits.' });
+    return;
+  }
+  const { packageName, entitlements: packageEntitlements } = schoolPackage;
 
   const { data: members, error: membersError } = await adminClient
     .from('school_members')
@@ -2467,6 +2486,10 @@ app.post('/api/payments/configure', async (request: Request, response: Response)
     return;
   }
   const schoolPackage = await loadSchoolPackageEntitlements(membership.client, membership.schoolId);
+  if (!schoolPackage) {
+    response.status(502).json({ error: 'The school package could not be verified before configuring online payments.' });
+    return;
+  }
   if (typeof request.body?.provider === 'string' && request.body.provider !== 'manual' && !schoolPackage.entitlements.entitlements.includes('onlinePayments')) {
     response.status(403).json({ error: `Online payments are not included in the ${schoolPackage.packageName} package.` });
     return;
@@ -2516,6 +2539,15 @@ app.get('/api/payments/configured/:schoolId', async (request: Request, response:
     response.status(403).json({ error: 'You do not belong to this school.' });
     return;
   }
+  const schoolPackage = await loadSchoolPackageEntitlements(membership.client, schoolId);
+  if (!schoolPackage) {
+    response.status(502).json({ error: 'The school package could not be verified.' });
+    return;
+  }
+  if (!schoolPackage.entitlements.entitlements.includes('onlinePayments')) {
+    response.status(403).json({ error: `Online payments are not included in the ${schoolPackage.packageName} package.` });
+    return;
+  }
   const { data: paymentConfig } = await membership.client
     .from('payment_configs')
     .select('merchant_id, active')
@@ -2528,6 +2560,15 @@ app.post('/api/payments/test', async (request: Request, response: Response) => {
   const membership = await authenticatedSchoolMembership(request);
   if (!membership) {
     response.status(403).json({ error: 'Only an authorized administrator or bursar can test payment configuration.' });
+    return;
+  }
+  const schoolPackage = await loadSchoolPackageEntitlements(membership.client, membership.schoolId);
+  if (!schoolPackage) {
+    response.status(502).json({ error: 'The school package could not be verified before testing payments.' });
+    return;
+  }
+  if (!schoolPackage.entitlements.entitlements.includes('onlinePayments')) {
+    response.status(403).json({ error: `Online payments are not included in the ${schoolPackage.packageName} package.` });
     return;
   }
 
@@ -3940,6 +3981,10 @@ app.post('/api/payments/fee-checkout', async (request: Request, response: Respon
     return;
   }
   const schoolPackage = await loadSchoolPackageEntitlements(membership.client, membership.schoolId);
+  if (!schoolPackage) {
+    response.status(502).json({ error: 'The school package could not be verified before checkout.' });
+    return;
+  }
   if (!schoolPackage.entitlements.entitlements.includes('onlinePayments')) {
     response.status(403).json({ error: `Online payments are not included in the ${schoolPackage.packageName} package.` });
     return;
@@ -4271,15 +4316,14 @@ app.post('/api/sms/send', async (request: Request, response: Response) => {
     return;
   }
 
-  const { data: school } = await membership.client
-    .from('schools')
-    .select('profile')
-    .eq('id', membership.schoolId)
-    .maybeSingle();
-  const packageName = normalizePackageName((school?.profile as { packageName?: unknown } | null)?.packageName);
-  const packageEntitlements = getPackageEntitlements(packageName);
+  const schoolPackage = await loadSchoolPackageEntitlements(membership.client, membership.schoolId);
+  if (!schoolPackage) {
+    response.status(502).json({ error: 'The school package could not be verified before sending SMS.' });
+    return;
+  }
+  const { packageName, entitlements: packageEntitlements } = schoolPackage;
   if (!packageEntitlements.entitlements.includes('sms')) {
-    response.status(403).json({ error: 'SMS is not included in the Starter package.' });
+    response.status(403).json({ error: `SMS is not included in the ${packageName} package.` });
     return;
   }
 
@@ -4426,13 +4470,16 @@ app.get('/api/sms/history/:schoolId', async (request: Request, response: Respons
     response.status(403).json({ error: 'You are not authorized to view SMS history.' });
     return;
   }
-  const { data: school } = await membership.client
-    .from('schools')
-    .select('profile')
-    .eq('id', schoolId)
-    .maybeSingle();
-  const packageName = normalizePackageName((school?.profile as { packageName?: unknown } | null)?.packageName);
-  const packageEntitlements = getPackageEntitlements(packageName);
+  const schoolPackage = await loadSchoolPackageEntitlements(membership.client, schoolId);
+  if (!schoolPackage) {
+    response.status(502).json({ error: 'The school package could not be verified before loading SMS history.' });
+    return;
+  }
+  const { packageName, entitlements: packageEntitlements } = schoolPackage;
+  if (!packageEntitlements.entitlements.includes('sms')) {
+    response.status(403).json({ error: `SMS is not included in the ${packageName} package.` });
+    return;
+  }
   const usageMonth = new Date().toISOString().slice(0, 7);
   const [messageResult, usageResult] = await Promise.all([
     membership.client
@@ -4507,15 +4554,14 @@ app.post('/api/sms/retry/:smsId', async (request: Request, response: Response) =
       return;
     }
 
-    const { data: school } = await membership.client
-      .from('schools')
-      .select('profile')
-      .eq('id', schoolId)
-      .maybeSingle();
-    const packageName = normalizePackageName((school?.profile as { packageName?: unknown } | null)?.packageName);
-    const packageEntitlements = getPackageEntitlements(packageName);
+    const schoolPackage = await loadSchoolPackageEntitlements(membership.client, schoolId);
+    if (!schoolPackage) {
+      response.status(502).json({ error: 'The school package could not be verified before retrying SMS.' });
+      return;
+    }
+    const { packageName, entitlements: packageEntitlements } = schoolPackage;
     if (!packageEntitlements.entitlements.includes('sms')) {
-      response.status(403).json({ error: 'SMS is not included in the Starter package.' });
+      response.status(403).json({ error: `SMS is not included in the ${packageName} package.` });
       return;
     }
     const gateway = await resolveSmsGateway();
@@ -4550,6 +4596,15 @@ app.get('/api/sms/stats/:batchId', async (request: Request, response: Response) 
   const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar', 'receptionist'], schoolId);
   if (!membership) {
     response.status(403).json({ error: 'You are not authorized to view SMS statistics.' });
+    return;
+  }
+  const schoolPackage = await loadSchoolPackageEntitlements(membership.client, schoolId);
+  if (!schoolPackage) {
+    response.status(502).json({ error: 'The school package could not be verified before loading SMS statistics.' });
+    return;
+  }
+  if (!schoolPackage.entitlements.entitlements.includes('sms')) {
+    response.status(403).json({ error: `SMS is not included in the ${schoolPackage.packageName} package.` });
     return;
   }
   if (!/^[-_a-zA-Z0-9]+$/.test(request.params.batchId)) {
