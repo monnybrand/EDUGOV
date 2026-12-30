@@ -33,6 +33,7 @@ export type PlatformGatewayConfig = {
   sms_api_key_encrypted: string;
   sms_sender_id: string;
   sms_api_base_url: string;
+  whatsapp_config_encrypted: string;
   updated_at: string;
 };
 
@@ -364,8 +365,8 @@ export const setPlatformGatewayConfig = (config: Omit<PlatformGatewayConfig, 'up
       payment_merchant_id, payment_api_key_encrypted,
       payment_client_id, payment_checkout_url, payment_webhook_url,
       payment_webhook_secret_encrypted, sms_provider, sms_api_key_encrypted,
-      sms_sender_id, sms_api_base_url, updated_at
-    ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      sms_sender_id, sms_api_base_url, whatsapp_config_encrypted, updated_at
+    ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       payment_provider = excluded.payment_provider,
       payment_environment = excluded.payment_environment,
@@ -381,6 +382,7 @@ export const setPlatformGatewayConfig = (config: Omit<PlatformGatewayConfig, 'up
       sms_api_key_encrypted = excluded.sms_api_key_encrypted,
       sms_sender_id = excluded.sms_sender_id,
       sms_api_base_url = excluded.sms_api_base_url,
+      whatsapp_config_encrypted = excluded.whatsapp_config_encrypted,
       updated_at = excluded.updated_at
   `).run(
     config.payment_provider,
@@ -397,6 +399,7 @@ export const setPlatformGatewayConfig = (config: Omit<PlatformGatewayConfig, 'up
     config.sms_api_key_encrypted,
     config.sms_sender_id,
     config.sms_api_base_url,
+    config.whatsapp_config_encrypted,
     new Date().toISOString()
   );
 };

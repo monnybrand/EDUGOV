@@ -133,3 +133,19 @@ The SMS test sends a real one-recipient message and may incur provider charges.
 Live ClickPesa credential verification additionally uses the optional
 `CLICKPESA_TEST_URL` server setting; without it, the owner page reports that
 credentials are present but cannot verify them live.
+
+## Enterprise WhatsApp messaging
+
+Apply `202612300002_platform_whatsapp_gateway.sql` after the platform gateway
+migration. Set `SIMS_ENCRYPTION_KEY` before saving the WhatsApp Cloud API
+configuration. The System Owner configures one shared Meta phone number,
+access token, and approved utility template. The template must have exactly two
+body parameters in this order: school name and message. The access token is
+encrypted at rest and is never returned to the browser.
+
+Only Enterprise schools can send WhatsApp messages. The sender must confirm
+that each recipient opted in; Meta requires recipient opt-in and an approved
+template for these business-initiated messages. The owner test also sends a
+real message and may incur charges. A successful response means Meta accepted
+the request, not that the message was delivered. WhatsApp delivery receipts
+and persistent WhatsApp message history are not currently implemented.

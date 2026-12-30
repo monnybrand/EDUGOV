@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS platform_gateway_configs (
   sms_api_key_encrypted TEXT NOT NULL DEFAULT '',
   sms_sender_id TEXT NOT NULL DEFAULT '',
   sms_api_base_url TEXT NOT NULL DEFAULT 'https://meseji.co.tz/api/v1',
+  whatsapp_config_encrypted TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

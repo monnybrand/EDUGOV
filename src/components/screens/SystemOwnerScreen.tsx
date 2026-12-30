@@ -54,6 +54,14 @@ type GatewaySettings = {
     senderId: string;
     configured: boolean;
   };
+  whatsapp: {
+    phoneNumberId: string;
+    businessAccountId: string;
+    templateName: string;
+    templateLanguage: string;
+    configured: boolean;
+    hasAccessToken: boolean;
+  };
 };
 
 type PlatformAuditRow = {
@@ -101,6 +109,7 @@ const defaultPackagePlans = [
     features: [
       'Everything in Growth',
       'Unlimited SMS',
+      'WhatsApp messaging',
       'Unlimited admin seats',
       'Unlimited staff seats',
       'Custom onboarding',
@@ -130,7 +139,7 @@ export const SystemOwnerScreen: React.FC = () => {
   const [gatewaySettings, setGatewaySettings] = useState<GatewaySettings | null>(null);
   const [gatewayLoading, setGatewayLoading] = useState(true);
   const [gatewayError, setGatewayError] = useState('');
-  const [gatewaySaving, setGatewaySaving] = useState<'payment' | 'sms' | null>(null);
+  const [gatewaySaving, setGatewaySaving] = useState<'payment' | 'sms' | 'whatsapp' | null>(null);
   const [paymentGatewayForm, setPaymentGatewayForm] = useState({
     provider: 'clickpesa' as GatewaySettings['payment']['provider'],
     environment: 'live' as 'sandbox' | 'live',
@@ -154,8 +163,17 @@ export const SystemOwnerScreen: React.FC = () => {
     authToken: '',
     senderId: ''
   });
+  const [whatsappGatewayForm, setWhatsappGatewayForm] = useState({
+    phoneNumberId: '',
+    businessAccountId: '',
+    accessToken: '',
+    templateName: '',
+    templateLanguage: 'en'
+  });
   const [gatewayTestPhone, setGatewayTestPhone] = useState('');
-  const [gatewayTesting, setGatewayTesting] = useState<'payment' | 'sms' | null>(null);
+  const [whatsappTestPhone, setWhatsappTestPhone] = useState('');
+  const [whatsappTestOptInConfirmed, setWhatsappTestOptInConfirmed] = useState(false);
+  const [gatewayTesting, setGatewayTesting] = useState<'payment' | 'sms' | 'whatsapp' | null>(null);
   const [editingSchoolId, setEditingSchoolId] = useState<string | null>(null);
   const [schoolSaving, setSchoolSaving] = useState(false);
     const [schoolQuery, setSchoolQuery] = useState('');
@@ -227,6 +245,13 @@ export const SystemOwnerScreen: React.FC = () => {
           ...previous,
           provider: data.settings.sms.provider,
           senderId: data.settings.sms.senderId
+        }));
+        setWhatsappGatewayForm(previous => ({
+          ...previous,
+          phoneNumberId: data.settings.whatsapp.phoneNumberId,
+          businessAccountId: data.settings.whatsapp.businessAccountId,
+          templateName: data.settings.whatsapp.templateName,
+          templateLanguage: data.settings.whatsapp.templateLanguage || 'en'
         }));
       })
       .catch(error => setGatewayError(error instanceof Error ? error.message : 'Gateway settings unavailable.'))
@@ -368,7 +393,7 @@ export const SystemOwnerScreen: React.FC = () => {
       addNotification({
         title: gateway === 'payment'
           ? (data.paymentTest?.verified ? 'Payment gateway connected' : 'Gateway saved; connection not verified')
-          : 'SMS gateway saved',
+          : gateway === 'sms' ? 'SMS gateway saved' : 'WhatsApp gateway saved',
         message: auditWarning || data.paymentTest?.message || 'Credentials were encrypted and saved securely.',
         type: auditWarning ? 'warning' : gateway === 'payment' && !data.paymentTest?.verified ? 'warning' : 'success'
       });
@@ -383,9 +408,51 @@ export const SystemOwnerScreen: React.FC = () => {
     }
   };
 
-  const testGateway = async (gateway: 'payment' | 'sms') => {
+  const saveWhatsAppGateway = async () => {
+    setGatewaySaving('whatsapp');
+    try {
+      const response = await apiFetch('/api/system-owner/gateways', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ whatsapp: whatsappGatewayForm })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'WhatsApp gateway settings could not be saved.');
+      setGatewaySettings(data.settings);
+      setWhatsappGatewayForm(previous => ({ ...previous, accessToken: '' }));
+      let auditWarning = data.auditWarning as string | undefined;
+      try {
+        await refreshPlatformAudit();
+      } catch {
+        auditWarning ||= 'Settings were saved, but the audit view could not be refreshed.';
+      }
+      addNotification({
+        title: 'WhatsApp gateway saved',
+        message: auditWarning || 'Meta WhatsApp Cloud API credentials were encrypted and saved.',
+        type: auditWarning ? 'warning' : 'success'
+      });
+    } catch (error) {
+      addNotification({
+        title: 'WhatsApp settings not saved',
+        message: error instanceof Error ? error.message : 'WhatsApp gateway settings could not be saved.',
+        type: 'error'
+      });
+    } finally {
+      setGatewaySaving(null);
+    }
+  };
+
+  const testGateway = async (gateway: 'payment' | 'sms' | 'whatsapp') => {
     if (gateway === 'sms' && !gatewayTestPhone.trim()) {
       addNotification({ title: 'Test phone required', message: 'Enter one Tanzania mobile number for the test SMS.', type: 'warning' });
+      return;
+    }
+    if (gateway === 'whatsapp' && !whatsappTestPhone.trim()) {
+      addNotification({ title: 'Test phone required', message: 'Enter one opted-in WhatsApp number for the test.', type: 'warning' });
+      return;
+    }
+    if (gateway === 'whatsapp' && !whatsappTestOptInConfirmed) {
+      addNotification({ title: 'WhatsApp opt-in required', message: 'Confirm that the test recipient opted in before sending.', type: 'warning' });
       return;
     }
     setGatewayTesting(gateway);
@@ -393,7 +460,11 @@ export const SystemOwnerScreen: React.FC = () => {
       const response = await apiFetch('/api/system-owner/gateways/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ gateway, contact: gatewayTestPhone })
+        body: JSON.stringify({
+          gateway,
+          contact: gateway === 'whatsapp' ? whatsappTestPhone : gatewayTestPhone,
+          consentConfirmed: gateway === 'whatsapp' && whatsappTestOptInConfirmed
+        })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(formatSmsProviderError(data, 'Gateway test failed.'));
@@ -813,7 +884,7 @@ export const SystemOwnerScreen: React.FC = () => {
           <KeyRound className="w-5 h-5 text-emerald-700" />
           <div>
             <h2 className="text-lg font-bold text-slate-900">Platform gateway settings</h2>
-            <p className="text-[11px] text-slate-500">Configure subscription checkout and the shared SMS provider used by schools.</p>
+            <p className="text-[11px] text-slate-500">Configure subscription checkout and shared SMS/WhatsApp channels used by schools.</p>
           </div>
         </div>
         {gatewayLoading ? (
@@ -989,6 +1060,47 @@ export const SystemOwnerScreen: React.FC = () => {
               {gatewaySettings?.sms.configured && (
                 <button type="button" onClick={() => void testGateway('sms')} disabled={gatewayTesting !== null || gatewaySaving !== null} className="w-full py-2.5 rounded-xl border border-slate-300 text-slate-700 disabled:opacity-60 text-xs font-bold">
                   {gatewayTesting === 'sms' ? 'Sending test SMS...' : 'Send test SMS'}
+                </button>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-green-700" /><h3 className="text-sm font-bold text-slate-900">WhatsApp Cloud API</h3></div>
+                <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${gatewaySettings?.whatsapp.configured ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                  {gatewaySettings?.whatsapp.configured ? 'Connected' : 'Not configured'}
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-500">Shared Meta number for Enterprise schools. Create an approved utility template with two body variables: school name, then message text.</p>
+              <label className="block text-xs font-semibold text-slate-700">Phone Number ID
+                <input inputMode="numeric" value={whatsappGatewayForm.phoneNumberId} onChange={event => setWhatsappGatewayForm({ ...whatsappGatewayForm, phoneNumberId: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">WhatsApp Business Account ID
+                <input inputMode="numeric" value={whatsappGatewayForm.businessAccountId} onChange={event => setWhatsappGatewayForm({ ...whatsappGatewayForm, businessAccountId: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">Permanent access token
+                <input type="password" autoComplete="new-password" value={whatsappGatewayForm.accessToken} onChange={event => setWhatsappGatewayForm({ ...whatsappGatewayForm, accessToken: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.whatsapp.hasAccessToken ? 'Leave blank to keep saved token' : 'Meta system-user access token'} />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">Approved utility template name
+                <input value={whatsappGatewayForm.templateName} onChange={event => setWhatsappGatewayForm({ ...whatsappGatewayForm, templateName: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="school_notice" />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">Template language code
+                <input value={whatsappGatewayForm.templateLanguage} onChange={event => setWhatsappGatewayForm({ ...whatsappGatewayForm, templateLanguage: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="en or en_US" />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">Opted-in test number
+                <input type="tel" value={whatsappTestPhone} onChange={event => setWhatsappTestPhone(event.target.value)} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="+255..." />
+              </label>
+              <label className="flex items-start gap-2 rounded-lg bg-slate-50 border border-slate-200 p-3 text-[10px] text-slate-600">
+                <input type="checkbox" checked={whatsappTestOptInConfirmed} onChange={event => setWhatsappTestOptInConfirmed(event.target.checked)} className="mt-0.5 accent-green-700" />
+                <span>I confirm the test number opted in to WhatsApp messages from this platform.</span>
+              </label>
+              <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-[10px] text-amber-800">Only message people who opted in. The test sends a real template message and may incur Meta charges.</div>
+              <button type="button" onClick={() => void saveWhatsAppGateway()} disabled={gatewaySaving !== null || gatewayTesting !== null} className="w-full py-2.5 rounded-xl bg-green-700 hover:bg-green-600 disabled:opacity-60 text-white text-xs font-bold">
+                {gatewaySaving === 'whatsapp' ? 'Saving securely...' : 'Save WhatsApp gateway'}
+              </button>
+              {gatewaySettings?.whatsapp.configured && (
+                <button type="button" onClick={() => void testGateway('whatsapp')} disabled={gatewayTesting !== null || gatewaySaving !== null} className="w-full py-2.5 rounded-xl border border-slate-300 text-slate-700 disabled:opacity-60 text-xs font-bold">
+                  {gatewayTesting === 'whatsapp' ? 'Sending test WhatsApp...' : 'Send test WhatsApp'}
                 </button>
               )}
             </div>

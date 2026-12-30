@@ -45,6 +45,7 @@ import {
   SmsProvider,
   SmsProviderCredentials
 } from './src/lib/smsProvider';
+import { buildWhatsAppTemplateRequest, WhatsAppGatewayConfig } from './src/lib/whatsapp';
 import type { ExamRecord, FeeStructureItem, Invoice, PaymentTransaction, Student } from './src/types';
 
 const app = express();
@@ -118,7 +119,8 @@ const defaultPlatformGatewayConfig = (): Omit<PlatformGatewayConfig, 'updated_at
   sms_provider: 'meseji',
   sms_api_key_encrypted: '',
   sms_sender_id: '',
-  sms_api_base_url: mesejiBaseUrl
+  sms_api_base_url: mesejiBaseUrl,
+  whatsapp_config_encrypted: ''
 });
 
 const loadPlatformGatewayConfig = async (): Promise<PlatformGatewayConfig | undefined> => {
@@ -145,25 +147,36 @@ const savePlatformGatewayConfig = async (config: Omit<PlatformGatewayConfig, 'up
   if (error) throw new Error('Platform gateway settings could not be saved.');
 };
 
-const publicGatewaySettings = (config: PlatformGatewayConfig | undefined) => ({
-  payment: {
-    provider: config?.payment_provider || 'clickpesa',
-    environment: config?.payment_environment || 'live',
-    connectionStatus: config?.payment_connection_status || 'not_tested',
-    lastTestedAt: config?.payment_last_tested_at || '',
-    merchantId: config?.payment_merchant_id || '',
-    clientId: config?.payment_client_id || '',
-    checkoutUrl: config?.payment_checkout_url || '',
-    webhookUrl: config?.payment_webhook_url || '',
-    configured: Boolean(config?.payment_api_key_encrypted),
-    hasWebhookSecret: Boolean(config?.payment_webhook_secret_encrypted)
-  },
-  sms: {
-    provider: config?.sms_provider || 'meseji',
-    senderId: config?.sms_sender_id || '',
-    configured: Boolean(config?.sms_api_key_encrypted && config?.sms_sender_id)
-  }
-});
+const publicGatewaySettings = (config: PlatformGatewayConfig | undefined) => {
+  const whatsappConfig = whatsappConfigFromEncrypted(config?.whatsapp_config_encrypted || '');
+  return {
+    payment: {
+      provider: config?.payment_provider || 'clickpesa',
+      environment: config?.payment_environment || 'live',
+      connectionStatus: config?.payment_connection_status || 'not_tested',
+      lastTestedAt: config?.payment_last_tested_at || '',
+      merchantId: config?.payment_merchant_id || '',
+      clientId: config?.payment_client_id || '',
+      checkoutUrl: config?.payment_checkout_url || '',
+      webhookUrl: config?.payment_webhook_url || '',
+      configured: Boolean(config?.payment_api_key_encrypted),
+      hasWebhookSecret: Boolean(config?.payment_webhook_secret_encrypted)
+    },
+    sms: {
+      provider: config?.sms_provider || 'meseji',
+      senderId: config?.sms_sender_id || '',
+      configured: Boolean(config?.sms_api_key_encrypted && config?.sms_sender_id)
+    },
+    whatsapp: {
+      phoneNumberId: whatsappConfig?.phoneNumberId || '',
+      businessAccountId: whatsappConfig?.businessAccountId || '',
+      templateName: whatsappConfig?.templateName || '',
+      templateLanguage: whatsappConfig?.templateLanguage || '',
+      configured: Boolean(whatsappConfig?.accessToken && whatsappConfig.phoneNumberId && whatsappConfig.templateName),
+      hasAccessToken: Boolean(whatsappConfig?.accessToken)
+    }
+  };
+};
 
 const smsCredentialsFromEncrypted = (
   encryptedCredentials: string,
@@ -194,6 +207,57 @@ const smsGatewayConfigured = (
   credentials: SmsProviderCredentials,
   senderId: string
 ): boolean => Boolean(senderId.trim()) && missingSmsCredentials(provider, credentials).length === 0;
+
+type WhatsAppSendResult = {
+  accepted: boolean;
+  messageId?: string;
+  error?: string;
+  httpStatus: number;
+};
+
+const sendWhatsAppTemplate = async (
+  config: WhatsAppGatewayConfig,
+  recipient: string,
+  schoolName: string,
+  message: string
+): Promise<WhatsAppSendResult> => {
+  const request = buildWhatsAppTemplateRequest(config, recipient, schoolName, message);
+  const response = await fetch(request.url, { method: 'POST', headers: request.headers, body: request.body });
+  const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  const messageId = messages.length && messages[0] && typeof messages[0] === 'object'
+    ? (messages[0] as Record<string, unknown>).id
+    : undefined;
+  const accepted = response.ok && typeof messageId === 'string';
+  return {
+    accepted,
+    messageId: accepted ? messageId : undefined,
+    error: accepted ? undefined : extractSmsProviderError(body) || 'Meta did not accept the WhatsApp message.',
+    httpStatus: response.status
+  };
+};
+
+const whatsappConfigFromEncrypted = (encryptedConfig: string): WhatsAppGatewayConfig | undefined => {
+  if (!encryptedConfig) return undefined;
+  const decrypted = decryptPlatformSecret(encryptedConfig);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(decrypted);
+  } catch {
+    throw new Error('WhatsApp gateway settings are malformed.');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('WhatsApp gateway settings are malformed.');
+  }
+  const record = parsed as Record<string, unknown>;
+  return {
+    phoneNumberId: typeof record.phoneNumberId === 'string' ? record.phoneNumberId : '',
+    businessAccountId: typeof record.businessAccountId === 'string' ? record.businessAccountId : '',
+    accessToken: typeof record.accessToken === 'string' ? record.accessToken : '',
+    templateName: typeof record.templateName === 'string' ? record.templateName : '',
+    templateLanguage: typeof record.templateLanguage === 'string' ? record.templateLanguage : ''
+  };
+};
 
 type PaymentConnectionTestResult = { verified: boolean; unsupported?: boolean; message: string };
 type PaymentCredentials = Record<string, string>;
@@ -2653,8 +2717,47 @@ app.put('/api/system-owner/gateways', async (request: Request, response: Respons
       next.sms_api_key_encrypted = encryptPlatformSecret(JSON.stringify(credentials));
     }
 
-    if (!body.payment && !body.sms) {
-      response.status(400).json({ error: 'Include payment or SMS gateway settings to save.' });
+    if (body.whatsapp && typeof body.whatsapp === 'object') {
+      const whatsapp = body.whatsapp as Record<string, unknown>;
+      const currentWhatsApp = whatsappConfigFromEncrypted(next.whatsapp_config_encrypted);
+      const phoneNumberId = typeof whatsapp.phoneNumberId === 'string'
+        ? whatsapp.phoneNumberId.trim()
+        : currentWhatsApp?.phoneNumberId || '';
+      const businessAccountId = typeof whatsapp.businessAccountId === 'string'
+        ? whatsapp.businessAccountId.trim()
+        : currentWhatsApp?.businessAccountId || '';
+      const accessToken = typeof whatsapp.accessToken === 'string' && whatsapp.accessToken.trim()
+        ? whatsapp.accessToken.trim()
+        : currentWhatsApp?.accessToken || '';
+      const templateName = typeof whatsapp.templateName === 'string'
+        ? whatsapp.templateName.trim()
+        : currentWhatsApp?.templateName || '';
+      const templateLanguage = typeof whatsapp.templateLanguage === 'string'
+        ? whatsapp.templateLanguage.trim()
+        : currentWhatsApp?.templateLanguage || '';
+      if (!/^\d{5,30}$/.test(phoneNumberId) || !/^\d{5,30}$/.test(businessAccountId)) {
+        throw new Error('Enter valid numeric WhatsApp phone number and Business Account IDs.');
+      }
+      if (!accessToken || accessToken.length > 5000) {
+        throw new Error('Enter a WhatsApp access token within the allowed length.');
+      }
+      if (!/^[a-z0-9_]{1,512}$/.test(templateName)) {
+        throw new Error('Enter the approved WhatsApp utility template name.');
+      }
+      if (!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(templateLanguage)) {
+        throw new Error('Enter a valid template language code such as en or en_US.');
+      }
+      next.whatsapp_config_encrypted = encryptPlatformSecret(JSON.stringify({
+        phoneNumberId,
+        businessAccountId,
+        accessToken,
+        templateName,
+        templateLanguage
+      }));
+    }
+
+    if (!body.payment && !body.sms && !body.whatsapp) {
+      response.status(400).json({ error: 'Include payment, SMS, or WhatsApp gateway settings to save.' });
       return;
     }
 
@@ -2672,17 +2775,20 @@ app.put('/api/system-owner/gateways', async (request: Request, response: Respons
       sms_provider: next.sms_provider,
       sms_api_key_encrypted: next.sms_api_key_encrypted,
       sms_sender_id: next.sms_sender_id,
-      sms_api_base_url: next.sms_api_base_url
+      sms_api_base_url: next.sms_api_base_url,
+      whatsapp_config_encrypted: next.whatsapp_config_encrypted
     };
     await savePlatformGatewayConfig(configToSave);
     let auditWarning: string | undefined;
     try {
       await recordPlatformAudit(
         { id: user.id, email: user.email },
-        body.payment ? 'Platform payment gateway updated' : 'Platform SMS gateway updated',
+        body.payment ? 'Platform payment gateway updated' : body.sms ? 'Platform SMS gateway updated' : 'Platform WhatsApp gateway updated',
         body.payment
           ? `${configToSave.payment_provider} ${configToSave.payment_environment} settings saved; connection ${configToSave.payment_connection_status}.`
-          : `${smsProviderLabel(configToSave.sms_provider)} school SMS gateway settings changed.`
+          : body.sms
+            ? `${smsProviderLabel(configToSave.sms_provider)} school SMS gateway settings changed.`
+            : 'Meta WhatsApp Cloud API settings changed.'
       );
     } catch (error) {
       auditWarning = error instanceof Error ? error.message : 'The platform audit event could not be saved.';
@@ -2708,11 +2814,11 @@ app.post('/api/system-owner/gateways/test', async (request: Request, response: R
     response.status(403).json({ error: 'System owner access required.' });
     return;
   }
-  if (request.body?.gateway === 'sms' && isRateLimited(request.ip)) {
-    response.status(429).json({ error: 'Too many SMS test requests. Try again shortly.' });
+  if ((request.body?.gateway === 'sms' || request.body?.gateway === 'whatsapp') && isRateLimited(request.ip)) {
+    response.status(429).json({ error: 'Too many messaging test requests. Try again shortly.' });
     return;
   }
-  if (!['payment', 'sms'].includes(request.body?.gateway)) {
+  if (!['payment', 'sms', 'whatsapp'].includes(request.body?.gateway)) {
     response.status(400).json({ error: 'Select a supported gateway to test.' });
     return;
   }
@@ -2747,6 +2853,43 @@ app.post('/api/system-owner/gateways/test', async (request: Request, response: R
         settings: publicGatewaySettings(updatedConfig),
         verified: testResult.verified,
         message: testResult.message
+      });
+      return;
+    }
+
+    if (request.body.gateway === 'whatsapp') {
+      if (request.body?.consentConfirmed !== true) {
+        response.status(400).json({ error: 'Confirm that the WhatsApp test recipient opted in.' });
+        return;
+      }
+      const contact = normalizeContacts(request.body?.contact);
+      if (contact.length !== 1) {
+        response.status(400).json({ error: 'Enter one valid Tanzania mobile number for the WhatsApp test.' });
+        return;
+      }
+      const whatsappConfig = whatsappConfigFromEncrypted(config?.whatsapp_config_encrypted || '');
+      if (!whatsappConfig?.accessToken || !whatsappConfig.phoneNumberId || !whatsappConfig.templateName) {
+        response.status(409).json({ error: 'Save WhatsApp Cloud API settings before sending a test message.' });
+        return;
+      }
+      const result = await sendWhatsAppTemplate(
+        whatsappConfig,
+        contact[0],
+        'TSMS Platform',
+        'This is a test of the school WhatsApp notification gateway.'
+      );
+      await recordPlatformAudit(
+        { id: user.id, email: user.email },
+        'Meta WhatsApp test message sent',
+        `${result.accepted ? 'Meta accepted' : 'Meta rejected'} an owner-initiated test template to one opted-in recipient.`
+      );
+      response.status(result.accepted ? 202 : 502).json({
+        verified: result.accepted,
+        provider: 'Meta WhatsApp Cloud API',
+        message: result.accepted
+          ? 'Meta accepted the WhatsApp test template.'
+          : `Meta rejected the WhatsApp test template: ${result.error || 'Unknown provider error.'}`,
+        providerHttpStatus: result.httpStatus
       });
       return;
     }
@@ -4116,6 +4259,92 @@ app.post('/api/sms/send', async (request: Request, response: Response) => {
       error: error instanceof Error ? error.message : 'SMS could not be recorded or sent.'
     });
   }
+});
+
+app.post('/api/whatsapp/send', async (request: Request, response: Response) => {
+  if (isRateLimited(request.ip)) {
+    response.status(429).json({ error: 'Too many WhatsApp requests. Try again shortly.' });
+    return;
+  }
+
+  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'teacher', 'bursar', 'receptionist']);
+  if (!membership) {
+    response.status(401).json({ error: 'Sign in to a school account before sending WhatsApp messages.' });
+    return;
+  }
+  if (!['owner', 'admin', 'bursar', 'receptionist'].includes(membership.role)) {
+    response.status(403).json({ error: 'Teachers cannot send school WhatsApp messages.' });
+    return;
+  }
+
+  const { data: school, error: schoolError } = await membership.client
+    .from('schools')
+    .select('profile')
+    .eq('id', membership.schoolId)
+    .maybeSingle();
+  if (schoolError || !school) {
+    response.status(502).json({ error: 'School profile could not be loaded for WhatsApp messaging.' });
+    return;
+  }
+  const schoolProfile = school.profile as { name?: unknown; packageName?: unknown } | null;
+  const packageName = normalizePackageName(schoolProfile?.packageName);
+  if (!getPackageEntitlements(packageName).entitlements.includes('whatsapp')) {
+    response.status(403).json({ error: 'WhatsApp messaging is only available in the Enterprise package.' });
+    return;
+  }
+  if (request.body?.consentConfirmed !== true) {
+    response.status(400).json({ error: 'Confirm that every WhatsApp recipient opted in to receive school messages.' });
+    return;
+  }
+
+  const message = typeof request.body?.message === 'string' ? request.body.message.trim() : '';
+  const contacts = normalizeContacts(request.body?.contacts);
+  if (!message || message.length > 1024) {
+    response.status(400).json({ error: 'Message is required and must be 1024 characters or fewer.' });
+    return;
+  }
+  if (contacts.length === 0 || contacts.length > 100) {
+    response.status(400).json({ error: 'Provide between 1 and 100 valid Tanzania contacts.' });
+    return;
+  }
+
+  let whatsappConfig: WhatsAppGatewayConfig | undefined;
+  try {
+    const config = await loadPlatformGatewayConfig();
+    whatsappConfig = whatsappConfigFromEncrypted(config?.whatsapp_config_encrypted || '');
+  } catch (error) {
+    response.status(503).json({ error: error instanceof Error ? error.message : 'WhatsApp gateway credentials are unavailable.' });
+    return;
+  }
+  if (!whatsappConfig?.accessToken || !whatsappConfig.phoneNumberId || !whatsappConfig.templateName) {
+    response.status(503).json({ error: 'WhatsApp gateway is not configured by the platform owner.' });
+    return;
+  }
+
+  let acceptedRecipients = 0;
+  const failures: string[] = [];
+  const schoolName = typeof schoolProfile?.name === 'string' && schoolProfile.name.trim()
+    ? schoolProfile.name.trim()
+    : 'School';
+  for (const contact of contacts) {
+    try {
+      const result = await sendWhatsAppTemplate(whatsappConfig, contact, schoolName, message);
+      if (result.accepted) acceptedRecipients += 1;
+      else failures.push(result.error || 'Meta rejected a message.');
+    } catch (error) {
+      failures.push(error instanceof Error ? error.message : 'A WhatsApp message could not be submitted.');
+    }
+  }
+
+  const failedRecipients = contacts.length - acceptedRecipients;
+  response.status(acceptedRecipients > 0 ? 202 : 502).json({
+    provider: 'Meta WhatsApp Cloud API',
+    status: failedRecipients === 0 ? 'accepted' : acceptedRecipients > 0 ? 'partial' : 'failed',
+    acceptedRecipients,
+    failedRecipients,
+    details: failures.length > 0 ? [...new Set(failures)].join(' ') : undefined,
+    message: 'Accepted means Meta received the request; it does not confirm delivery.'
+  });
 });
 
 app.get('/api/sms/history/:schoolId', async (request: Request, response: Response) => {

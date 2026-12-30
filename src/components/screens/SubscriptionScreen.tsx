@@ -18,7 +18,7 @@ const readApiResponse = async (response: Response): Promise<Record<string, unkno
 const packageFeatures = {
   Starter: ['Student directory', 'Fee tracking', 'Manual payments', 'Basic reporting', '1 admin seat', '50 staff seats'],
   Growth: ['Everything in Starter', 'Attendance + exam marks', 'Class timetable + school calendar', 'SMS (500/month)', '3 admin seats', '200 staff seats', 'Online payments', 'Advanced reporting'],
-  Enterprise: ['Everything in Growth', 'Unlimited SMS', 'Unlimited admin seats', 'Unlimited staff seats']
+  Enterprise: ['Everything in Growth', 'Unlimited SMS', 'WhatsApp messaging', 'Unlimited admin seats', 'Unlimited staff seats']
 };
 
 type PaymentRecord = {

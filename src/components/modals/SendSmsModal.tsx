@@ -5,6 +5,7 @@ import { Student } from '../../types';
 import { apiFetch } from '../../lib/api';
 import { getAcademicTerms } from '../../lib/schoolSettings';
 import { formatSmsProviderError } from '../../lib/smsProviderUi';
+import { hasEntitlement } from '../../lib/packages';
 
 type SmsHistoryEntry = {
   id: string;
@@ -25,6 +26,8 @@ interface SendSmsModalProps {
 export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onClose }) => {
   const { t, school, currentUser, addNotification } = useApp();
   const [template, setTemplate] = useState<'attendance' | 'fees' | 'academic' | 'custom'>('attendance');
+  const [channel, setChannel] = useState<'sms' | 'whatsapp'>('sms');
+  const [whatsappOptInConfirmed, setWhatsappOptInConfirmed] = useState(false);
   const [customText, setCustomText] = useState('');
   const [sending, setSending] = useState(false);
   const [sentSuccess, setSentSuccess] = useState(false);
@@ -33,6 +36,7 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
   const [smsHistory, setSmsHistory] = useState<SmsHistoryEntry[]>([]);
   const [smsUsage, setSmsUsage] = useState<{ used: number; quota: number | null; month: string } | null>(null);
   const [retryingSmsId, setRetryingSmsId] = useState('');
+  const whatsappAvailable = hasEntitlement(school?.packageName, 'whatsapp');
 
   if (!isOpen || !student) return null;
 
@@ -110,41 +114,57 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
   const handleSend = async () => {
     const message = defaultTemplates[template].trim();
     if (!message || !student.guardianPhone) return;
+    if (channel === 'whatsapp' && !whatsappOptInConfirmed) {
+      addNotification({
+        title: 'WhatsApp opt-in required',
+        message: 'Confirm that this guardian opted in before sending a WhatsApp message.',
+        type: 'warning'
+      });
+      return;
+    }
 
     setSending(true);
     try {
-      const response = await apiFetch('/api/sms/send', {
+      const isWhatsApp = channel === 'whatsapp';
+      const response = await apiFetch(isWhatsApp ? '/api/whatsapp/send' : '/api/sms/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           schoolId: currentUser?.schoolId,
           message,
-          contacts: student.guardianPhone
+          contacts: student.guardianPhone,
+          consentConfirmed: isWhatsApp ? whatsappOptInConfirmed : undefined
         })
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(formatSmsProviderError(result, 'SMS could not be sent.'));
+        throw new Error(isWhatsApp
+          ? result.error || 'WhatsApp could not be sent.'
+          : formatSmsProviderError(result, 'SMS could not be sent.'));
       }
 
       setSending(false);
       setSentSuccess(true);
       const partial = result.status === 'partial';
       addNotification({
-        title: partial ? 'SMS partially sent' : `SMS Sent to ${student.guardianName}`,
-        message: partial
-          ? `${result.acceptedRecipients || 0} recipient(s) accepted; ${result.failedRecipients || 0} failed. ${result.details || ''}`.trim()
-          : `${result.provider || 'SMS'} ${result.status || 'queued'}. Batch: ${result.batchId || result.smsId || 'pending'}`,
+        title: partial
+          ? `${isWhatsApp ? 'WhatsApp' : 'SMS'} partially sent`
+          : isWhatsApp ? 'WhatsApp message accepted' : `SMS Sent to ${student.guardianName}`,
+        message: isWhatsApp
+          ? `${result.acceptedRecipients || 0} accepted by Meta; ${result.failedRecipients || 0} failed. Delivery is not confirmed. ${result.details || ''}`.trim()
+          : partial
+            ? `${result.acceptedRecipients || 0} recipient(s) accepted; ${result.failedRecipients || 0} failed. ${result.details || ''}`.trim()
+            : `${result.provider || 'SMS'} ${result.status || 'queued'}. Batch: ${result.batchId || result.smsId || 'pending'}`,
         type: partial ? 'warning' : 'success'
       });
-      if (showHistory) await loadSmsHistory();
+      if (showHistory && !isWhatsApp) await loadSmsHistory();
       setTimeout(() => setSentSuccess(false), 1500);
     } catch (error) {
       setSending(false);
-      if (showHistory) await loadSmsHistory();
+      if (showHistory && channel === 'sms') await loadSmsHistory();
       addNotification({
-        title: 'SMS not sent',
-        message: error instanceof Error ? error.message : 'The SMS service is unavailable.',
+        title: channel === 'whatsapp' ? 'WhatsApp not sent' : 'SMS not sent',
+        message: error instanceof Error ? error.message : 'The messaging service is unavailable.',
         type: 'error'
       });
     }
@@ -157,7 +177,7 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
           <div className="flex items-center space-x-2">
             <MessageSquare className="w-5 h-5 text-emerald-400" />
             <h3 className="font-bold text-sm sm:text-base">
-              {t("Send Parent SMS Alert", "Tuma Ujumbe wa SMS kwa Mzazi")}
+              {t(`Send Parent ${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} Alert`, `Tuma Ujumbe wa ${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} kwa Mzazi`)}
             </h3>
           </div>
           <button onClick={onClose} className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
@@ -166,6 +186,34 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
         </div>
 
         <div className="mt-4 space-y-4 text-xs">
+          {whatsappAvailable && (
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-700 bg-slate-800 p-1">
+                {(['sms', 'whatsapp'] as const).map(option => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => setChannel(option)}
+                    className={`rounded-lg py-2 font-bold capitalize ${channel === option ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                  >
+                    {option === 'sms' ? 'SMS' : 'WhatsApp'}
+                  </button>
+                ))}
+              </div>
+              {channel === 'whatsapp' && (
+                <label className="flex items-start gap-2 rounded-lg border border-amber-700/70 bg-amber-950/30 p-3 text-amber-200">
+                  <input
+                    type="checkbox"
+                    checked={whatsappOptInConfirmed}
+                    onChange={event => setWhatsappOptInConfirmed(event.target.checked)}
+                    className="mt-0.5 accent-emerald-500"
+                  />
+                  <span>I confirm this guardian has opted in to receive WhatsApp messages from the school. Messages use the platform's approved template.</span>
+                </label>
+              )}
+            </div>
+          )}
+
           {/* Guardian Info */}
           <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700 flex items-center justify-between">
             <div>
@@ -234,7 +282,7 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
           {/* Message Preview / Editor */}
           <div>
             <label className="block text-slate-300 font-semibold mb-1">
-              {t("Message Content (Tanzania SMS Gateway)", "Maudhui ya Ujumbe")}
+              {t(`Message Content (${channel === 'whatsapp' ? 'Approved WhatsApp Template' : 'SMS Gateway'})`, "Maudhui ya Ujumbe")}
             </label>
             {template === 'custom' ? (
               <textarea
@@ -251,7 +299,7 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
             )}
             <div className="flex justify-between items-center text-[10px] text-slate-500 mt-1 font-mono">
               <span>Sender ID: <strong>{school?.name || 'School'}</strong></span>
-              <span>Secure Meseji route</span>
+              <span>{channel === 'whatsapp' ? 'Approved Meta template' : 'Configured school SMS route'}</span>
             </div>
           </div>
 
@@ -335,11 +383,11 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
                   <span>{t("Dispatched!", "Imetumwa!")}</span>
                 </>
               ) : sending ? (
-                <span>{t("Sending SMS...", "Inatuma...")}</span>
+                <span>{t(`Sending ${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'}...`, "Inatuma...")}</span>
               ) : (
                 <>
                   <Send className="w-4 h-4" />
-                  <span>{t("Send Instant SMS", "Tuma SMS Sasa")}</span>
+                  <span>{t(`Send ${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'}`, `Tuma ${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} Sasa`)}</span>
                 </>
               )}
             </button>

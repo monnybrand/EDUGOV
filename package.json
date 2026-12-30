@@ -23,7 +23,8 @@
     "test:school-settings": "tsx --test src/lib/schoolSettings.test.ts",
     "test:school-planning": "tsx --test src/lib/schoolPlanning.test.ts",
     "test:sms-provider": "tsx --test src/lib/smsProvider.test.ts",
-    "test": "npm run test:storage && npm run test:packages && npm run test:roles && npm run test:attendance && npm run test:fee-billing && npm run test:exam-review && npm run test:portal && npm run test:teacher-assignments && npm run test:library && npm run test:progression && npm run test:school-settings && npm run test:school-planning && npm run test:sms-provider"
+    "test:whatsapp": "tsx --test src/lib/whatsapp.test.ts",
+    "test": "npm run test:storage && npm run test:packages && npm run test:roles && npm run test:attendance && npm run test:fee-billing && npm run test:exam-review && npm run test:portal && npm run test:teacher-assignments && npm run test:library && npm run test:progression && npm run test:school-settings && npm run test:school-planning && npm run test:sms-provider && npm run test:whatsapp"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -97,7 +97,8 @@ test('platform gateway configuration is persisted separately from school payment
     sms_provider: 'meseji',
     sms_api_key_encrypted: 'gcm:encrypted-sms-key',
     sms_sender_id: 'EDUGOV',
-    sms_api_base_url: 'https://meseji.co.tz/api/v1'
+    sms_api_base_url: 'https://meseji.co.tz/api/v1',
+    whatsapp_config_encrypted: 'gcm:encrypted-whatsapp-config'
   });
 
   assert.equal(storage.getPlatformGatewayConfig()?.payment_merchant_id, 'platform-merchant');
@@ -105,6 +106,7 @@ test('platform gateway configuration is persisted separately from school payment
   assert.equal(storage.getPlatformGatewayConfig()?.payment_connection_status, 'connected');
   assert.equal(storage.getPlatformGatewayConfig()?.payment_last_tested_at, '2026-12-29T00:00:00.000Z');
   assert.equal(storage.getPlatformGatewayConfig()?.sms_sender_id, 'EDUGOV');
+  assert.equal(storage.getPlatformGatewayConfig()?.whatsapp_config_encrypted, 'gcm:encrypted-whatsapp-config');
   assert.equal(storage.getPaymentConfig('platform-merchant'), undefined);
 });
 
