@@ -1,4 +1,4 @@
-export type SmsProvider = 'meseji' | 'africas_talking' | 'twilio';
+export type SmsProvider = 'meseji' | 'darsms' | 'africas_talking' | 'twilio';
 
 export type SmsProviderCredentials = {
   apiKey?: string;
@@ -14,10 +14,11 @@ export type SmsProviderRequest = {
 };
 
 export const isSmsProvider = (value: unknown): value is SmsProvider =>
-  value === 'meseji' || value === 'africas_talking' || value === 'twilio';
+  value === 'meseji' || value === 'darsms' || value === 'africas_talking' || value === 'twilio';
 
 export const smsProviderLabel = (provider: SmsProvider): string => ({
   meseji: 'Meseji',
+  darsms: 'DARSMS',
   africas_talking: "Africa's Talking",
   twilio: 'Twilio'
 })[provider];
@@ -28,6 +29,7 @@ export const missingSmsCredentials = (
 ): string[] => {
   const requiredFields: Record<SmsProvider, (keyof SmsProviderCredentials)[]> = {
     meseji: ['apiKey'],
+    darsms: ['apiKey'],
     africas_talking: ['apiKey', 'username'],
     twilio: ['accountSid', 'authToken']
   };
@@ -57,6 +59,17 @@ export const buildSmsProviderRequest = (
         'x-api-key': requiredCredential(credentials.apiKey, 'API key')
       },
       body: JSON.stringify({ sender_id: sender, message, contacts: contacts.join(',') })
+    };
+  }
+
+  if (provider === 'darsms') {
+    return {
+      url: 'https://dev.darsms.co.tz/api/v1/integrations/sms/send',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-API-Key': requiredCredential(credentials.apiKey, 'API key')
+      },
+      body: JSON.stringify({ senderId: sender, to: contacts, message })
     };
   }
 

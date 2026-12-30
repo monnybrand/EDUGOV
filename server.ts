@@ -61,6 +61,7 @@ const mesejiApiKey = process.env.MESEJI_API_KEY;
 const senderId = process.env.MESEJI_SENDER_ID || 'SCHOOL';
 const smsProviderBaseUrls: Record<SmsProvider, string> = {
   meseji: mesejiBaseUrl,
+  darsms: 'https://dev.darsms.co.tz/api/v1',
   africas_talking: 'https://api.africastalking.com',
   twilio: 'https://api.twilio.com/2010-04-01'
 };
@@ -819,9 +820,9 @@ type SmsProviderSubmission = {
 const providerBatchIdFrom = (body: Record<string, unknown>): string | undefined => {
   const nested = body.data && typeof body.data === 'object' ? body.data as Record<string, unknown> : {};
   const result = body.result && typeof body.result === 'object' ? body.result as Record<string, unknown> : {};
-  const value = body.batch_id ?? body.request_id ?? body.sid
-    ?? nested.batch_id ?? nested.request_id ?? nested.sid
-    ?? result.batch_id ?? result.request_id ?? result.sid;
+  const value = body.batchId ?? body.batch_id ?? body.request_id ?? body.sid
+    ?? nested.batchId ?? nested.batch_id ?? nested.request_id ?? nested.sid
+    ?? result.batchId ?? result.batch_id ?? result.request_id ?? result.sid;
   return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
 };
 
@@ -899,9 +900,17 @@ const sendSmsThroughProvider = async (
   const response = await fetch(request.url, { method: 'POST', headers: request.headers, body: request.body });
   const body = await response.json().catch(() => ({})) as Record<string, unknown>;
   const africaTalkingCounts = provider === 'africas_talking' ? africaTalkingRecipientCounts(body) : undefined;
-  const providerFailed = !response.ok || (africaTalkingCounts
-    ? africaTalkingCounts.accepted === 0
-    : responseIndicatesSmsFailure(body) || normalizeSmsStatus(providerStatusFrom(body)) === 'failed');
+  const darsmsData = provider === 'darsms' && body.data && typeof body.data === 'object'
+    ? body.data as Record<string, unknown>
+    : {};
+  const darsmsQueued = Number.isInteger(darsmsData.queued) && Number(darsmsData.queued) >= 0
+    ? Number(darsmsData.queued)
+    : undefined;
+  const providerFailed = !response.ok
+    || (provider === 'darsms' && body.success !== true)
+    || (africaTalkingCounts
+      ? africaTalkingCounts.accepted === 0
+      : responseIndicatesSmsFailure(body) || normalizeSmsStatus(providerStatusFrom(body)) === 'failed');
   const status = providerFailed
     ? 'failed'
     : africaTalkingCounts?.failed ? 'partial' : normalizeSmsStatus(providerStatusFrom(body));
@@ -916,7 +925,7 @@ const sendSmsThroughProvider = async (
       ? extractSmsProviderError(body) || `${smsProviderLabel(provider)} did not accept every recipient.`
       : undefined,
     httpStatus: response.status,
-    totalRecipients: africaTalkingCounts?.accepted
+    totalRecipients: darsmsQueued ?? africaTalkingCounts?.accepted
       ?? (Number.isInteger(recipientCount) && recipientCount >= 0 ? recipientCount : contacts.length),
     failedRecipients,
     quotaReleasableFailures: failedRecipients > 0 && isDefinitiveProviderFailure(response.status)

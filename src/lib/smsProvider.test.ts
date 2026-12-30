@@ -33,6 +33,24 @@ test('builds the provider-specific Meseji request', () => {
   });
 });
 
+test('builds the DARSMS integration request from its documented API format', () => {
+  const request = buildSmsProviderRequest(
+    'darsms',
+    { apiKey: 'darsms-key' },
+    'SCHOOL',
+    'Hello',
+    ['255712345678', '255754321987']
+  );
+
+  assert.equal(request.url, 'https://dev.darsms.co.tz/api/v1/integrations/sms/send');
+  assert.equal(request.headers['X-API-Key'], 'darsms-key');
+  assert.deepEqual(JSON.parse(request.body), {
+    senderId: 'SCHOOL',
+    to: ['255712345678', '255754321987'],
+    message: 'Hello'
+  });
+});
+
 test("builds Africa's Talking requests with its required authentication and body format", () => {
   const africasTalking = buildSmsProviderRequest(
     'africas_talking',
@@ -65,8 +83,13 @@ test('builds Twilio single-recipient requests using E.164 destinations', () => {
 
 test('requires provider-specific credentials before activation', () => {
   assert.deepEqual(missingSmsCredentials('meseji', {}), ['apiKey']);
+  assert.deepEqual(missingSmsCredentials('darsms', {}), ['apiKey']);
   assert.deepEqual(missingSmsCredentials('africas_talking', { apiKey: 'key' }), ['username']);
   assert.deepEqual(missingSmsCredentials('twilio', { accountSid: 'sid' }), ['authToken']);
+});
+
+test('recognizes DARSMS as a supported SMS provider', () => {
+  assert.equal(isSmsProvider('darsms'), true);
 });
 
 test('rejects Beem as an unsupported SMS provider', () => {

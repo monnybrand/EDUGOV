@@ -1009,7 +1009,7 @@ export const SystemOwnerScreen: React.FC = () => {
                   value={smsGatewayForm.provider}
                   onChange={event => {
                     const provider = event.target.value;
-                    if (provider !== 'meseji' && provider !== 'africas_talking' && provider !== 'twilio') return;
+                    if (provider !== 'meseji' && provider !== 'darsms' && provider !== 'africas_talking' && provider !== 'twilio') return;
                     setSmsGatewayForm({
                       provider,
                       senderId: '',
@@ -1022,15 +1022,21 @@ export const SystemOwnerScreen: React.FC = () => {
                   className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50"
                 >
                   <option value="meseji">Meseji</option>
+                  <option value="darsms">DARSMS</option>
                   <option value="africas_talking">Africa's Talking</option>
                   <option value="twilio">Twilio</option>
                 </select>
               </label>
+              {smsGatewayForm.provider === 'darsms' && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[10px] text-amber-800">
+                  DARSMS documentation lists a development API host. Confirm with DARSMS that it is the correct host for your account before sending production SMS.
+                </p>
+              )}
               <label className="block text-xs font-semibold text-slate-700">{smsGatewayForm.provider === 'twilio' ? 'Sender ID or From number' : 'Sender ID'}
                 <input value={smsGatewayForm.senderId} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, senderId: event.target.value })} maxLength={50} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={smsGatewayForm.provider === 'twilio' ? '+15551234567 or approved sender ID' : 'Your registered SMS sender name'} />
               </label>
               {smsGatewayForm.provider !== 'twilio' && <label className="block text-xs font-semibold text-slate-700">API key
-                <input type="password" autoComplete="new-password" value={smsGatewayForm.apiKey} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, apiKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === smsGatewayForm.provider ? 'Leave blank to keep the saved key' : `${smsGatewayForm.provider === 'meseji' ? 'Meseji' : "Africa's Talking"} API key`} />
+                <input type="password" autoComplete="new-password" value={smsGatewayForm.apiKey} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, apiKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === smsGatewayForm.provider ? 'Leave blank to keep the saved key' : `${smsGatewayForm.provider === 'meseji' ? 'Meseji' : smsGatewayForm.provider === 'darsms' ? 'DARSMS' : "Africa's Talking"} API key`} />
               </label>}
               {smsGatewayForm.provider === 'africas_talking' && <label className="block text-xs font-semibold text-slate-700">Username
                 <input value={smsGatewayForm.username} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, username: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === 'africas_talking' ? 'Leave blank to keep the saved username' : 'Africa\'s Talking username'} />
