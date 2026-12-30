@@ -220,7 +220,7 @@ export const RegisterStudentScreen: React.FC = () => {
           } else {
             addNotification({
               title: 'Student & guardian account activated',
-              message: `Portal username: ${portal.portalUsername} • Temporary password: ${passwordToShare} • Share securely; students should change it after signing in.`,
+              message: `Portal username: ${portal.portalUsername} • Temporary password: ${passwordToShare} • Share securely; a new password is required at first sign-in.`,
               type: 'success'
             });
           }
@@ -595,7 +595,7 @@ export const RegisterStudentScreen: React.FC = () => {
                       {t("Create / activate shared student & guardian account", "Unda / wezesha akaunti ya mwanafunzi na mzazi")}
                     </strong>
                     <span className="block text-slate-600">
-                      {t("One first-name portal username is assigned for both the student and guardian. A number is added when another account already uses that name. A random temporary password is generated during activation and shown once; share it securely and have the student change it after signing in.", "Jina la portal linalotokana na jina la kwanza hutumika kwa mwanafunzi na mzazi. Namba huongezwa jina likitumika tayari. Nenosiri la muda nasibu hutengenezwa wakati wa kuwezesha akaunti na kuonyeshwa mara moja; litume kwa usalama na mwanafunzi alibadilishe baada ya kuingia.")}
+                      {t("One first-name portal username is assigned for both the student and guardian. A number is added when another account already uses that name. A random temporary password is generated during activation and shown once; share it securely. The student must choose a new password at first sign-in.", "Jina la portal linalotokana na jina la kwanza hutumika kwa mwanafunzi na mzazi. Namba huongezwa jina likitumika tayari. Nenosiri la muda nasibu hutengenezwa wakati wa kuwezesha akaunti na kuonyeshwa mara moja; litume kwa usalama. Mwanafunzi lazima achague nenosiri jipya anapoingia kwa mara ya kwanza.")}
                     </span>
                   </span>
                 </label>

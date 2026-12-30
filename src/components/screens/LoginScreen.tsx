@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   LogIn, 
   GraduationCap, 
@@ -18,7 +18,7 @@ import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
 
 export const LoginScreen: React.FC = () => {
-  const { loginWithEmail, signUpSchoolOwner, navigateTo, t, addNotification, authRestoreError } = useApp();
+  const { loginWithEmail, signUpSchoolOwner, navigateTo, t, addNotification, authRestoreError, mustChangePortalPassword } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -28,9 +28,13 @@ export const LoginScreen: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPasswordReset, setIsPasswordReset] = useState(false);
   const [isCreatingSchoolAccount, setIsCreatingSchoolAccount] = useState(false);
-  const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(mustChangePortalPassword);
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
+
+  useEffect(() => {
+    setMustChangePassword(mustChangePortalPassword);
+  }, [mustChangePortalPassword]);
 
   const handleChangePassword = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -43,6 +47,7 @@ export const LoginScreen: React.FC = () => {
       return;
     }
     setIsSubmitting(true);
+    let passwordUpdated = false;
     try {
       const response = await apiFetch('/api/auth/portal/change-password', {
         method: 'POST',
@@ -54,11 +59,35 @@ export const LoginScreen: React.FC = () => {
         addNotification({ title: t('Password change failed', 'Kubadilisha nenosiri kumeshindikana'), message: result?.error || t('Could not update the password.', 'Haikuwezekana kubadilisha nenosiri.'), type: 'error' });
         return;
       }
+      passwordUpdated = true;
+      const signInResult = await loginWithEmail(email, newPassword);
+      if (!signInResult.success || signInResult.mustChangePassword) {
+        setMustChangePassword(false);
+        setPassword('');
+        setNewPassword('');
+        setConfirmNewPassword('');
+        addNotification({
+          title: t('Password updated', 'Nenosiri limesasishwa'),
+          message: signInResult.error || t('Sign in again with your new password to continue.', 'Ingia tena kwa kutumia nenosiri jipya ili kuendelea.'),
+          type: 'warning'
+        });
+        return;
+      }
       setMustChangePassword(false);
       setPassword('');
       setNewPassword('');
       setConfirmNewPassword('');
       addNotification({ title: t('Password updated', 'Nenosiri limesasishwa'), message: t('You may continue using the student/guardian portal.', 'Unaweza kuendelea kutumia mfumo wa mwanafunzi/mzazi.'), type: 'success' });
+    } catch (error) {
+      addNotification({
+        title: passwordUpdated
+          ? t('Password updated', 'Nenosiri limesasishwa')
+          : t('Password change failed', 'Kubadilisha nenosiri kumeshindikana'),
+        message: passwordUpdated
+          ? t('The password was changed. Sign in again with your new password to continue.', 'Nenosiri limebadilishwa. Ingia tena kwa kutumia nenosiri jipya ili kuendelea.')
+          : error instanceof Error ? error.message : t('Could not update the password.', 'Haikuwezekana kubadilisha nenosiri.'),
+        type: passwordUpdated ? 'warning' : 'error'
+      });
     } finally {
       setIsSubmitting(false);
     }

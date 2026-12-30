@@ -25,7 +25,7 @@ import {
   updateSubscriptionPayment
 } from './database/database';
 import { getPackageEntitlements, getSubscriptionPrice, normalizePackageName } from './src/lib/packages';
-import { hasSystemOwnerRole } from './src/lib/platformAccess';
+import { hasSystemOwnerRole, requiresPortalPasswordChange } from './src/lib/platformAccess';
 import { verifyHmacSha256Signature } from './src/lib/paymentWebhook';
 import { normalizeSchoolSystemRole } from './src/lib/roles';
 import {
@@ -1124,12 +1124,14 @@ app.use((request, response, next) => {
 
 app.options('*', (_request, response) => response.status(204).send());
 
-const authenticatedUser = async (request: Request) => {
+const authenticatedUser = async (request: Request, allowPortalPasswordChange = false) => {
   const token = request.header('authorization')?.replace(/^Bearer\s+/i, '');
   if (!supabaseUrl || !supabasePublishableKey || !token) return null;
   const client = createClient(supabaseUrl, supabasePublishableKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const { data, error } = await client.auth.getUser(token);
-  return error ? null : data.user;
+  if (error || !data.user) return null;
+  if (!allowPortalPasswordChange && requiresPortalPasswordChange(data.user.app_metadata)) return null;
+  return data.user;
 };
 
 const isSystemOwner = (user: Awaited<ReturnType<typeof authenticatedUser>>): boolean =>
@@ -1976,16 +1978,26 @@ app.post('/api/student-portal/accounts', async (request, response) => {
 
   let authUserId = existing?.auth_user_id as string | undefined;
   if (authUserId) {
+    const { data: existingAuthData, error: existingAuthError } = await adminClient.auth.admin.getUserById(authUserId);
+    if (existingAuthError || !existingAuthData.user) {
+      response.status(502).json({ error: 'The existing portal account could not be loaded for activation.' });
+      return;
+    }
     const { error: passwordError } = await adminClient.auth.admin.updateUserById(authUserId, {
       password: initialPassword,
       email_confirm: true,
+      app_metadata: {
+        ...existingAuthData.user.app_metadata,
+        portal_password_change_required: true
+      },
       user_metadata: {
+        ...existingAuthData.user.user_metadata,
         role: 'student',
         portal_shared_role: 'student_parent',
         full_name: `${firstName} ${surname}`.trim(),
         school_id: schoolId,
         student_id: studentId,
-        must_change_password: false
+        must_change_password: true
       }
     });
     if (passwordError) {
@@ -1997,13 +2009,16 @@ app.post('/api/student-portal/accounts', async (request, response) => {
       email: internalEmail,
       password: initialPassword,
       email_confirm: true,
+      app_metadata: {
+        portal_password_change_required: true
+      },
       user_metadata: {
         role: 'student',
         portal_shared_role: 'student_parent',
         full_name: `${firstName} ${surname}`.trim(),
         school_id: schoolId,
         student_id: studentId,
-        must_change_password: false
+        must_change_password: true
       }
     });
     if (createError || !created.user) {
@@ -2036,7 +2051,7 @@ app.post('/api/student-portal/accounts', async (request, response) => {
       portal_username: portalUsername,
       internal_email: internalEmail,
       status: 'active',
-      must_change_password: false,
+      must_change_password: true,
       updated_at: new Date().toISOString()
     }, { onConflict: 'school_id,student_id' });
   if (mappingError) {
@@ -2050,7 +2065,7 @@ app.post('/api/student-portal/accounts', async (request, response) => {
     portalUsername,
     initialPassword,
     temporaryPassword: initialPassword,
-    mustChangePassword: false,
+    mustChangePassword: true,
     role: 'student',
     sharedRoles: ['student', 'parent']
   });
@@ -2103,7 +2118,7 @@ app.post('/api/auth/portal/login', async (request, response) => {
     user: data.user,
     schoolId: mapping.school_id,
     studentId: mapping.student_id,
-    mustChangePassword: false,
+    mustChangePassword: requiresPortalPasswordChange(data.user.app_metadata),
     role: 'student',
     sharedRoles: ['student', 'parent']
   });
@@ -2334,7 +2349,7 @@ app.get('/api/auth/school-membership', async (request: Request, response: Respon
 });
 
 app.post('/api/auth/portal/change-password', async (request, response) => {
-  const user = await authenticatedUser(request);
+  const user = await authenticatedUser(request, true);
   if (!user) {
     response.status(401).json({ error: 'Sign in before changing the portal password.' });
     return;
@@ -2361,18 +2376,23 @@ app.post('/api/auth/portal/change-password', async (request, response) => {
     response.status(403).json({ error: 'Only a student/guardian portal account can change this password.' });
     return;
   }
+  const { error: mappingUpdateError } = await adminClient
+    .from('student_portal_accounts')
+    .update({ must_change_password: false, updated_at: new Date().toISOString() })
+    .eq('auth_user_id', user.id);
+  if (mappingUpdateError) {
+    response.status(502).json({ error: 'The temporary-password status could not be updated. Retry the password change.' });
+    return;
+  }
   const { error: passwordError } = await adminClient.auth.admin.updateUserById(user.id, {
     password: newPassword,
+    app_metadata: { ...user.app_metadata, portal_password_change_required: false },
     user_metadata: { ...user.user_metadata, must_change_password: false }
   });
   if (passwordError) {
     response.status(400).json({ error: passwordError.message || 'Could not change the password.' });
     return;
   }
-  await adminClient
-    .from('student_portal_accounts')
-    .update({ must_change_password: false, updated_at: new Date().toISOString() })
-    .eq('auth_user_id', user.id);
   response.json({ success: true });
 });
 

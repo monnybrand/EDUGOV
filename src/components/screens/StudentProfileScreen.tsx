@@ -315,7 +315,7 @@ export const StudentProfileScreen: React.FC = () => {
 
       addNotification({
         title: 'Student & guardian account activated',
-        message: `Portal username: ${result.portalUsername} • Temporary password: ${passwordToShare} • Give these credentials securely to the student and guardian; they should change the password after signing in.`,
+        message: `Portal username: ${result.portalUsername} • Temporary password: ${passwordToShare} • Give these credentials securely to the student and guardian; a new password is required at first sign-in.`,
         type: 'success'
       });
       setShowPortalAccessForm(false);
@@ -381,7 +381,7 @@ export const StudentProfileScreen: React.FC = () => {
 
       addNotification({
         title: 'Portal credentials accepted for SMS',
-        message: `The SMS provider accepted the login credentials for ${student.guardianName} at ${student.guardianPhone}. Delivery is not guaranteed; the guardian should change the temporary password after signing in.`,
+        message: `The SMS provider accepted the login credentials for ${student.guardianName} at ${student.guardianPhone}. Delivery is not guaranteed; a new password is required at first sign-in.`,
         type: 'success'
       });
       setShowPortalSmsForm(false);
@@ -597,8 +597,8 @@ export const StudentProfileScreen: React.FC = () => {
               </h2>
               <p className="mt-1 text-sm text-slate-600">
                 {t(
-                  'This creates or resets the shared student and guardian login. A random temporary password will be generated and displayed once after activation; share it securely and have the student change it after signing in.',
-                  'Hii huunda au kubadilisha akaunti ya pamoja ya mwanafunzi na mzazi. Nenosiri la muda nasibu litatengenezwa na kuonyeshwa mara moja baada ya kuwezesha; litume kwa usalama na mwanafunzi alibadilishe baada ya kuingia.'
+                  'This creates or resets the shared student and guardian login. A random temporary password will be generated and displayed once after activation; share it securely. A new password is required at first sign-in.',
+                  'Hii huunda au kubadilisha akaunti ya pamoja ya mwanafunzi na mzazi. Nenosiri la muda nasibu litatengenezwa na kuonyeshwa mara moja baada ya kuwezesha; litume kwa usalama. Nenosiri jipya linahitajika wakati wa kuingia kwa mara ya kwanza.'
                 )}
               </p>
             </div>

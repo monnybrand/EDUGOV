@@ -72,11 +72,18 @@ Administrators, owners, and receptionists can activate an account from student
 registration. The username is based on the student's first name with a numeric
 suffix when needed. The server generates a cryptographically random temporary
 password and returns it once in the activation response so the school can share
-it securely with the student and guardian. Students should change it after
-signing in; changed passwords require at least 8 characters. The guardian phone
+it securely with the student and guardian. Students must choose a new password
+of at least 8 characters before using portal features. The guardian phone
 remains contact data only. For accounts activated under the previous
 surname-and-enrollment-year password scheme, use the portal access reset action
 to issue a new random password.
+
+Apply `202612300003_enforce_portal_password_change.sql` after the other
+Supabase migrations. It requires existing active portal accounts to change
+their password at next sign-in, marks newly activated/reset accounts the same
+way, and blocks direct portal reads until the password is changed. The user
+is signed in again with the new password automatically; if that fails, they can
+sign in again manually.
 
 ## Platform payment and SMS gateways
 

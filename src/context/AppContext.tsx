@@ -31,7 +31,7 @@ import {
 import { supabase } from '../lib/supabase';
 import { apiFetch } from '../lib/api';
 import { hasEntitlement, normalizePackageName } from '../lib/packages';
-import { hasSystemOwnerRole } from '../lib/platformAccess';
+import { hasSystemOwnerRole, requiresPortalPasswordChange } from '../lib/platformAccess';
 import {
   ROLE_PERMISSIONS as SHARED_ROLE_PERMISSIONS,
   ROLE_DEFAULT_SCREENS as SHARED_ROLE_DEFAULT_SCREENS,
@@ -84,6 +84,7 @@ interface AppContextType {
   currentUser: User | null;
   authInitializing: boolean;
   authRestoreError: string;
+  mustChangePortalPassword: boolean;
   databaseStatus: 'connecting' | 'connected' | 'unavailable';
   enterLocalWorkspace: () => void;
   setCurrentUser: (user: User | null) => void;
@@ -209,6 +210,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authInitializing, setAuthInitializing] = useState(Boolean(supabase));
   const [authRestoreError, setAuthRestoreError] = useState('');
+  const [mustChangePortalPassword, setMustChangePortalPassword] = useState(false);
   const sessionRestoreStarted = useRef(false);
   const [databaseStatus, setDatabaseStatus] = useState<'connecting' | 'connected' | 'unavailable'>('connecting');
   const [databaseLoaded, setDatabaseLoaded] = useState(false);
@@ -379,6 +381,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearSchoolScopedState = () => {
     setCurrentUser(null);
+    setMustChangePortalPassword(false);
     setSchool(INITIAL_SCHOOL);
     setStudents([]);
     setSelectedStudentId('');
@@ -604,6 +607,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }, ...prev].slice(0, 500));
       }
       return { success: true, targetScreen: 'system_owner', role };
+    }
+
+    if (portalSession?.mustChangePassword === true
+      || requiresPortalPasswordChange(data.user.app_metadata)) {
+      const role: UserRole = data.user.user_metadata?.role === 'parent' ? 'parent' : 'student';
+      setMustChangePortalPassword(true);
+      setAuthRestoreError('');
+      resetNavigation('login');
+      return { success: true, targetScreen: 'login', role, mustChangePassword: true };
     }
 
     try {
@@ -848,9 +860,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       studentId: portalStudentId || undefined
     };
     setCurrentUser(restoredUser);
-    const mustChangePassword = role === 'student' || role === 'parent'
-      ? false
-      : portalSession?.mustChangePassword ?? data.user.user_metadata?.must_change_password === true;
+    const mustChangePassword = requiresPortalPasswordChange(data.user.app_metadata);
     const savedNavigation = restoredSession && !mustChangePassword ? getSavedNavigation() : null;
     const destination = savedNavigation
       && isScreenAllowed(savedNavigation.screen, role, restoredUser, loadedStaff, {
@@ -1817,6 +1827,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       currentUser,
       authInitializing,
       authRestoreError,
+      mustChangePortalPassword,
       databaseStatus,
       enterLocalWorkspace,
       setCurrentUser,
