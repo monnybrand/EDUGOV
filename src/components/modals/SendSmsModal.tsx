@@ -151,6 +151,16 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
+        if (!isWhatsApp && result.status === 'unknown') {
+          setSending(false);
+          addNotification({
+            title: 'SMS status not confirmed',
+            message: result.error || 'The provider did not confirm whether the SMS was accepted. Its quota remains reserved until the outcome is confirmed.',
+            type: 'warning'
+          });
+          await loadSmsHistory();
+          return;
+        }
         throw new Error(isWhatsApp
           ? result.error || 'WhatsApp could not be sent.'
           : formatSmsProviderError(result, 'SMS could not be sent.'));
@@ -166,7 +176,7 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
         message: isWhatsApp
           ? `${result.acceptedRecipients || 0} accepted by Meta; ${result.failedRecipients || 0} failed. Delivery is not confirmed. ${result.details || ''}`.trim()
           : partial
-            ? `${result.acceptedRecipients || 0} recipient(s) accepted; ${result.failedRecipients || 0} failed. ${result.details || ''}`.trim()
+            ? `${result.acceptedRecipients || 0} recipient(s) accepted; ${result.failedRecipients || 0} failed; ${result.unknownRecipients || 0} unconfirmed. ${result.details || ''}`.trim()
             : `${result.provider || 'SMS'} ${result.status || 'queued'}. Batch: ${result.batchId || result.smsId || 'pending'}`,
         type: partial ? 'warning' : 'success'
       });
@@ -246,8 +256,8 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
                 {smsUsage ? (
                   <p className="mt-1 text-[10px] text-emerald-100">
                     {smsUsage.quota === null
-                      ? `${smsUsage.used} sent this month · unlimited package`
-                      : `${Math.max(0, smsUsage.quota - smsUsage.used)} of ${smsUsage.quota} messages remaining this month · ${smsUsage.used} used`}
+                      ? `${smsUsage.used} sent or pending this month · unlimited package`
+                      : `${Math.max(0, smsUsage.quota - smsUsage.used)} of ${smsUsage.quota} messages remaining this month · ${smsUsage.used} used or reserved`}
                   </p>
                 ) : (
                   <p className="mt-1 text-[10px] text-emerald-100">

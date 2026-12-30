@@ -38,6 +38,7 @@ import { applyPaymentToInvoice, reconcileAnnualStudentInvoices } from './src/lib
 import { getAcademicTerms } from './src/lib/schoolSettings';
 import {
   buildSmsProviderRequest,
+  classifySmsSubmission,
   extractSmsProviderError,
   isSmsProvider,
   missingSmsCredentials,
@@ -814,6 +815,7 @@ type SmsProviderSubmission = {
   httpStatus: number;
   totalRecipients: number;
   failedRecipients: number;
+  unknownRecipients: number;
   quotaReleasableFailures: number;
 };
 
@@ -851,9 +853,6 @@ const africaTalkingRecipientCounts = (body: Record<string, unknown>) => {
   return { accepted, failed: recipients.length - accepted };
 };
 
-const isDefinitiveProviderFailure = (httpStatus: number): boolean =>
-  httpStatus >= 200 && httpStatus < 300 || httpStatus >= 400 && httpStatus < 500;
-
 const sendSmsThroughProvider = async (
   provider: SmsProvider,
   credentials: SmsProviderCredentials,
@@ -862,42 +861,59 @@ const sendSmsThroughProvider = async (
   contacts: string[]
 ): Promise<SmsProviderSubmission> => {
   if (provider === 'twilio') {
-    const outcomes: { accepted: boolean; batchId?: string; error?: string; httpStatus?: number }[] = [];
+    const outcomes: { accepted: boolean; unknown: boolean; batchId?: string; error?: string; httpStatus?: number }[] = [];
     for (const contact of contacts) {
+      const request = buildSmsProviderRequest(provider, credentials, senderId, message, [contact]);
       try {
-        const request = buildSmsProviderRequest(provider, credentials, senderId, message, [contact]);
         const response = await fetch(request.url, { method: 'POST', headers: request.headers, body: request.body });
         const body = await response.json().catch(() => ({})) as Record<string, unknown>;
         const accepted = response.ok && !responseIndicatesSmsFailure(body);
         outcomes.push({
           accepted,
+          unknown: false,
           batchId: providerBatchIdFrom(body),
           error: accepted ? undefined : extractSmsProviderError(body) || 'Twilio rejected this recipient.',
           httpStatus: response.status
         });
       } catch {
-        outcomes.push({ accepted: false, error: 'Could not confirm the provider response for this recipient.' });
+        outcomes.push({ accepted: false, unknown: true, error: 'Could not confirm whether Twilio accepted this recipient.' });
       }
     }
 
     const acceptedCount = outcomes.filter(outcome => outcome.accepted).length;
-    const failed = outcomes.filter(outcome => !outcome.accepted);
-    const quotaReleasableFailures = failed.filter(outcome =>
-      outcome.httpStatus !== undefined && isDefinitiveProviderFailure(outcome.httpStatus)
-    ).length;
+    const failed = outcomes.filter(outcome => !outcome.accepted && !outcome.unknown);
+    const unknown = outcomes.filter(outcome => outcome.unknown);
+    const submissionSummary = classifySmsSubmission(acceptedCount, failed.length, unknown.length);
     return {
-      status: acceptedCount === 0 ? 'failed' : failed.length ? 'partial' : 'queued',
+      status: submissionSummary.status,
       batchId: outcomes.find(outcome => outcome.batchId)?.batchId,
-      error: failed.map(outcome => outcome.error).filter((value): value is string => Boolean(value)).join('; ') || undefined,
+      error: [...failed, ...unknown]
+        .map(outcome => outcome.error)
+        .filter((value): value is string => Boolean(value))
+        .join('; ') || undefined,
       httpStatus: failed.find(outcome => outcome.httpStatus)?.httpStatus ?? outcomes.at(-1)?.httpStatus ?? 502,
       totalRecipients: acceptedCount,
       failedRecipients: failed.length,
-      quotaReleasableFailures
+      unknownRecipients: unknown.length,
+      quotaReleasableFailures: submissionSummary.quotaReleasableFailures
     };
   }
 
   const request = buildSmsProviderRequest(provider, credentials, senderId, message, contacts);
-  const response = await fetch(request.url, { method: 'POST', headers: request.headers, body: request.body });
+  let response: Awaited<ReturnType<typeof globalThis.fetch>>;
+  try {
+    response = await fetch(request.url, { method: 'POST', headers: request.headers, body: request.body });
+  } catch {
+    return {
+      status: 'unknown',
+      error: `Could not confirm whether ${smsProviderLabel(provider)} accepted the SMS request.`,
+      httpStatus: 502,
+      totalRecipients: 0,
+      failedRecipients: 0,
+      unknownRecipients: contacts.length,
+      quotaReleasableFailures: 0
+    };
+  }
   const body = await response.json().catch(() => ({})) as Record<string, unknown>;
   const africaTalkingCounts = provider === 'africas_talking' ? africaTalkingRecipientCounts(body) : undefined;
   const darsmsData = provider === 'darsms' && body.data && typeof body.data === 'object'
@@ -906,17 +922,15 @@ const sendSmsThroughProvider = async (
   const darsmsQueued = Number.isInteger(darsmsData.queued) && Number(darsmsData.queued) >= 0
     ? Number(darsmsData.queued)
     : undefined;
-  const providerFailed = !response.ok
-    || (provider === 'darsms' && body.success !== true)
-    || (africaTalkingCounts
+  const providerFailed = provider === 'darsms'
+    ? !response.ok || body.success !== true
+    : africaTalkingCounts
       ? africaTalkingCounts.accepted === 0
-      : responseIndicatesSmsFailure(body) || normalizeSmsStatus(providerStatusFrom(body)) === 'failed');
+      : !response.ok || responseIndicatesSmsFailure(body) || normalizeSmsStatus(providerStatusFrom(body)) === 'failed';
   const status = providerFailed
     ? 'failed'
     : africaTalkingCounts?.failed ? 'partial' : normalizeSmsStatus(providerStatusFrom(body));
-  const failedRecipients = providerFailed
-    ? contacts.length
-    : africaTalkingCounts?.failed ?? 0;
+  const failedRecipients = africaTalkingCounts?.failed ?? (providerFailed ? contacts.length : 0);
   const recipientCount = Number(body.total_recipients ?? contacts.length);
   return {
     status,
@@ -928,9 +942,8 @@ const sendSmsThroughProvider = async (
     totalRecipients: darsmsQueued ?? africaTalkingCounts?.accepted
       ?? (Number.isInteger(recipientCount) && recipientCount >= 0 ? recipientCount : contacts.length),
     failedRecipients,
-    quotaReleasableFailures: failedRecipients > 0 && isDefinitiveProviderFailure(response.status)
-      ? failedRecipients
-      : 0
+    unknownRecipients: 0,
+    quotaReleasableFailures: failedRecipients
   };
 };
 
@@ -981,60 +994,90 @@ const sendTrackedSms = async (
     throw new Error('SMS history could not be saved. Apply the SMS tracking migration and try again.');
   }
 
+  let submission: SmsProviderSubmission;
   try {
-    const submission = await sendSmsThroughProvider(provider, credentials, smsSenderId, message, contacts);
-    const providerRejected = submission.status === 'failed';
-    const updateResult = await client
-      .from('school_sms_messages')
-      .update({
-        provider_batch_id: submission.batchId || null,
-        status: submission.status,
-        error_message: submission.error || null,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', smsId)
-      .eq('school_id', schoolId);
-    if (updateResult.error) throw new Error('SMS was submitted, but its delivery record could not be updated.');
-
-    if (submission.quotaReleasableFailures > 0) {
-      await releaseSmsQuota(client, schoolId, usageMonth, submission.quotaReleasableFailures);
-    }
-
-    if (providerRejected) {
-      return {
-        statusCode: submission.httpStatus >= 400 && submission.httpStatus < 500 ? submission.httpStatus : 502,
-        body: {
-          smsId,
-          status: submission.status,
-          error: `${smsProviderLabel(provider)} rejected the SMS request.`,
-          details: submission.error,
-          provider: smsProviderLabel(provider),
-          providerHttpStatus: submission.httpStatus
-        }
-      };
-    }
-    return {
-      statusCode: 202,
-      body: {
-        smsId,
-        batchId: submission.batchId,
-        status: submission.status,
-        totalRecipients: contacts.length,
-        acceptedRecipients: submission.totalRecipients,
-        failedRecipients: submission.failedRecipients,
-        details: submission.error,
-        provider: smsProviderLabel(provider)
-      }
-    };
+    submission = await sendSmsThroughProvider(provider, credentials, smsSenderId, message, contacts);
   } catch (error) {
-    const failure = error instanceof Error ? error.message : `${smsProviderLabel(provider)} could not be reached.`;
-    await client
+    const failure = error instanceof Error ? error.message : `${smsProviderLabel(provider)} could not prepare the SMS request.`;
+    await releaseSmsQuota(client, schoolId, usageMonth, contacts.length);
+    const updateResult = await client
       .from('school_sms_messages')
       .update({ status: 'failed', error_message: failure, updated_at: new Date().toISOString() })
       .eq('id', smsId)
       .eq('school_id', schoolId);
-    return { statusCode: 502, body: { smsId, status: 'failed', error: failure } };
+    return {
+      statusCode: 502,
+      body: {
+        smsId,
+        status: 'failed',
+        error: updateResult.error
+          ? `${failure} The quota was released, but the history record could not be updated.`
+          : failure
+      }
+    };
   }
+
+  if (submission.quotaReleasableFailures > 0) {
+    await releaseSmsQuota(client, schoolId, usageMonth, submission.quotaReleasableFailures);
+  }
+  const updateResult = await client
+    .from('school_sms_messages')
+    .update({
+      provider_batch_id: submission.batchId || null,
+      status: submission.status,
+      error_message: submission.error || null,
+      updated_at: new Date().toISOString()
+    })
+    .eq('id', smsId)
+    .eq('school_id', schoolId);
+  if (updateResult.error) {
+    return {
+      statusCode: 502,
+      body: {
+        smsId,
+        status: 'unknown',
+        error: 'The provider responded, but the SMS result could not be saved. Check SMS history before retrying.'
+      }
+    };
+  }
+
+  if (submission.status === 'failed') {
+    return {
+      statusCode: submission.httpStatus >= 400 && submission.httpStatus < 500 ? submission.httpStatus : 502,
+      body: {
+        smsId,
+        status: submission.status,
+        error: `${smsProviderLabel(provider)} rejected the SMS request.`,
+        details: submission.error,
+        provider: smsProviderLabel(provider),
+        providerHttpStatus: submission.httpStatus
+      }
+    };
+  }
+  if (submission.status === 'unknown') {
+    return {
+      statusCode: 502,
+      body: {
+        smsId,
+        status: submission.status,
+        error: `${submission.error || `${smsProviderLabel(provider)} could not confirm acceptance.`} The quota remains reserved until the outcome is confirmed.`
+      }
+    };
+  }
+  return {
+    statusCode: 202,
+    body: {
+      smsId,
+      batchId: submission.batchId,
+      status: submission.status,
+      totalRecipients: contacts.length,
+      acceptedRecipients: submission.totalRecipients,
+      failedRecipients: submission.failedRecipients,
+      unknownRecipients: submission.unknownRecipients,
+      details: submission.error,
+      provider: smsProviderLabel(provider)
+    }
+  };
 };
 
 const resolveSmsGateway = async () => {

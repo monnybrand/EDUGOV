@@ -13,6 +13,13 @@ export type SmsProviderRequest = {
   body: string;
 };
 
+export const classifySmsSubmission = (accepted: number, failed: number, unknown: number) => ({
+  status: accepted === 0
+    ? unknown > 0 ? 'unknown' as const : 'failed' as const
+    : failed > 0 || unknown > 0 ? 'partial' as const : 'queued' as const,
+  quotaReleasableFailures: failed
+});
+
 export const isSmsProvider = (value: unknown): value is SmsProvider =>
   value === 'meseji' || value === 'darsms' || value === 'africas_talking' || value === 'twilio';
 

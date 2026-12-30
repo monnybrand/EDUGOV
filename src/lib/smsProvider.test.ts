@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildSmsProviderRequest, extractSmsProviderError, isSmsProvider, missingSmsCredentials } from './smsProvider.ts';
+import { buildSmsProviderRequest, classifySmsSubmission, extractSmsProviderError, isSmsProvider, missingSmsCredentials } from './smsProvider.ts';
 import { formatSmsProviderError } from './smsProviderUi.ts';
 
 test('extracts readable messages from Meseji rejection response shapes', () => {
@@ -90,6 +90,21 @@ test('requires provider-specific credentials before activation', () => {
 
 test('recognizes DARSMS as a supported SMS provider', () => {
   assert.equal(isSmsProvider('darsms'), true);
+});
+
+test('only releases quota for confirmed failed recipients', () => {
+  assert.deepEqual(classifySmsSubmission(0, 2, 0), {
+    status: 'failed',
+    quotaReleasableFailures: 2
+  });
+  assert.deepEqual(classifySmsSubmission(1, 1, 0), {
+    status: 'partial',
+    quotaReleasableFailures: 1
+  });
+  assert.deepEqual(classifySmsSubmission(0, 0, 1), {
+    status: 'unknown',
+    quotaReleasableFailures: 0
+  });
 });
 
 test('rejects Beem as an unsupported SMS provider', () => {
