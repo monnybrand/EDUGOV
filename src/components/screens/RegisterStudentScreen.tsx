@@ -19,7 +19,6 @@ import { supabase } from '../../lib/supabase';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
 import { assignStudentToClass } from '../../lib/classAssignment';
 import { apiFetch } from '../../lib/api';
-import { buildPortalInitialPassword } from '../../lib/studentPortal';
 import { createSchoolIdentifier, getAcademicTerms, getIdentifierSettings } from '../../lib/schoolSettings';
 import { getFeeItemAmountForClass } from '../../lib/feeBilling';
 
@@ -77,8 +76,6 @@ export const RegisterStudentScreen: React.FC = () => {
     medicalConditions: '',
     emergencyContact: ''
   });
-  const initialPassword = buildPortalInitialPassword(formData.lastName, enrollmentDate);
-
   const handleChange = (field: string, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value }));
   };
@@ -90,15 +87,6 @@ export const RegisterStudentScreen: React.FC = () => {
       addNotification({ title: 'Required information missing', message: 'Complete student, placement, and guardian fields before saving.', type: 'warning' });
       return;
     }
-    if (createPortalAccount && initialPassword.length < 6) {
-      addNotification({
-        title: 'Portal password cannot be created',
-        message: 'The student surname and enrollment year must form a password of at least 6 characters.',
-        type: 'warning'
-      });
-      return;
-    }
-
     const assignment = school.classes?.length
       ? assignStudentToClass(school.classes, students, formData.gender, formData.stream)
       : { className: formData.classLevel || school.classLevels?.[0] || null, reason: undefined };
@@ -213,8 +201,7 @@ export const RegisterStudentScreen: React.FC = () => {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               schoolId: currentUser.schoolId,
-              studentId: created.id,
-              initialPassword
+              studentId: created.id
             })
           });
           const portal = await response.json().catch(() => null) as {
@@ -223,17 +210,17 @@ export const RegisterStudentScreen: React.FC = () => {
             temporaryPassword?: string;
             error?: string;
           } | null;
-          if (!response.ok || !portal?.portalUsername) {
+          const passwordToShare = portal?.temporaryPassword || portal?.initialPassword;
+          if (!response.ok || !portal?.portalUsername || !passwordToShare) {
             addNotification({
               title: 'Student portal activation failed',
               message: portal?.error || 'The student was saved, but its shared account could not be activated.',
               type: 'error'
             });
           } else {
-            const passwordToShare = portal.initialPassword || portal.temporaryPassword || initialPassword;
             addNotification({
               title: 'Student & guardian account activated',
-              message: `Portal username: ${portal.portalUsername} • Initial password: ${passwordToShare} • Students can change it later from their account.`,
+              message: `Portal username: ${portal.portalUsername} • Temporary password: ${passwordToShare} • Share securely; students should change it after signing in.`,
               type: 'success'
             });
           }
@@ -608,24 +595,14 @@ export const RegisterStudentScreen: React.FC = () => {
                       {t("Create / activate shared student & guardian account", "Unda / wezesha akaunti ya mwanafunzi na mzazi")}
                     </strong>
                     <span className="block text-slate-600">
-                      {t("One first-name portal username is assigned for both the student and guardian. A number is added when another account already uses that name. The initial password is the student's surname in lowercase followed by the enrollment year. Students can change it later from their account.", "Jina la portal linalotokana na jina la kwanza hutumika kwa mwanafunzi na mzazi. Namba huongezwa jina likitumika tayari. Nenosiri la mwanzo ni jina la ukoo kwa herufi ndogo pamoja na mwaka wa kujiunga. Mwanafunzi anaweza kulibadilisha baadaye kwenye akaunti yake.")}
+                      {t("One first-name portal username is assigned for both the student and guardian. A number is added when another account already uses that name. A random temporary password is generated during activation and shown once; share it securely and have the student change it after signing in.", "Jina la portal linalotokana na jina la kwanza hutumika kwa mwanafunzi na mzazi. Namba huongezwa jina likitumika tayari. Nenosiri la muda nasibu hutengenezwa wakati wa kuwezesha akaunti na kuonyeshwa mara moja; litume kwa usalama na mwanafunzi alibadilishe baada ya kuingia.")}
                     </span>
                   </span>
                 </label>
                 {createPortalAccount && (
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      {t("Initial password (surname + enrollment year)", "Nenosiri la mwanzo (jina la ukoo + mwaka wa kujiunga)")} *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      minLength={6}
-                      readOnly
-                      value={initialPassword}
-                      className="w-full p-2.5 bg-white border border-emerald-300 rounded-lg font-mono text-slate-900"
-                    />
-                  </div>
+                  <p className="rounded-lg border border-emerald-200 bg-white p-3 text-sm text-slate-700">
+                    {t('The temporary password will be generated after the student is saved and displayed in the activation confirmation.', 'Nenosiri la muda litatengenezwa baada ya mwanafunzi kuhifadhiwa na kuonyeshwa kwenye ujumbe wa uthibitisho.')}
+                  </p>
                 )}
               </div>
 

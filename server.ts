@@ -25,13 +25,15 @@ import {
   updateSubscriptionPayment
 } from './database/database';
 import { getPackageEntitlements, getSubscriptionPrice, normalizePackageName } from './src/lib/packages';
+import { hasSystemOwnerRole } from './src/lib/platformAccess';
+import { verifyHmacSha256Signature } from './src/lib/paymentWebhook';
 import { normalizeSchoolSystemRole } from './src/lib/roles';
 import {
-  buildPortalInitialPassword,
   buildPortalInternalEmail,
   buildPortalUsername,
   normalizePortalText
 } from './src/lib/studentPortal';
+import { generatePortalTemporaryPassword } from './src/lib/portalCredentials';
 import { sameClassLocation } from './src/lib/teacherAssignments';
 import { formatExamReviewAuditDetails, getExamSubmissionId } from './src/lib/examReview';
 import { applyPaymentToInvoice, reconcileAnnualStudentInvoices } from './src/lib/feeBilling';
@@ -1130,6 +1132,9 @@ const authenticatedUser = async (request: Request) => {
   return error ? null : data.user;
 };
 
+const isSystemOwner = (user: Awaited<ReturnType<typeof authenticatedUser>>): boolean =>
+  hasSystemOwnerRole(user?.app_metadata);
+
 const adminSupabaseClient = () => {
   if (!supabaseUrl || !supabaseSecretKey) return null;
   return createClient(supabaseUrl, supabaseSecretKey, {
@@ -1902,18 +1907,8 @@ app.post('/api/student-portal/accounts', async (request, response) => {
 
   const schoolId = typeof request.body?.schoolId === 'string' ? request.body.schoolId.trim() : '';
   const studentId = typeof request.body?.studentId === 'string' ? request.body.studentId.trim() : '';
-  const assignedPassword = typeof request.body?.initialPassword === 'string'
-    ? request.body.initialPassword
-    : typeof request.body?.temporaryPassword === 'string'
-      ? request.body.temporaryPassword
-      : '';
-
   if (!schoolId || !studentId) {
     response.status(400).json({ error: 'School and student identifiers are required.' });
-    return;
-  }
-  if (assignedPassword && (assignedPassword.length < 6 || assignedPassword.length > 128)) {
-    response.status(400).json({ error: 'Portal passwords must contain 6 to 128 characters.' });
     return;
   }
 
@@ -1977,12 +1972,7 @@ app.post('/api/student-portal/accounts', async (request, response) => {
     return;
   }
   const internalEmail = existing?.internal_email || buildPortalInternalEmail(crypto.randomUUID());
-  const enrollmentDate = typeof student.dateEnrolled === 'string' ? student.dateEnrolled : '';
-  const initialPassword = assignedPassword || buildPortalInitialPassword(surname, enrollmentDate);
-  if (initialPassword.length < 6) {
-    response.status(400).json({ error: 'The student surname and enrollment year must form a password of at least 6 characters.' });
-    return;
-  }
+  const initialPassword = generatePortalTemporaryPassword();
 
   let authUserId = existing?.auth_user_id as string | undefined;
   if (authUserId) {
@@ -2607,7 +2597,7 @@ app.get('/api/payments/history/:schoolId', async (request: Request, response: Re
 
 app.get('/api/payments/overview', async (request: Request, response: Response) => {
   const user = await authenticatedUser(request);
-  if (!user || user.user_metadata?.role !== 'system_owner') {
+  if (!user || !isSystemOwner(user)) {
     response.status(403).json({ error: 'System owner access required.' });
     return;
   }
@@ -2633,7 +2623,7 @@ app.get('/api/system-owner/gateways', async (request: Request, response: Respons
     response.status(401).json({ error: 'Sign in to manage platform gateways.' });
     return;
   }
-  if (user.user_metadata?.role !== 'system_owner') {
+  if (!isSystemOwner(user)) {
     response.status(403).json({ error: 'System owner access required.' });
     return;
   }
@@ -2651,7 +2641,7 @@ app.put('/api/system-owner/gateways', async (request: Request, response: Respons
     response.status(401).json({ error: 'Sign in to manage platform gateways.' });
     return;
   }
-  if (user.user_metadata?.role !== 'system_owner') {
+  if (!isSystemOwner(user)) {
     response.status(403).json({ error: 'System owner access required.' });
     return;
   }
@@ -2868,7 +2858,7 @@ app.post('/api/system-owner/gateways/test', async (request: Request, response: R
     response.status(401).json({ error: 'Sign in to test platform gateways.' });
     return;
   }
-  if (user.user_metadata?.role !== 'system_owner') {
+  if (!isSystemOwner(user)) {
     response.status(403).json({ error: 'System owner access required.' });
     return;
   }
@@ -2996,7 +2986,7 @@ app.get('/api/system-owner/audit', async (request: Request, response: Response) 
     response.status(401).json({ error: 'Sign in to view the platform audit trail.' });
     return;
   }
-  if (user.user_metadata?.role !== 'system_owner') {
+  if (!isSystemOwner(user)) {
     response.status(403).json({ error: 'System owner access required.' });
     return;
   }
@@ -3023,7 +3013,7 @@ app.get('/api/system-owner/schools', async (request: Request, response: Response
     response.status(401).json({ error: 'Sign in to view registered schools.' });
     return;
   }
-  if (user.user_metadata?.role !== 'system_owner') {
+  if (!isSystemOwner(user)) {
     response.status(403).json({ error: 'System owner access required.' });
     return;
   }
@@ -3101,7 +3091,7 @@ app.put('/api/system-owner/schools/:schoolId', async (request: Request, response
     response.status(401).json({ error: 'Sign in to update school accounts.' });
     return;
   }
-  if (user.user_metadata?.role !== 'system_owner') {
+  if (!isSystemOwner(user)) {
     response.status(403).json({ error: 'System owner access required.' });
     return;
   }
@@ -3186,7 +3176,7 @@ app.post('/api/payments/confirm', async (request: Request, response: Response) =
     response.status(401).json({ error: 'Sign in to confirm a payment.' });
     return;
   }
-  if (user.user_metadata?.role !== 'system_owner') {
+  if (!isSystemOwner(user)) {
     response.status(403).json({ error: 'System owner access required.' });
     return;
   }
@@ -3246,7 +3236,7 @@ app.post('/api/auth/password-reset/complete', (request: Request, response: Respo
 
 app.get('/api/subscriptions/reminders', async (request, response) => {
   const user = await authenticatedUser(request);
-  if (!user || user.user_metadata?.role !== 'system_owner') {
+  if (!user || !isSystemOwner(user)) {
     response.status(403).json({ error: 'System owner access required.' });
     return;
   }
@@ -3270,7 +3260,7 @@ app.get('/api/payments/receipt/:paymentId', async (request: Request, response: R
       response.status(404).json({ error: 'A paid payment receipt was not found.' });
       return;
     }
-    if (user.user_metadata?.role !== 'system_owner') {
+    if (!isSystemOwner(user)) {
       const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar'], payment.schoolId);
       if (!membership) {
         response.status(403).json({ error: 'You do not belong to this payment school.' });
@@ -3289,7 +3279,7 @@ app.get('/api/owner/backup', async (request, response) => {
     response.status(401).json({ error: 'Sign in to download a backup.' });
     return;
   }
-  if (user.user_metadata?.role !== 'system_owner') {
+  if (!isSystemOwner(user)) {
     response.status(403).json({ error: 'System owner access required.' });
     return;
   }
@@ -3309,7 +3299,7 @@ app.get('/api/owner/backup', async (request, response) => {
 
 app.post('/api/owner/restore', async (request, response) => {
   const user = await authenticatedUser(request);
-  if (!user || user.user_metadata?.role !== 'system_owner') {
+  if (!user || !isSystemOwner(user)) {
     response.status(403).json({ error: 'System owner access required.' });
     return;
   }
@@ -4073,7 +4063,11 @@ app.post('/api/payments/webhook', async (request: Request, response: Response) =
     return;
   }
 
-  if (payload.reference?.startsWith('fee_') && supabaseUrl && supabaseSecretKey) {
+  if (payload.reference?.startsWith('fee_')) {
+    if (!supabaseUrl || !supabaseSecretKey) {
+      response.status(503).json({ error: 'Fee payment webhook processing is not configured.' });
+      return;
+    }
     const signature = request.header('x-clickpesa-signature') || '';
     let platformConfig: PlatformGatewayConfig | undefined;
     try {
@@ -4091,13 +4085,13 @@ app.post('/api/payments/webhook', async (request: Request, response: Response) =
       response.status(503).json({ error: 'Platform webhook credentials are unavailable.' });
       return;
     }
-    if (webhookSecret) {
-      const expectedSignature = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
-      const hasValidLength = signature.length === expectedSignature.length;
-      if (!hasValidLength || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature))) {
-        response.status(401).json({ error: 'Invalid webhook signature.' });
-        return;
-      }
+    if (!webhookSecret) {
+      response.status(503).json({ error: 'Fee payment webhook signing secret is not configured.' });
+      return;
+    }
+    if (!verifyHmacSha256Signature(rawBody, signature, webhookSecret)) {
+      response.status(401).json({ error: 'Invalid webhook signature.' });
+      return;
     }
     const client = createClient(supabaseUrl, supabaseSecretKey, {
       auth: { autoRefreshToken: false, persistSession: false }

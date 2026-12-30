@@ -17,14 +17,15 @@
     "test:fee-billing": "tsx --test src/lib/feeBilling.test.ts",
     "test:exam-review": "tsx --test src/lib/examReview.test.ts",
     "test:progression": "tsx --test src/lib/studentProgression.test.ts",
-    "test:portal": "tsx --test src/lib/studentPortal.test.ts",
+    "test:portal": "tsx --test src/lib/studentPortal.test.ts src/lib/portalCredentials.test.ts",
     "test:teacher-assignments": "tsx --test src/lib/teacherAssignments.test.ts",
     "test:library": "tsx --test tests/library-search.test.ts",
     "test:school-settings": "tsx --test src/lib/schoolSettings.test.ts",
     "test:school-planning": "tsx --test src/lib/schoolPlanning.test.ts",
     "test:sms-provider": "tsx --test src/lib/smsProvider.test.ts",
     "test:whatsapp": "tsx --test src/lib/whatsapp.test.ts",
-    "test": "npm run test:storage && npm run test:packages && npm run test:roles && npm run test:attendance && npm run test:fee-billing && npm run test:exam-review && npm run test:portal && npm run test:teacher-assignments && npm run test:library && npm run test:progression && npm run test:school-settings && npm run test:school-planning && npm run test:sms-provider && npm run test:whatsapp"
+    "test:security-primitives": "tsx --test src/lib/platformAccess.test.ts src/lib/paymentWebhook.test.ts",
+    "test": "npm run test:storage && npm run test:packages && npm run test:roles && npm run test:attendance && npm run test:fee-billing && npm run test:exam-review && npm run test:portal && npm run test:teacher-assignments && npm run test:library && npm run test:progression && npm run test:school-settings && npm run test:school-planning && npm run test:sms-provider && npm run test:whatsapp && npm run test:security-primitives"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

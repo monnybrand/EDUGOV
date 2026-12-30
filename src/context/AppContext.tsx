@@ -31,6 +31,7 @@ import {
 import { supabase } from '../lib/supabase';
 import { apiFetch } from '../lib/api';
 import { hasEntitlement, normalizePackageName } from '../lib/packages';
+import { hasSystemOwnerRole } from '../lib/platformAccess';
 import {
   ROLE_PERMISSIONS as SHARED_ROLE_PERMISSIONS,
   ROLE_DEFAULT_SCREENS as SHARED_ROLE_DEFAULT_SCREENS,
@@ -574,7 +575,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     clearSchoolScopedState();
 
-    if (data.user.user_metadata?.role === 'system_owner') {
+    if (hasSystemOwnerRole(data.user.app_metadata)) {
       const role: UserRole = 'system_owner';
       const ownerUser: User = {
         id: data.user.id,

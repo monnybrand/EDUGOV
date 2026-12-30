@@ -70,10 +70,13 @@ the mapping or JSON record tables.
 
 Administrators, owners, and receptionists can activate an account from student
 registration. The username is based on the student's first name with a numeric
-suffix when needed; the initial password is the normalized surname followed by
-the enrollment year. Students can sign in with that password and change it later
-from their account. New passwords require at least 8 characters. The guardian
-phone remains contact data only.
+suffix when needed. The server generates a cryptographically random temporary
+password and returns it once in the activation response so the school can share
+it securely with the student and guardian. Students should change it after
+signing in; changed passwords require at least 8 characters. The guardian phone
+remains contact data only. For accounts activated under the previous
+surname-and-enrollment-year password scheme, use the portal access reset action
+to issue a new random password.
 
 ## Platform payment and SMS gateways
 
@@ -140,6 +143,38 @@ The SMS test sends a real one-recipient message and may incur provider charges.
 Live ClickPesa credential verification additionally uses the optional
 `CLICKPESA_TEST_URL` server setting; without it, the owner page reports that
 credentials are present but cannot verify them live.
+
+## Platform-owner access and fee-payment webhooks
+
+System Owner access is granted only by the trusted Supabase Auth
+`app_metadata.role = system_owner` claim. Before deploying a version that
+enforces this check, use a trusted Supabase Admin API operation or the
+restricted Supabase SQL editor to set that claim for the verified owner user
+ID. Never set it from the browser or from user-editable metadata. Existing
+accounts that only have `user_metadata.role = system_owner` must be migrated
+before deployment, and the owner must sign in again to receive a token with
+the updated claim.
+
+To provision an existing owner, first verify their Auth user UUID and email in
+the Supabase Dashboard, then run this in the restricted SQL editor with that
+exact UUID:
+
+```sql
+UPDATE auth.users
+SET raw_app_meta_data = COALESCE(raw_app_meta_data, '{}'::jsonb)
+  || jsonb_build_object('role', 'system_owner')
+WHERE id = '<VERIFIED_AUTH_USER_UUID>';
+```
+
+Confirm exactly one row was updated. Do not expose a service-role key or run
+this update from client-side code.
+
+ClickPesa fee-payment webhooks require an HMAC-SHA256 signature and a configured
+secret. Set it in Platform gateway settings or configure
+`CLICKPESA_WEBHOOK_SECRET` / `CLICKPESA_CHECKSUM_SECRET` in the server
+environment. Webhooks are rejected if the secret or Supabase service
+configuration is missing, or if the signature is absent or invalid. Keep the
+secret private and configure the same value with ClickPesa.
 
 ## Enterprise WhatsApp messaging
 

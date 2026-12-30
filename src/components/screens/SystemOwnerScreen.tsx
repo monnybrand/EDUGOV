@@ -952,7 +952,8 @@ export const SystemOwnerScreen: React.FC = () => {
                   <input type="url" value={paymentGatewayForm.webhookUrl} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, webhookUrl: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="Optional HTTPS callback URL" />
                 </label>
                 <label className="block text-xs font-semibold text-slate-700">Webhook signing secret
-                  <input type="password" autoComplete="new-password" value={paymentGatewayForm.webhookSecret} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, webhookSecret: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.payment.hasWebhookSecret ? 'Leave blank to keep the saved secret' : 'Optional webhook secret'} />
+                  <input type="password" autoComplete="new-password" value={paymentGatewayForm.webhookSecret} onChange={event => setPaymentGatewayForm({ ...paymentGatewayForm, webhookSecret: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.payment.hasWebhookSecret ? 'Leave blank to keep the saved secret' : 'Required for fee-payment callbacks'} />
+                  <span className="mt-1 block font-normal text-slate-500">Fee-payment callbacks are rejected unless a signing secret is set here or as CLICKPESA_WEBHOOK_SECRET / CLICKPESA_CHECKSUM_SECRET on the server.</span>
                 </label>
               </>}
               {paymentGatewayForm.provider === 'pesapal' && <>

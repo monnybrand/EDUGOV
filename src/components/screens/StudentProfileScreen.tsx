@@ -40,7 +40,6 @@ import { hasEntitlement } from '../../lib/packages';
 import { getSchoolClassLevelOptions, getTeacherAssignmentScope, matchesTeacherScope } from '../../lib/teacherAssignments';
 import { summarizeStudentAttendance } from '../../lib/attendance';
 import { apiFetch } from '../../lib/api';
-import { buildPortalInitialPassword } from '../../lib/studentPortal';
 import { canEditStudentRecord } from '../../lib/roles';
 import type { Invoice } from '../../types';
 
@@ -69,8 +68,9 @@ export const StudentProfileScreen: React.FC = () => {
   const [isEditing, setIsEditing] = useState(false);
   const [isSavingStudentChanges, setIsSavingStudentChanges] = useState(false);
   const [showPortalAccessForm, setShowPortalAccessForm] = useState(false);
-  const [portalInitialPassword, setPortalInitialPassword] = useState('');
   const [isActivatingPortal, setIsActivatingPortal] = useState(false);
+  const [showPortalSmsForm, setShowPortalSmsForm] = useState(false);
+  const [isSendingPortalCredentials, setIsSendingPortalCredentials] = useState(false);
   const [showPasswordChangeForm, setShowPasswordChangeForm] = useState(false);
   const [newPortalPassword, setNewPortalPassword] = useState('');
   const [confirmPortalPassword, setConfirmPortalPassword] = useState('');
@@ -299,8 +299,7 @@ export const StudentProfileScreen: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           schoolId: currentUser.schoolId,
-          studentId: student.id,
-          initialPassword: portalInitialPassword
+          studentId: student.id
         })
       });
       const result = await response.json().catch(() => null) as {
@@ -316,10 +315,9 @@ export const StudentProfileScreen: React.FC = () => {
 
       addNotification({
         title: 'Student & guardian account activated',
-        message: `Portal username: ${result.portalUsername} • Initial password: ${passwordToShare} • Give these credentials securely to the student and guardian. They can change the password later from their account.`,
+        message: `Portal username: ${result.portalUsername} • Temporary password: ${passwordToShare} • Give these credentials securely to the student and guardian; they should change the password after signing in.`,
         type: 'success'
       });
-      setPortalInitialPassword('');
       setShowPortalAccessForm(false);
     } catch (error) {
       addNotification({
@@ -329,6 +327,75 @@ export const StudentProfileScreen: React.FC = () => {
       });
     } finally {
       setIsActivatingPortal(false);
+    }
+  };
+
+  const handleSendPortalCredentials = async () => {
+    if (!currentUser?.schoolId || !student.guardianPhone.trim()) return;
+
+    setIsSendingPortalCredentials(true);
+    let credentials: { portalUsername: string; temporaryPassword: string } | undefined;
+    let smsAttempted = false;
+    try {
+      const activationResponse = await apiFetch('/api/student-portal/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ schoolId: currentUser.schoolId, studentId: student.id })
+      });
+      const activation = await activationResponse.json().catch(() => null) as {
+        portalUsername?: string;
+        temporaryPassword?: string;
+        initialPassword?: string;
+        error?: string;
+      } | null;
+      const temporaryPassword = activation?.temporaryPassword || activation?.initialPassword;
+      if (!activationResponse.ok || !activation?.portalUsername || !temporaryPassword) {
+        throw new Error(activation?.error || 'The portal login could not be reset.');
+      }
+      credentials = { portalUsername: activation.portalUsername, temporaryPassword };
+
+      const message = `${school.name} student portal login. Username: ${credentials.portalUsername}. Temporary password: ${credentials.temporaryPassword}. Sign in at ${window.location.origin} and change the password after login.`;
+      smsAttempted = true;
+      const smsResponse = await apiFetch('/api/sms/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message,
+          contacts: student.guardianPhone
+        })
+      });
+      const smsResult = await smsResponse.json().catch(() => null) as {
+        status?: string;
+        acceptedRecipients?: number;
+        error?: string;
+      } | null;
+      if (!smsResponse.ok || Number(smsResult?.acceptedRecipients || 0) < 1) {
+        const statusNotConfirmed = smsResult?.status === 'unknown';
+        addNotification({
+          title: statusNotConfirmed ? 'Credential SMS status not confirmed' : 'Credential SMS was not accepted',
+          message: `${smsResult?.error || 'The SMS provider did not confirm acceptance.'} The portal password was reset. Username: ${credentials.portalUsername}; temporary password: ${credentials.temporaryPassword}. Share securely if needed${statusNotConfirmed ? '; check the SMS history before trying again.' : '.'}`,
+          type: 'warning'
+        });
+        return;
+      }
+
+      addNotification({
+        title: 'Portal credentials accepted for SMS',
+        message: `The SMS provider accepted the login credentials for ${student.guardianName} at ${student.guardianPhone}. Delivery is not guaranteed; the guardian should change the temporary password after signing in.`,
+        type: 'success'
+      });
+      setShowPortalSmsForm(false);
+    } catch (error) {
+      const recoveryDetails = credentials
+        ? ` Username: ${credentials.portalUsername}; temporary password: ${credentials.temporaryPassword}. Share securely if the SMS was not delivered.`
+        : '';
+      addNotification({
+        title: smsAttempted ? 'Credential SMS status not confirmed' : 'Portal credentials could not be prepared',
+        message: `${error instanceof Error ? error.message : 'The portal credentials could not be sent.'}${recoveryDetails}${smsAttempted ? ' Check SMS history before retrying.' : ''}`,
+        type: 'error'
+      });
+    } finally {
+      setIsSendingPortalCredentials(false);
     }
   };
 
@@ -415,22 +482,19 @@ export const StudentProfileScreen: React.FC = () => {
           </button>}
           {canManageStudentPortal && <button
             type="button"
-            onClick={() => {
-              const initialPassword = buildPortalInitialPassword(student.lastName, student.dateEnrolled);
-              if (initialPassword.length < 6) {
-                addNotification({
-                  title: 'Portal password cannot be created',
-                  message: 'The student surname and enrollment year must form a password of at least 6 characters.',
-                  type: 'warning'
-                });
-                return;
-              }
-              setPortalInitialPassword(initialPassword);
-              setShowPortalAccessForm(true);
-            }}
+            onClick={() => setShowPortalAccessForm(true)}
             className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-semibold shadow-xs"
           >
             {t('Issue / Reset Portal Access', 'Weka / Badilisha Taarifa za Portal')}
+          </button>}
+          {canManageStudentPortal && hasEntitlement(school.packageName, 'sms') && <button
+            type="button"
+            disabled={!student.guardianPhone.trim() || isSendingPortalCredentials}
+            onClick={() => setShowPortalSmsForm(true)}
+            className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-xl text-xs font-semibold shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <MessageSquare className="mr-1 inline h-4 w-4" />
+            {t('Reset & SMS Login', 'Weka upya na tuma SMS')}
           </button>}
           {hasEntitlement(school.packageName, 'sms') && !isTeacher && !isPortalUser && <button
             onClick={() => setShowSmsModal(true)}
@@ -533,24 +597,11 @@ export const StudentProfileScreen: React.FC = () => {
               </h2>
               <p className="mt-1 text-sm text-slate-600">
                 {t(
-                  'This creates or resets the shared student and guardian login. The initial password is the surname in lowercase followed by the enrollment year. The student can change it later from their account.',
-                  'Hii huunda au kubadilisha akaunti ya pamoja ya mwanafunzi na mzazi. Nenosiri la mwanzo ni jina la ukoo kwa herufi ndogo pamoja na mwaka wa kujiunga. Mwanafunzi anaweza kulibadilisha baadaye kwenye akaunti yake.'
+                  'This creates or resets the shared student and guardian login. A random temporary password will be generated and displayed once after activation; share it securely and have the student change it after signing in.',
+                  'Hii huunda au kubadilisha akaunti ya pamoja ya mwanafunzi na mzazi. Nenosiri la muda nasibu litatengenezwa na kuonyeshwa mara moja baada ya kuwezesha; litume kwa usalama na mwanafunzi alibadilishe baada ya kuingia.'
                 )}
               </p>
             </div>
-            <label htmlFor="student-portal-initial-password" className="block text-sm font-semibold text-slate-700">
-              {t('Initial password (surname + enrollment year)', 'Nenosiri la mwanzo (jina la ukoo + mwaka wa kujiunga)')}
-            </label>
-            <input
-              id="student-portal-initial-password"
-              type="text"
-              required
-              minLength={6}
-              maxLength={128}
-              readOnly
-              value={portalInitialPassword}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
-            />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -568,6 +619,52 @@ export const StudentProfileScreen: React.FC = () => {
                 {isActivatingPortal
                   ? t('Saving...', 'Inahifadhi...')
                   : t('Activate / Reset Login', 'Weka / Badilisha Akaunti')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showPortalSmsForm && canManageStudentPortal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="student-portal-sms-title"
+            onSubmit={event => {
+              event.preventDefault();
+              void handleSendPortalCredentials();
+            }}
+            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div>
+              <h2 id="student-portal-sms-title" className="text-lg font-bold text-slate-900">
+                {t('Reset login and send credentials', 'Weka upya akaunti na tuma taarifa')}
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                {t(
+                  `This resets the shared student/guardian password and sends the new username and temporary password to ${student.guardianPhone}. The old password will stop working. This uses the school's SMS quota; delivery is not guaranteed.`,
+                  `Hii itaweka upya nenosiri la mwanafunzi/mzazi na kutuma jina jipya la mtumiaji na nenosiri la muda kwa ${student.guardianPhone}. Nenosiri la zamani halitatumika tena. SMS itatumia mgao wa shule; uwasilishaji haujahakikishwa.`
+                )}
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={isSendingPortalCredentials}
+                onClick={() => setShowPortalSmsForm(false)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50"
+              >
+                {t('Cancel', 'Ghairi')}
+              </button>
+              <button
+                type="submit"
+                disabled={isSendingPortalCredentials}
+                className="rounded-xl bg-blue-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+              >
+                {isSendingPortalCredentials
+                  ? t('Sending...', 'Inatuma...')
+                  : t('Reset and send SMS', 'Weka upya na tuma SMS')}
               </button>
             </div>
           </form>
