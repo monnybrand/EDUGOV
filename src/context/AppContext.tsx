@@ -30,7 +30,7 @@ import {
 } from '../data/initialData';
 import { supabase } from '../lib/supabase';
 import { apiFetch } from '../lib/api';
-import { hasEntitlement, normalizePackageName } from '../lib/packages';
+import { hasEntitlement, isSchoolSubscriptionActive, normalizePackageName } from '../lib/packages';
 import { hasSystemOwnerRole, requiresPortalPasswordChange } from '../lib/platformAccess';
 import {
   ROLE_PERMISSIONS as SHARED_ROLE_PERMISSIONS,
@@ -424,6 +424,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const teacherDutyScreen = ['student_directory', 'student_profile', 'academic_performance', 'exam_marks_entry', 'attendance_tracking'].includes(screen);
     if (!allowed.includes(screen) && !(role === 'academic_master' && assignedTeacher && teacherDutyScreen)) return false;
     if (role === 'system_owner') return true;
+    if (user?.id !== 'local-administrator' && !isSchoolSubscriptionActive(schoolInfo, schoolInfo.createdAt)) {
+      return (role === 'owner' || role === 'admin') && screen === 'subscription';
+    }
     if (screen === 'attendance_tracking' && (role === 'student' || role === 'parent')) return true;
 
     const packageName = normalizePackageName(schoolInfo.packageName);
@@ -723,13 +726,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const schoolCreatedAt = typeof school?.created_at === 'string' ? school.created_at : undefined;
     const trialEndsAt = typeof schoolProfile?.trialEndsAt === 'string'
       ? schoolProfile.trialEndsAt
-      : schoolCreatedAt
-        ? new Date(new Date(schoolCreatedAt).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
-        : undefined;
+      : undefined;
     setSchool({
       ...INITIAL_SCHOOL,
       ...(schoolProfile || {}),
       packageName: normalizePackageName(schoolProfile?.packageName),
+      status: typeof schoolProfile?.status === 'string' ? schoolProfile.status : 'Active',
       createdAt: schoolCreatedAt,
       trialEndsAt,
       id: membership.school_id,
@@ -846,7 +848,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSelectedStudentId(
       portalStudentId
     );
-    const targetScreen = getDefaultScreenForRole(role);
+    const subscriptionActive = isSchoolSubscriptionActive(schoolProfile, schoolCreatedAt);
+    const targetScreen = !subscriptionActive && (role === 'owner' || role === 'admin')
+      ? 'subscription'
+      : getDefaultScreenForRole(role);
     const restoredUser: User = {
       id: data.user.id,
       name: data.user.user_metadata?.full_name || data.user.email?.split('@')[0] || 'School user',
@@ -867,6 +872,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...INITIAL_SCHOOL,
         ...(schoolProfile || {}),
         packageName: normalizePackageName(schoolProfile?.packageName),
+        status: typeof schoolProfile?.status === 'string' ? schoolProfile.status : 'Active',
+        createdAt: schoolCreatedAt,
+        trialEndsAt,
         id: membership.school_id,
         name: schoolName
       })

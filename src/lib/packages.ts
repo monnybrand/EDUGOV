@@ -85,3 +85,41 @@ export const getPackageEntitlements = (value: unknown): PackageEntitlements =>
 
 export const hasEntitlement = (packageName: unknown, entitlement: Entitlement): boolean =>
   getPackageEntitlements(packageName).entitlements.includes(entitlement);
+
+export const isSchoolSubscriptionActive = (
+  profile: unknown,
+  createdAt: unknown,
+  now: Date = new Date()
+): boolean => {
+  const schoolProfile = profile && typeof profile === 'object' && !Array.isArray(profile)
+    ? profile as Record<string, unknown>
+    : {};
+  const status = typeof schoolProfile.status === 'string'
+    ? schoolProfile.status.trim().toLowerCase()
+    : 'active';
+  const subscriptionStatus = typeof schoolProfile.subscriptionStatus === 'string'
+    ? schoolProfile.subscriptionStatus.trim().toLowerCase()
+    : status;
+  if (!['active', 'trial'].includes(status) || !['active', 'trial'].includes(subscriptionStatus)) {
+    return false;
+  }
+
+  const activatedAt = typeof schoolProfile.subscriptionActivatedAt === 'string'
+    ? schoolProfile.subscriptionActivatedAt.trim()
+    : '';
+  if (activatedAt) {
+    const subscriptionEnd = typeof schoolProfile.subscriptionEndsAt === 'string'
+      ? Date.parse(schoolProfile.subscriptionEndsAt)
+      : Number.NaN;
+    return Number.isFinite(subscriptionEnd) && subscriptionEnd > now.getTime();
+  }
+
+  const savedTrialEnd = typeof schoolProfile.trialEndsAt === 'string'
+    ? Date.parse(schoolProfile.trialEndsAt)
+    : Number.NaN;
+  if (Number.isFinite(savedTrialEnd)) return savedTrialEnd > now.getTime();
+
+  const schoolCreatedAt = typeof createdAt === 'string' ? Date.parse(createdAt) : Number.NaN;
+  return Number.isFinite(schoolCreatedAt)
+    && schoolCreatedAt + 30 * 24 * 60 * 60 * 1000 > now.getTime();
+};

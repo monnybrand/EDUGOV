@@ -24,7 +24,12 @@ import {
   SubscriptionPayment,
   updateSubscriptionPayment
 } from './database/database';
-import { getPackageEntitlements, getSubscriptionPrice, normalizePackageName } from './src/lib/packages';
+import {
+  getPackageEntitlements,
+  getSubscriptionPrice,
+  isSchoolSubscriptionActive,
+  normalizePackageName
+} from './src/lib/packages';
 import { hasSystemOwnerRole, requiresPortalPasswordChange } from './src/lib/platformAccess';
 import { verifyHmacSha256Signature } from './src/lib/paymentWebhook';
 import { normalizeSchoolSystemRole } from './src/lib/roles';
@@ -1147,7 +1152,8 @@ const adminSupabaseClient = () => {
 const authenticatedSchoolMembership = async (
   request: Request,
   allowedRoles: string[] = ['owner', 'admin', 'bursar'],
-  schoolIdOverride?: string
+  schoolIdOverride?: string,
+  allowInactiveSubscription = false
 ) => {
   const user = await authenticatedUser(request);
   if (!user) return null;
@@ -1164,6 +1170,10 @@ const authenticatedSchoolMembership = async (
     .eq('school_id', schoolId)
     .maybeSingle();
   if (error || !data || !allowedRoles.includes(data.role)) return null;
+  if (!allowInactiveSubscription) {
+    const subscription = await loadSchoolPackageEntitlements(client, schoolId);
+    if (!subscription?.subscriptionActive) return null;
+  }
   return { user, schoolId, role: data.role, client };
 };
 
@@ -1188,12 +1198,17 @@ const loadSchoolPaymentConfig = async (client: SupabaseClient<any, any, any>, sc
 const loadSchoolPackageEntitlements = async (client: SupabaseClient<any, any, any>, schoolId: string) => {
   const { data, error } = await client
     .from('schools')
-    .select('profile')
+    .select('profile, created_at')
     .eq('id', schoolId)
     .maybeSingle();
   if (error || !data) return null;
-  const packageName = normalizePackageName((data?.profile as { packageName?: unknown } | null)?.packageName);
-  return { packageName, entitlements: getPackageEntitlements(packageName) };
+  const profile = data.profile as { packageName?: unknown } | null;
+  const packageName = normalizePackageName(profile?.packageName);
+  return {
+    packageName,
+    entitlements: getPackageEntitlements(packageName),
+    subscriptionActive: isSchoolSubscriptionActive(profile, data.created_at)
+  };
 };
 
 const isRateLimited = (ip: string) => {
@@ -1620,6 +1635,11 @@ app.get('/api/teacher/assignment', async (request: Request, response: Response) 
     response.status(403).json({ error: 'You do not have permission to load teaching assignments.' });
     return;
   }
+  const schoolPackage = await loadSchoolPackageEntitlements(client, schoolId);
+  if (!schoolPackage?.subscriptionActive) {
+    response.status(403).json({ error: 'The school subscription is inactive.' });
+    return;
+  }
   const { data: staffRecords, error: staffError } = await client
     .from('school_records')
     .select('payload')
@@ -1814,6 +1834,10 @@ app.post('/api/staff/accounts', async (request, response) => {
     response.status(502).json({ error: 'The school package could not be verified before checking seat limits.' });
     return;
   }
+  if (!schoolPackage.subscriptionActive) {
+    response.status(403).json({ error: 'The school subscription is inactive; renew it before creating staff accounts.' });
+    return;
+  }
   const { packageName, entitlements: packageEntitlements } = schoolPackage;
 
   const { data: members, error: membersError } = await adminClient
@@ -1944,6 +1968,11 @@ app.post('/api/student-portal/accounts', async (request, response) => {
     .maybeSingle();
   if (membershipError || !membership || !['owner', 'admin', 'receptionist'].includes(membership.role)) {
     response.status(403).json({ error: 'Only a school owner, administrator, or receptionist can activate student portal accounts.' });
+    return;
+  }
+  const schoolPackage = await loadSchoolPackageEntitlements(adminClient, schoolId);
+  if (!schoolPackage?.subscriptionActive) {
+    response.status(403).json({ error: 'The school subscription is inactive; renew it before activating portal accounts.' });
     return;
   }
 
@@ -2183,6 +2212,11 @@ app.post('/api/student-portal/fee-invoices/reconcile', async (request: Request, 
     response.status(403).json({ error: 'A student or guardian portal role is required.' });
     return;
   }
+  const schoolPackage = await loadSchoolPackageEntitlements(client, portalAccount.school_id);
+  if (!schoolPackage?.subscriptionActive) {
+    response.status(403).json({ error: 'The school subscription is inactive.' });
+    return;
+  }
 
   const [schoolResult, studentResult, feeResult, invoiceResult] = await Promise.all([
     client.from('schools').select('profile').eq('id', portalAccount.school_id).maybeSingle(),
@@ -2416,8 +2450,7 @@ app.post('/api/auth/portal/change-password', async (request, response) => {
 });
 
 app.get('/api/data', async (request: Request, response: Response) => {
-  const user = await authenticatedUser(request);
-  if (!user) {
+  if (!(await authenticatedUser(request))) {
     response.status(401).json({ error: 'Sign in to access school data.' });
     return;
   }
@@ -2426,19 +2459,12 @@ app.get('/api/data', async (request: Request, response: Response) => {
     response.status(400).json({ error: 'schoolId is required.' });
     return;
   }
-  const client = adminSupabaseClient();
-  if (!client) {
-    response.status(503).json({ error: 'Supabase is not configured.' });
-    return;
-  }
-  const { data: membership, error } = await client
-    .from('school_members')
-    .select('role')
-    .eq('auth_user_id', user.id)
-    .eq('school_id', schoolId)
-    .maybeSingle();
-  if (error || !membership) {
-    response.status(403).json({ error: 'You do not belong to this school.' });
+  const membership = await authenticatedSchoolMembership(request, [
+    'owner', 'admin', 'academic_master', 'teacher', 'bursar',
+    'receptionist', 'librarian', 'parent', 'student', 'inspector'
+  ], schoolId);
+  if (!membership) {
+    response.status(403).json({ error: 'You do not have active access to this school.' });
     return;
   }
   const snapshot = loadDataSnapshot();
@@ -2450,25 +2476,18 @@ app.get('/api/data', async (request: Request, response: Response) => {
 });
 
 app.put('/api/data', async (request: Request, response: Response) => {
-  const user = await authenticatedUser(request);
-  if (!user) {
+  if (!(await authenticatedUser(request))) {
     response.status(401).json({ error: 'Sign in to update school data.' });
     return;
   }
-  const adminClient = adminSupabaseClient();
   const schoolId = typeof request.body?.school?.id === 'string' ? request.body.school.id : '';
-  if (!adminClient || !schoolId) {
+  if (!schoolId) {
     response.status(403).json({ error: 'A valid school account is required.' });
     return;
   }
-  const { data: membership, error } = await adminClient
-    .from('school_members')
-    .select('role')
-    .eq('auth_user_id', user.id)
-    .eq('school_id', schoolId)
-    .maybeSingle();
-  if (error || !membership || !['owner', 'admin'].includes(membership.role)) {
-    response.status(403).json({ error: 'You do not belong to this school.' });
+  const membership = await authenticatedSchoolMembership(request, ['owner', 'admin'], schoolId);
+  if (!membership) {
+    response.status(403).json({ error: 'You do not have active access to update this school.' });
     return;
   }
   try {
@@ -2640,7 +2659,7 @@ app.post('/api/payments/test', async (request: Request, response: Response) => {
 app.get('/api/payments/history/:schoolId', async (request: Request, response: Response) => {
   const schoolId = request.params.schoolId.trim();
   try {
-    const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar'], schoolId);
+    const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar'], schoolId, true);
     if (!membership) {
       response.status(403).json({ error: 'Only an authorized owner, administrator, or bursar can view payment history.' });
       return;
@@ -3322,7 +3341,7 @@ app.get('/api/payments/receipt/:paymentId', async (request: Request, response: R
       return;
     }
     if (!isSystemOwner(user)) {
-      const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar'], payment.schoolId);
+      const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar'], payment.schoolId, true);
       if (!membership) {
         response.status(403).json({ error: 'You do not belong to this payment school.' });
         return;
@@ -3377,7 +3396,7 @@ app.post('/api/owner/restore', async (request, response) => {
 });
 
 app.post('/api/payments/checkout', async (request: Request, response: Response) => {
-  const membership = await authenticatedSchoolMembership(request);
+  const membership = await authenticatedSchoolMembership(request, undefined, undefined, true);
   if (!membership) {
     response.status(403).json({ error: 'You do not belong to this school or cannot make payments.' });
     return;
@@ -3608,7 +3627,7 @@ app.get('/api/payments/status/:paymentId', async (request: Request, response: Re
       response.status(404).json({ error: 'Subscription payment was not found.' });
       return;
     }
-    const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar'], payment.schoolId);
+    const membership = await authenticatedSchoolMembership(request, ['owner', 'admin', 'bursar'], payment.schoolId, true);
     if (!membership) {
       response.status(403).json({ error: 'You cannot view this school payment.' });
       return;

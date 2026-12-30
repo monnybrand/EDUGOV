@@ -187,6 +187,16 @@ advanced reporting, and up to 500 SMS recipients per month. Enterprise adds
 WhatsApp messaging and removes the SMS and seat caps. Starter includes the
 core student, fee, manual-payment, and basic-reporting features.
 
+Apply `202612300005_enforce_subscription_entitlement_status.sql` after the
+package-entitlement migration. It blocks school record and API access for
+suspended, pending, expired, and elapsed-trial schools; protects subscription
+status and billing dates from school-owner profile edits; and preserves the
+subscription page's ability to view payment history and start a renewal.
+Paid subscriptions require a future `subscriptionEndsAt`. Trials use
+`trialEndsAt`, or `schools.created_at + 30 days` when no trial end was saved.
+System Owner changes and verified payment activation remain trusted update
+paths. Apply this migration before relying on subscription expiry enforcement.
+
 The school subject checklist is stored in `schools.profile.availableSubjects`.
 The academic-write endpoint validates marks against the current offered-subject
 list and writes a school-scoped audit event alongside each successful academic

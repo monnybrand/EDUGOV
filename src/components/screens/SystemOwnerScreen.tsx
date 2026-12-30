@@ -600,7 +600,11 @@ export const SystemOwnerScreen: React.FC = () => {
       await supabase
         .from('schools')
         .update({
-          profile: { ...profile, status: nextStatus },
+          profile: {
+            ...profile,
+            status: nextStatus,
+            subscriptionStatus: nextStatus === 'Suspended' ? 'Suspended' : 'Active'
+          },
           updated_at: new Date().toISOString()
         })
         .eq('id', school.id);

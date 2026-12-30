@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getPackageEntitlements, getSubscriptionEndDate, getSubscriptionPrice, hasEntitlement, normalizePackageName } from '../src/lib/packages.ts';
+import { getPackageEntitlements, getSubscriptionEndDate, getSubscriptionPrice, hasEntitlement, isSchoolSubscriptionActive, normalizePackageName } from '../src/lib/packages.ts';
 
 test('Starter entitlements are restricted to core modules', () => {
   const starter = getPackageEntitlements('Starter');
@@ -57,4 +57,34 @@ test('subscription terms end on the matching calendar date, clamped to the last 
     getSubscriptionEndDate(new Date('2028-02-29T12:00:00.000Z'), 'yearly').toISOString(),
     '2029-02-28T12:00:00.000Z'
   );
+});
+
+test('school subscription access follows status, paid expiry, and 30-day trial dates', () => {
+  const now = new Date('2026-12-30T00:00:00.000Z');
+  assert.equal(isSchoolSubscriptionActive({ status: 'Active' }, '2026-12-20T00:00:00.000Z', now), true);
+  assert.equal(isSchoolSubscriptionActive({ status: 'Trial', trialEndsAt: '2027-01-15T00:00:00.000Z' }, null, now), true);
+  assert.equal(isSchoolSubscriptionActive({ status: 'Active' }, '2026-11-20T00:00:00.000Z', now), false);
+  assert.equal(isSchoolSubscriptionActive({
+    status: 'Active',
+    subscriptionActivatedAt: '2026-11-01T00:00:00.000Z',
+    subscriptionEndsAt: '2027-01-01T00:00:00.000Z'
+  }, '2025-01-01T00:00:00.000Z', now), true);
+  assert.equal(isSchoolSubscriptionActive({
+    status: 'Active',
+    subscriptionActivatedAt: '2026-11-01T00:00:00.000Z',
+    subscriptionEndsAt: '2026-12-01T00:00:00.000Z'
+  }, '2025-01-01T00:00:00.000Z', now), false);
+  assert.equal(isSchoolSubscriptionActive({
+    status: 'Suspended',
+    subscriptionActivatedAt: '2026-11-01T00:00:00.000Z',
+    subscriptionEndsAt: '2027-12-01T00:00:00.000Z'
+  }, '2025-01-01T00:00:00.000Z', now), false);
+  assert.equal(isSchoolSubscriptionActive({
+    status: 'Active',
+    subscriptionStatus: 'Suspended',
+    subscriptionActivatedAt: '2026-11-01T00:00:00.000Z',
+    subscriptionEndsAt: '2027-12-01T00:00:00.000Z'
+  }, '2025-01-01T00:00:00.000Z', now), false);
+  assert.equal(isSchoolSubscriptionActive({ status: 'Pending Approval' }, '2026-12-20T00:00:00.000Z', now), false);
+  assert.equal(isSchoolSubscriptionActive({ status: 'Active', trialEndsAt: 'not-a-date' }, '2026-12-20T00:00:00.000Z', now), true);
 });
