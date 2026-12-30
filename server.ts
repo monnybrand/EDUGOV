@@ -1130,6 +1130,9 @@ const authenticatedUser = async (request: Request, allowPortalPasswordChange = f
   const client = createClient(supabaseUrl, supabasePublishableKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const { data, error } = await client.auth.getUser(token);
   if (error || !data.user) return null;
+  const { data: claimsData, error: claimsError } = await client.auth.getClaims(token);
+  if (claimsError || !claimsData?.claims) return null;
+  if (hasSystemOwnerRole(data.user.app_metadata) && claimsData.claims.aal !== 'aal2') return null;
   if (!allowPortalPasswordChange && requiresPortalPasswordChange(data.user.app_metadata)) return null;
   return data.user;
 };

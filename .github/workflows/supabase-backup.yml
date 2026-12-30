@@ -1,0 +1,161 @@
+name: Supabase database backup
+
+on:
+  schedule:
+    - cron: '15 2 * * *'
+    - cron: '15 3 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate backup configuration
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          test -n "$SUPABASE_DB_URL" || { echo "::error::Missing SUPABASE_DB_URL secret"; exit 1; }
+          test -n "$R2_ACCOUNT_ID" || { echo "::error::Missing R2_ACCOUNT_ID secret"; exit 1; }
+          test -n "$R2_ACCESS_KEY_ID" || { echo "::error::Missing R2_ACCESS_KEY_ID secret"; exit 1; }
+          test -n "$R2_SECRET_ACCESS_KEY" || { echo "::error::Missing R2_SECRET_ACCESS_KEY secret"; exit 1; }
+          test -n "$R2_BUCKET" || { echo "::error::Missing R2_BUCKET secret"; exit 1; }
+          test -n "$BACKUP_AGE_RECIPIENT" || { echo "::error::Missing BACKUP_AGE_RECIPIENT variable"; exit 1; }
+
+      - name: Install encryption and JSON utilities
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes age awscli jq
+
+      - name: Dump and encrypt public application schema
+        id: backup
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          filename="edugov-public-$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_RUN_ID}.dump"
+          docker run --rm --network host -v "$RUNNER_TEMP:/backup" postgres:17 \
+            pg_dump --schema=public --format=custom --no-owner --no-acl \
+              --file="/backup/${filename}" "$SUPABASE_DB_URL"
+          age --recipient "$BACKUP_AGE_RECIPIENT" \
+            --output "$RUNNER_TEMP/${filename}.age" "$RUNNER_TEMP/${filename}"
+          rm "$RUNNER_TEMP/${filename}"
+          echo "path=$RUNNER_TEMP/${filename}.age" >> "$GITHUB_OUTPUT"
+          echo "name=${filename}.age" >> "$GITHUB_OUTPUT"
+
+      - name: Upload encrypted backup to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          BACKUP_PREFIX: ${{ vars.R2_BACKUP_PREFIX }}
+          BACKUP_PATH: ${{ steps.backup.outputs.path }}
+          BACKUP_NAME: ${{ steps.backup.outputs.name }}
+        run: |
+          set -euo pipefail
+          prefix="${BACKUP_PREFIX:-edugov}"
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          aws --endpoint-url "$endpoint" s3 cp "$BACKUP_PATH" "s3://${R2_BUCKET}/${prefix}/${BACKUP_NAME}"
+          cutoff="$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+          aws --endpoint-url "$endpoint" s3api list-objects-v2 \
+            --bucket "$R2_BUCKET" --prefix "${prefix}/" --output json |
+            jq -r --arg cutoff "$cutoff" '.Contents[]? | select(.LastModified < $cutoff) | .Key' |
+            while IFS= read -r key; do
+              [ -z "$key" ] || aws --endpoint-url "$endpoint" s3api delete-object --bucket "$R2_BUCKET" --key "$key"
+            done
+
+      - name: Retain encrypted backup for restore rehearsal
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-backup-${{ github.run_id }}
+          path: ${{ steps.backup.outputs.path }}
+          if-no-files-found: error
+          retention-days: 1
+
+  restore-test:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '15 3 * * 0'
+    needs: backup
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: restore_test
+          POSTGRES_USER: restore
+          POSTGRES_PASSWORD: restore_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U restore -d restore_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Install age
+        run: sudo apt-get update && sudo apt-get install --yes age
+
+      - name: Download encrypted backup artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: supabase-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/encrypted-backup
+
+      - name: Decrypt and restore into disposable PostgreSQL
+        env:
+          BACKUP_AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
+          TEST_DATABASE_URL: postgresql://restore:restore_test@localhost:5432/restore_test
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$BACKUP_AGE_IDENTITY" > "$RUNNER_TEMP/backup-identity.txt"
+          chmod 600 "$RUNNER_TEMP/backup-identity.txt"
+          encrypted_file="$(find "$RUNNER_TEMP/encrypted-backup" -type f -name '*.age' -print -quit)"
+          if [ -z "$encrypted_file" ]; then
+            echo "::error::No encrypted backup artifact was downloaded."
+            exit 1
+          fi
+          age --decrypt --identity "$RUNNER_TEMP/backup-identity.txt" \
+            --output "$RUNNER_TEMP/restore.dump" "$encrypted_file"
+          rm "$RUNNER_TEMP/backup-identity.txt"
+          cat > "$RUNNER_TEMP/restore-setup.sql" <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE service_role NOLOGIN BYPASSRLS;
+          CREATE SCHEMA auth;
+          CREATE TABLE auth.users (
+            id uuid PRIMARY KEY,
+            raw_app_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb
+          );
+          CREATE FUNCTION auth.uid() RETURNS uuid
+            LANGUAGE sql STABLE
+            AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+          DROP SCHEMA public CASCADE;
+          CREATE SCHEMA public;
+          GRANT ALL ON SCHEMA public TO restore;
+          GRANT USAGE ON SCHEMA public TO PUBLIC;
+          SQL
+          docker run --rm --network host -v "$RUNNER_TEMP:/backup" postgres:17 \
+            psql "$TEST_DATABASE_URL" --set ON_ERROR_STOP=1 \
+              --file /backup/restore-setup.sql
+          docker run --rm --network host -v "$RUNNER_TEMP:/backup" postgres:17 \
+            pg_restore --exit-on-error --no-owner --no-acl \
+              --dbname "$TEST_DATABASE_URL" --schema=public /backup/restore.dump
+          docker run --rm --network host postgres:17 \
+            psql "$TEST_DATABASE_URL" --set ON_ERROR_STOP=1 \
+            --tuples-only --no-align \
+            --command "SELECT CASE WHEN to_regclass('public.schools') IS NOT NULL AND to_regclass('public.school_records') IS NOT NULL THEN 'restore verified' ELSE 'required tables missing' END" |
+            grep -Fx 'restore verified'

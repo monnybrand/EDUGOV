@@ -53,12 +53,47 @@ The `202612260005_school_customization.sql` migration adds school-scoped unique
 indexes for student admission numbers and generated staff numbers.
 
 
-Automated Supabase backup scheduling and restore verification
 Staff account ban/deactivate in Supabase without profile deletion
 Password reset/offboarding action from the administrator UI
 Parent/guardian consent fields during admission
 Uniform audit coverage for every exam, attendance, fee, and staff mutation
 AES-GCM or external secret-vault encryption instead of the current secret-encryption implementation
+
+## Automated production backups and restore rehearsal
+
+The `.github/workflows/supabase-backup.yml` workflow creates an encrypted
+logical dump of the Supabase `public` schema daily and uploads it to a
+Cloudflare R2 bucket. It removes backup objects older than 30 days. Each Sunday
+and on manual workflow dispatch, it also decrypts the latest dump and restores
+it into a disposable PostgreSQL instance, then checks that the core school
+tables exist.
+
+Configure these GitHub Actions repository secrets:
+
+- `SUPABASE_DB_URL`: the Supabase database connection string (use the direct
+  connection or a session pooler URL compatible with `pg_dump`).
+- `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and
+  `R2_SECRET_ACCESS_KEY`: an R2 bucket and scoped S3-compatible credentials.
+- `BACKUP_AGE_IDENTITY`: the private age identity used only by the restore job.
+
+Create an age key pair locally with `age-keygen -o backup-key.txt`. Store the
+public recipient printed by the command as the GitHub Actions repository
+variable `BACKUP_AGE_RECIPIENT`; store the complete private identity file as
+the `BACKUP_AGE_IDENTITY` secret. Do not commit or share the private key. The
+optional `R2_BACKUP_PREFIX` repository variable defaults to `edugov`.
+
+The workflow requires the GitHub-hosted runner to reach the database and R2.
+The R2 credential should be limited to the selected bucket. Failed dump,
+encryption, upload, decryption, or restore steps fail the workflow; configure
+GitHub Actions failure notifications and periodically confirm that successful
+backup artifacts are present in R2.
+
+This external logical backup covers application objects and data in `public`;
+it does not back up Supabase Auth users, Storage objects, or project settings.
+Enable Supabase-managed backups/PITR appropriate to the project plan as well.
+The restore rehearsal validates the public database schema against disposable
+PostgreSQL with minimal Auth-schema stubs; it does not restore a production
+project or validate Supabase Auth/Storage recovery.
 
 ## Shared student/guardian portal
 
@@ -161,6 +196,13 @@ ID. Never set it from the browser or from user-editable metadata. Existing
 accounts that only have `user_metadata.role = system_owner` must be migrated
 before deployment, and the owner must sign in again to receive a token with
 the updated claim.
+
+System Owner sign-in requires a verified TOTP authenticator factor. On first
+sign-in, the owner enrolls an authenticator app and verifies its current code;
+later sign-ins require a fresh code. The API also rejects System Owner access
+tokens unless Supabase confirms the JWT assurance level is `aal2`. Enable TOTP
+MFA for the Supabase project and keep the owner account's recovery path
+restricted to trusted Supabase project administrators.
 
 To provision an existing owner, first verify their Auth user UUID and email in
 the Supabase Dashboard, then run this in the restricted SQL editor with that
