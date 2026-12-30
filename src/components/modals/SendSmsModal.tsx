@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X, Send, PhoneCall, CheckCircle2, MessageSquare } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Student } from '../../types';
@@ -36,18 +36,12 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
   const [smsHistory, setSmsHistory] = useState<SmsHistoryEntry[]>([]);
   const [smsUsage, setSmsUsage] = useState<{ used: number; quota: number | null; month: string } | null>(null);
   const [retryingSmsId, setRetryingSmsId] = useState('');
+  const addNotificationRef = useRef(addNotification);
+  addNotificationRef.current = addNotification;
+  const smsAvailable = hasEntitlement(school?.packageName, 'sms');
   const whatsappAvailable = hasEntitlement(school?.packageName, 'whatsapp');
 
-  if (!isOpen || !student) return null;
-
-  const defaultTemplates = {
-    attendance: `Shule ya ${school?.name || 'School'}: Taarifa kwa Mzazi/Mlezi wa ${student.firstName} ${student.lastName} (${student.admissionNumber}). Mwanafunzi wako amefika salama shuleni leo na mahudhurio yake ni ${student.attendanceRate ?? 100}%.`,
-    fees: `Shule ya ${school?.name || 'School'}: Kumbukumbu ya ada kwa ${student.firstName} ${student.lastName}. Kiasi kilichobaki: TZS ${(student.balanceDue ?? 0).toLocaleString()}. Asante.`,
-    academic: `Shule ya ${school?.name || 'School'}: Matokeo ya Mtihani wa ${getAcademicTerms(school?.academicTerms)[0]?.name || 'Muhula'} ya ${student.firstName} ${student.lastName} (Nafasi #${student.rankInClass ?? 1}/${student.totalStudentsInClass ?? 48}, ${student.projectedDivision || 'Division I'} - Pointi ${student.projectedPoints ?? 7}) yametolewa.`,
-    custom: customText
-  };
-
-  const loadSmsHistory = async () => {
+  const loadSmsHistory = useCallback(async () => {
     const schoolId = currentUser?.schoolId;
     if (!schoolId) return;
     setHistoryLoading(true);
@@ -58,15 +52,34 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
       setSmsHistory(Array.isArray(result.messages) ? result.messages : []);
       setSmsUsage(result.usage || null);
     } catch (error) {
-      addNotification({
-        title: 'SMS history unavailable',
-        message: error instanceof Error ? error.message : 'SMS history could not be loaded.',
-        type: 'error'
+      addNotificationRef.current({
+        title: 'SMS usage unavailable',
+        message: error instanceof Error ? error.message : 'SMS usage and history could not be loaded.',
+        type: 'warning'
       });
     } finally {
       setHistoryLoading(false);
     }
+  }, [currentUser?.schoolId]);
+
+  useEffect(() => {
+    if (!isOpen || !currentUser?.schoolId) return;
+    setSmsHistory([]);
+    setSmsUsage(null);
+    void loadSmsHistory();
+  }, [isOpen, currentUser?.schoolId, loadSmsHistory]);
+
+  if (!isOpen || !student) return null;
+
+  const defaultTemplates = {
+    attendance: `Shule ya ${school?.name || 'School'}: Taarifa kwa Mzazi/Mlezi wa ${student.firstName} ${student.lastName} (${student.admissionNumber}). Mwanafunzi wako amefika salama shuleni leo na mahudhurio yake ni ${student.attendanceRate ?? 100}%.`,
+    fees: `Shule ya ${school?.name || 'School'}: Kumbukumbu ya ada kwa ${student.firstName} ${student.lastName}. Kiasi kilichobaki: TZS ${(student.balanceDue ?? 0).toLocaleString()}. Asante.`,
+    academic: `Shule ya ${school?.name || 'School'}: Matokeo ya Mtihani wa ${getAcademicTerms(school?.academicTerms)[0]?.name || 'Muhula'} ya ${student.firstName} ${student.lastName} (Nafasi #${student.rankInClass ?? 1}/${student.totalStudentsInClass ?? 48}, ${student.projectedDivision || 'Division I'} - Pointi ${student.projectedPoints ?? 7}) yametolewa.`,
+    custom: customText
   };
+  const smsQuotaExhausted = Boolean(
+    smsUsage && smsUsage.quota !== null && smsUsage.used >= smsUsage.quota
+  );
 
   const refreshDeliveryStatus = async (batchId: string) => {
     try {
@@ -157,11 +170,11 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
             : `${result.provider || 'SMS'} ${result.status || 'queued'}. Batch: ${result.batchId || result.smsId || 'pending'}`,
         type: partial ? 'warning' : 'success'
       });
-      if (showHistory && !isWhatsApp) await loadSmsHistory();
+      if (!isWhatsApp) await loadSmsHistory();
       setTimeout(() => setSentSuccess(false), 1500);
     } catch (error) {
       setSending(false);
-      if (showHistory && channel === 'sms') await loadSmsHistory();
+      if (channel === 'sms') await loadSmsHistory();
       addNotification({
         title: channel === 'whatsapp' ? 'WhatsApp not sent' : 'SMS not sent',
         message: error instanceof Error ? error.message : 'The messaging service is unavailable.',
@@ -225,6 +238,33 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
               <span>{student.guardianPhone}</span>
             </div>
           </div>
+
+          {channel === 'sms' && smsAvailable && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-800 bg-emerald-950/40 p-3">
+              <div>
+                <p className="font-bold text-emerald-200">School SMS allowance</p>
+                {smsUsage ? (
+                  <p className="mt-1 text-[10px] text-emerald-100">
+                    {smsUsage.quota === null
+                      ? `${smsUsage.used} sent this month · unlimited package`
+                      : `${Math.max(0, smsUsage.quota - smsUsage.used)} of ${smsUsage.quota} messages remaining this month · ${smsUsage.used} used`}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[10px] text-emerald-100">
+                    {historyLoading ? 'Loading monthly usage...' : 'Monthly usage is unavailable.'}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadSmsHistory()}
+                disabled={historyLoading}
+                className="shrink-0 rounded-lg border border-emerald-700 px-2.5 py-1.5 text-[10px] font-bold text-emerald-200 hover:bg-emerald-900 disabled:opacity-50"
+              >
+                {historyLoading ? 'Loading...' : 'Refresh'}
+              </button>
+            </div>
+          )}
 
           {/* Template Selectors */}
           <div>
@@ -323,11 +363,6 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
                       {historyLoading ? 'Refreshing...' : 'Refresh'}
                     </button>
                   </div>
-                  {smsUsage && (
-                    <p className="text-[10px] text-slate-400">
-                      {smsUsage.month} usage: {smsUsage.used} {smsUsage.quota === null ? 'sent (unlimited plan)' : `/ ${smsUsage.quota} messages`}
-                    </p>
-                  )}
                   {smsHistory.length === 0 ? (
                     <p className="text-[10px] text-slate-400">{historyLoading ? 'Loading history...' : 'No messages recorded yet.'}</p>
                   ) : (
@@ -370,7 +405,7 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
             </button>
             <button
               onClick={handleSend}
-              disabled={sending || sentSuccess}
+              disabled={sending || sentSuccess || (channel === 'sms' && smsQuotaExhausted)}
               className={`flex items-center space-x-1.5 px-4 py-2 rounded-lg font-bold text-white transition-colors ${
                 sentSuccess 
                   ? 'bg-emerald-600' 
