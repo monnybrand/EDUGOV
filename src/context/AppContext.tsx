@@ -85,11 +85,10 @@ interface AppContextType {
   authInitializing: boolean;
   authRestoreError: string;
   mustChangePortalPassword: boolean;
-  systemOwnerMfaRequired: boolean;
   databaseStatus: 'connecting' | 'connected' | 'unavailable';
   enterLocalWorkspace: () => void;
   setCurrentUser: (user: User | null) => void;
-  loginWithEmail: (email: string, password?: string, restoredSession?: Session) => Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean; ownerMfaRequired?: boolean }>;
+  loginWithEmail: (email: string, password?: string, restoredSession?: Session) => Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean }>;
   signUpSchoolOwner: (fullName: string, email: string, password: string, schoolName: string) => Promise<{ success: boolean; needsEmailConfirmation: boolean; error?: string }>;
   logout: () => void;
   language: Language;
@@ -212,7 +211,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authInitializing, setAuthInitializing] = useState(Boolean(supabase));
   const [authRestoreError, setAuthRestoreError] = useState('');
   const [mustChangePortalPassword, setMustChangePortalPassword] = useState(false);
-  const [systemOwnerMfaRequired, setSystemOwnerMfaRequired] = useState(false);
   const sessionRestoreStarted = useRef(false);
   const [databaseStatus, setDatabaseStatus] = useState<'connecting' | 'connected' | 'unavailable'>('connecting');
   const [databaseLoaded, setDatabaseLoaded] = useState(false);
@@ -384,7 +382,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const clearSchoolScopedState = () => {
     setCurrentUser(null);
     setMustChangePortalPassword(false);
-    setSystemOwnerMfaRequired(false);
     setSchool(INITIAL_SCHOOL);
     setStudents([]);
     setSelectedStudentId('');
@@ -524,7 +521,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     email: string,
     password?: string,
     restoredSession?: Session
-  ): Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean; ownerMfaRequired?: boolean }> => {
+  ): Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean }> => {
     if (!supabase) return { success: false, targetScreen: 'login', role: 'teacher', error: 'Supabase is not configured.' };
 
     let authData: Awaited<ReturnType<typeof supabase.auth.signInWithPassword>>['data'] | null = null;
@@ -582,30 +579,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     clearSchoolScopedState();
 
     if (hasSystemOwnerRole(data.user.app_metadata)) {
-      const [{ data: assurance, error: assuranceError }, { data: factors, error: factorsError }] = await Promise.all([
-        supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
-        supabase.auth.mfa.listFactors()
-      ]);
-      if (assuranceError || factorsError) {
-        return {
-          success: false,
-          targetScreen: 'login',
-          role: 'system_owner',
-          error: 'Could not verify System Owner multi-factor authentication. Try again.'
-        };
-      }
-      if (!factors.totp.length || assurance.currentLevel !== 'aal2') {
-        setSystemOwnerMfaRequired(true);
-        setAuthRestoreError('');
-        resetNavigation('login');
-        return {
-          success: false,
-          targetScreen: 'login',
-          role: 'system_owner',
-          ownerMfaRequired: true
-        };
-      }
-      setSystemOwnerMfaRequired(false);
       const role: UserRole = 'system_owner';
       const ownerUser: User = {
         id: data.user.id,
@@ -1052,7 +1025,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         const result = await loginWithEmail(data.session.user.email || '', undefined, data.session);
-        if (!result.success && !result.ownerMfaRequired) {
+        if (!result.success) {
           setAuthRestoreError('Your saved sign-in could not be verified. Please check your connection, then sign in again.');
           addNotification({
             title: 'Session could not be restored',
@@ -1855,7 +1828,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       authInitializing,
       authRestoreError,
       mustChangePortalPassword,
-      systemOwnerMfaRequired,
       databaseStatus,
       enterLocalWorkspace,
       setCurrentUser,

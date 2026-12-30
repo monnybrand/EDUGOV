@@ -16,10 +16,9 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
-import { supabase } from '../../lib/supabase';
 
 export const LoginScreen: React.FC = () => {
-  const { loginWithEmail, signUpSchoolOwner, navigateTo, t, addNotification, authRestoreError, mustChangePortalPassword, systemOwnerMfaRequired } = useApp();
+  const { loginWithEmail, signUpSchoolOwner, navigateTo, t, addNotification, authRestoreError, mustChangePortalPassword } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -32,95 +31,10 @@ export const LoginScreen: React.FC = () => {
   const [mustChangePassword, setMustChangePassword] = useState(mustChangePortalPassword);
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
-  const [ownerMfaFactorId, setOwnerMfaFactorId] = useState('');
-  const [ownerMfaQrCode, setOwnerMfaQrCode] = useState('');
-  const [ownerMfaSecret, setOwnerMfaSecret] = useState('');
-  const [ownerMfaCode, setOwnerMfaCode] = useState('');
 
   useEffect(() => {
     setMustChangePassword(mustChangePortalPassword);
   }, [mustChangePortalPassword]);
-
-  const handleOwnerMfa = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!supabase) return;
-    setIsSubmitting(true);
-    try {
-      let factorId = ownerMfaFactorId;
-      if (!factorId) {
-        const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
-        if (factorsError) throw factorsError;
-
-        const verifiedFactor = factors.totp[0];
-        if (verifiedFactor) {
-          factorId = verifiedFactor.id;
-        } else {
-          for (const factor of factors.all.filter(item => item.factor_type === 'totp' && item.status === 'unverified')) {
-            const { error } = await supabase.auth.mfa.unenroll({ factorId: factor.id });
-            if (error) throw error;
-          }
-          const { data, error } = await supabase.auth.mfa.enroll({
-            factorType: 'totp',
-            friendlyName: 'System Owner authenticator'
-          });
-          if (error) throw error;
-          setOwnerMfaFactorId(data.id);
-          setOwnerMfaQrCode(data.totp.qr_code);
-          setOwnerMfaSecret(data.totp.secret);
-          addNotification({
-            title: t('Set up authenticator', 'Sanidi programu ya uthibitishaji'),
-            message: t('Scan the QR code, then enter the current 6-digit code.', 'Changanua QR kisha weka nambari ya tarakimu 6.'),
-            type: 'warning'
-          });
-          return;
-        }
-      }
-
-      if (ownerMfaCode.trim().length !== 6) {
-        addNotification({
-          title: t('Authenticator code required', 'Nambari ya uthibitishaji inahitajika'),
-          message: t('Enter the current 6-digit code from your authenticator app.', 'Weka nambari ya sasa ya tarakimu 6 kutoka kwenye programu yako.'),
-          type: 'warning'
-        });
-        return;
-      }
-
-      const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({ factorId });
-      if (challengeError) throw challengeError;
-      const { error: verifyError } = await supabase.auth.mfa.verify({
-        factorId,
-        challengeId: challenge.id,
-        code: ownerMfaCode.trim()
-      });
-      if (verifyError) throw verifyError;
-
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !sessionData.session) {
-        throw sessionError || new Error('The verified System Owner session could not be loaded.');
-      }
-      const result = await loginWithEmail(sessionData.session.user.email || email, undefined, sessionData.session);
-      if (!result.success) {
-        throw new Error(result.error || 'System Owner multi-factor verification is still required.');
-      }
-      setOwnerMfaFactorId('');
-      setOwnerMfaQrCode('');
-      setOwnerMfaSecret('');
-      setOwnerMfaCode('');
-      addNotification({
-        title: t('System Owner verified', 'Mmiliki wa Mfumo amethibitishwa'),
-        message: t('Multi-factor authentication succeeded.', 'Uthibitishaji wa hatua nyingi umefanikiwa.'),
-        type: 'success'
-      });
-    } catch (error) {
-      addNotification({
-        title: t('Authenticator verification failed', 'Uthibitishaji umeshindikana'),
-        message: error instanceof Error ? error.message : t('Check the code and try again.', 'Angalia nambari kisha ujaribu tena.'),
-        type: 'error'
-      });
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
   const handleChangePassword = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -269,7 +183,7 @@ export const LoginScreen: React.FC = () => {
           ),
           type: 'success'
         });
-      } else if (!result.ownerMfaRequired) {
+      } else {
         addNotification({
           title: t('Login Failed', 'Kuingia Kumeshindikana'),
           message: result.error
@@ -303,55 +217,6 @@ export const LoginScreen: React.FC = () => {
         {/* Login Card */}
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/40 space-y-5">
           
-          {systemOwnerMfaRequired ? (
-            <form onSubmit={handleOwnerMfa} className="space-y-4">
-              <div className="space-y-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4">
-                <h2 className="text-sm font-bold text-emerald-200">
-                  {ownerMfaQrCode
-                    ? t('Enroll your authenticator app', 'Sajili programu ya uthibitishaji')
-                    : t('System Owner verification required', 'Uthibitishaji wa mmiliki wa mfumo unahitajika')}
-                </h2>
-                <p className="text-xs text-slate-300">
-                  {ownerMfaQrCode
-                    ? t('Scan this QR code with an authenticator app such as Google Authenticator, Microsoft Authenticator, or 1Password.', 'Changanua QR hii kwa programu ya uthibitishaji.')
-                    : t('Enter the current code from your authenticator app. If this is your first sign-in, start setup to enroll one.', 'Weka nambari ya sasa kutoka kwenye programu yako. Ikiwa ni mara ya kwanza, anza kusanidi.')}
-                </p>
-                {ownerMfaQrCode && (
-                  <div className="space-y-2 rounded-xl bg-white p-3 text-center">
-                    <img
-                      src={`data:image/svg+xml;utf8,${encodeURIComponent(ownerMfaQrCode)}`}
-                      alt={t('System Owner authenticator enrollment QR code', 'QR ya kusajili uthibitishaji')}
-                      className="mx-auto h-48 w-48"
-                    />
-                    <p className="break-all font-mono text-xs text-slate-700">{ownerMfaSecret}</p>
-                  </div>
-                )}
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  pattern="[0-9]{6}"
-                  maxLength={6}
-                  value={ownerMfaCode}
-                  onChange={event => setOwnerMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder={t('6-digit authenticator code', 'Nambari ya tarakimu 6')}
-                  aria-label={t('Authenticator code', 'Nambari ya uthibitishaji')}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 font-mono text-white"
-                />
-                <button
-                  type="submit"
-                  disabled={isSubmitting || (Boolean(ownerMfaFactorId) && ownerMfaCode.length !== 6)}
-                  className="w-full rounded-xl bg-emerald-600 py-2.5 font-bold text-white disabled:opacity-70"
-                >
-                  {isSubmitting
-                    ? t('Verifying...', 'Inathibitisha...')
-                    : ownerMfaQrCode
-                      ? t('Verify and enable MFA', 'Thibitisha na wezesha MFA')
-                      : t('Continue with authenticator', 'Endelea kwa uthibitishaji')}
-                </button>
-              </div>
-            </form>
-          ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             {authRestoreError && !mustChangePassword && (
               <p role="alert" className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-100">
@@ -533,7 +398,6 @@ export const LoginScreen: React.FC = () => {
               <ArrowRight className="w-4 h-4 ml-1" />
             </button>
           </form>
-          )}
 
           {isPasswordReset && (
             <button

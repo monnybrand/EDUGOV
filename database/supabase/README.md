@@ -197,13 +197,6 @@ accounts that only have `user_metadata.role = system_owner` must be migrated
 before deployment, and the owner must sign in again to receive a token with
 the updated claim.
 
-System Owner sign-in requires a verified TOTP authenticator factor. On first
-sign-in, the owner enrolls an authenticator app and verifies its current code;
-later sign-ins require a fresh code. The API also rejects System Owner access
-tokens unless Supabase confirms the JWT assurance level is `aal2`. Enable TOTP
-MFA for the Supabase project and keep the owner account's recovery path
-restricted to trusted Supabase project administrators.
-
 To provision an existing owner, first verify their Auth user UUID and email in
 the Supabase Dashboard, then run this in the restricted SQL editor with that
 exact UUID:
