@@ -53,6 +53,7 @@ type GatewaySettings = {
     provider: SmsProvider;
     senderId: string;
     configured: boolean;
+    warning?: string;
   };
   whatsapp: {
     phoneNumberId: string;
@@ -157,7 +158,6 @@ export const SystemOwnerScreen: React.FC = () => {
   const [smsGatewayForm, setSmsGatewayForm] = useState({
     provider: 'meseji' as SmsProvider,
     apiKey: '',
-    apiSecret: '',
     username: '',
     accountSid: '',
     authToken: '',
@@ -378,7 +378,6 @@ export const SystemOwnerScreen: React.FC = () => {
         setSmsGatewayForm(previous => ({
           ...previous,
           apiKey: '',
-          apiSecret: '',
           username: '',
           accountSid: '',
           authToken: ''
@@ -1010,12 +1009,11 @@ export const SystemOwnerScreen: React.FC = () => {
                   value={smsGatewayForm.provider}
                   onChange={event => {
                     const provider = event.target.value;
-                    if (provider !== 'meseji' && provider !== 'beem' && provider !== 'africas_talking' && provider !== 'twilio') return;
+                    if (provider !== 'meseji' && provider !== 'africas_talking' && provider !== 'twilio') return;
                     setSmsGatewayForm({
                       provider,
                       senderId: '',
                       apiKey: '',
-                      apiSecret: '',
                       username: '',
                       accountSid: '',
                       authToken: ''
@@ -1024,7 +1022,6 @@ export const SystemOwnerScreen: React.FC = () => {
                   className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50"
                 >
                   <option value="meseji">Meseji</option>
-                  <option value="beem">Beem Africa</option>
                   <option value="africas_talking">Africa's Talking</option>
                   <option value="twilio">Twilio</option>
                 </select>
@@ -1033,10 +1030,7 @@ export const SystemOwnerScreen: React.FC = () => {
                 <input value={smsGatewayForm.senderId} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, senderId: event.target.value })} maxLength={50} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={smsGatewayForm.provider === 'twilio' ? '+15551234567 or approved sender ID' : 'Your registered SMS sender name'} />
               </label>
               {smsGatewayForm.provider !== 'twilio' && <label className="block text-xs font-semibold text-slate-700">API key
-                <input type="password" autoComplete="new-password" value={smsGatewayForm.apiKey} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, apiKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === smsGatewayForm.provider ? 'Leave blank to keep the saved key' : `${smsGatewayForm.provider === 'meseji' ? 'Meseji' : smsGatewayForm.provider === 'beem' ? 'Beem' : "Africa's Talking"} API key`} />
-              </label>}
-              {smsGatewayForm.provider === 'beem' && <label className="block text-xs font-semibold text-slate-700">API secret
-                <input type="password" autoComplete="new-password" value={smsGatewayForm.apiSecret} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, apiSecret: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === 'beem' ? 'Leave blank to keep the saved secret' : 'Beem API secret'} />
+                <input type="password" autoComplete="new-password" value={smsGatewayForm.apiKey} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, apiKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === smsGatewayForm.provider ? 'Leave blank to keep the saved key' : `${smsGatewayForm.provider === 'meseji' ? 'Meseji' : "Africa's Talking"} API key`} />
               </label>}
               {smsGatewayForm.provider === 'africas_talking' && <label className="block text-xs font-semibold text-slate-700">Username
                 <input value={smsGatewayForm.username} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, username: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === 'africas_talking' ? 'Leave blank to keep the saved username' : 'Africa\'s Talking username'} />
@@ -1049,6 +1043,7 @@ export const SystemOwnerScreen: React.FC = () => {
                   <input type="password" autoComplete="new-password" value={smsGatewayForm.authToken} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, authToken: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === 'twilio' ? 'Leave blank to keep the saved token' : 'Twilio auth token'} />
                 </label>
               </>}
+              {gatewaySettings?.sms.warning && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[10px] text-amber-800">{gatewaySettings.sms.warning}</p>}
               <p className="text-[10px] text-slate-500">Other providers can be added when you provide the provider name and API documentation URL.</p>
               <label className="block text-xs font-semibold text-slate-700">Test mobile number
                 <input type="tel" value={gatewayTestPhone} onChange={event => setGatewayTestPhone(event.target.value)} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="+255..." />

@@ -1,8 +1,7 @@
-export type SmsProvider = 'meseji' | 'beem' | 'africas_talking' | 'twilio';
+export type SmsProvider = 'meseji' | 'africas_talking' | 'twilio';
 
 export type SmsProviderCredentials = {
   apiKey?: string;
-  apiSecret?: string;
   username?: string;
   accountSid?: string;
   authToken?: string;
@@ -15,11 +14,10 @@ export type SmsProviderRequest = {
 };
 
 export const isSmsProvider = (value: unknown): value is SmsProvider =>
-  value === 'meseji' || value === 'beem' || value === 'africas_talking' || value === 'twilio';
+  value === 'meseji' || value === 'africas_talking' || value === 'twilio';
 
 export const smsProviderLabel = (provider: SmsProvider): string => ({
   meseji: 'Meseji',
-  beem: 'Beem Africa',
   africas_talking: "Africa's Talking",
   twilio: 'Twilio'
 })[provider];
@@ -30,7 +28,6 @@ export const missingSmsCredentials = (
 ): string[] => {
   const requiredFields: Record<SmsProvider, (keyof SmsProviderCredentials)[]> = {
     meseji: ['apiKey'],
-    beem: ['apiKey', 'apiSecret'],
     africas_talking: ['apiKey', 'username'],
     twilio: ['accountSid', 'authToken']
   };
@@ -60,23 +57,6 @@ export const buildSmsProviderRequest = (
         'x-api-key': requiredCredential(credentials.apiKey, 'API key')
       },
       body: JSON.stringify({ sender_id: sender, message, contacts: contacts.join(',') })
-    };
-  }
-
-  if (provider === 'beem') {
-    const auth = Buffer.from(
-      `${requiredCredential(credentials.apiKey, 'API key')}:${requiredCredential(credentials.apiSecret, 'API secret')}`
-    ).toString('base64');
-    return {
-      url: 'https://apisms.beem.africa/v1/send',
-      headers: { 'Content-Type': 'application/json', Authorization: `Basic ${auth}` },
-      body: JSON.stringify({
-        source_addr: sender,
-        encoding: 0,
-        schedule_time: '',
-        message,
-        recipients: contacts.map((contact, index) => ({ recipient_id: index + 1, dest_addr: contact }))
-      })
     };
   }
 

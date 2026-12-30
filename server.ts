@@ -61,7 +61,6 @@ const mesejiApiKey = process.env.MESEJI_API_KEY;
 const senderId = process.env.MESEJI_SENDER_ID || 'SCHOOL';
 const smsProviderBaseUrls: Record<SmsProvider, string> = {
   meseji: mesejiBaseUrl,
-  beem: 'https://apisms.beem.africa/v1',
   africas_talking: 'https://api.africastalking.com',
   twilio: 'https://api.twilio.com/2010-04-01'
 };
@@ -149,6 +148,8 @@ const savePlatformGatewayConfig = async (config: Omit<PlatformGatewayConfig, 'up
 
 const publicGatewaySettings = (config: PlatformGatewayConfig | undefined) => {
   const whatsappConfig = whatsappConfigFromEncrypted(config?.whatsapp_config_encrypted || '');
+  const savedSmsProvider: unknown = config?.sms_provider;
+  const supportedSmsProvider = isSmsProvider(savedSmsProvider) ? savedSmsProvider : undefined;
   return {
     payment: {
       provider: config?.payment_provider || 'clickpesa',
@@ -163,9 +164,12 @@ const publicGatewaySettings = (config: PlatformGatewayConfig | undefined) => {
       hasWebhookSecret: Boolean(config?.payment_webhook_secret_encrypted)
     },
     sms: {
-      provider: config?.sms_provider || 'meseji',
+      provider: supportedSmsProvider || 'meseji',
       senderId: config?.sms_sender_id || '',
-      configured: Boolean(config?.sms_api_key_encrypted && config?.sms_sender_id)
+      configured: Boolean(supportedSmsProvider && config?.sms_api_key_encrypted && config?.sms_sender_id),
+      warning: savedSmsProvider && !supportedSmsProvider
+        ? 'The saved SMS provider is no longer supported. Select and save a supported provider.'
+        : undefined
     },
     whatsapp: {
       phoneNumberId: whatsappConfig?.phoneNumberId || '',
@@ -192,7 +196,6 @@ const smsCredentialsFromEncrypted = (
     const record = parsed as Record<string, unknown>;
     return {
       apiKey: typeof record.apiKey === 'string' ? record.apiKey : undefined,
-      apiSecret: typeof record.apiSecret === 'string' ? record.apiSecret : undefined,
       username: typeof record.username === 'string' ? record.username : undefined,
       accountSid: typeof record.accountSid === 'string' ? record.accountSid : undefined,
       authToken: typeof record.authToken === 'string' ? record.authToken : undefined
@@ -1027,7 +1030,11 @@ const sendTrackedSms = async (
 
 const resolveSmsGateway = async () => {
   const config = await loadPlatformGatewayConfig();
-  const provider = isSmsProvider(config?.sms_provider) ? config.sms_provider : 'meseji';
+  const savedProvider: unknown = config?.sms_provider;
+  if (savedProvider && !isSmsProvider(savedProvider)) {
+    throw new Error('The saved SMS provider is no longer supported. Select and save a supported provider in System Owner settings.');
+  }
+  const provider = isSmsProvider(savedProvider) ? savedProvider : 'meseji';
   const credentials = smsCredentialsFromEncrypted(config?.sms_api_key_encrypted || '', provider);
   if (provider === 'meseji' && !credentials.apiKey) credentials.apiKey = mesejiApiKey || '';
   const resolvedSender = config?.sms_sender_id || (provider === 'meseji' ? senderId : '');
@@ -2694,7 +2701,6 @@ app.put('/api/system-owner/gateways', async (request: Request, response: Respons
         : {};
       const credentialFields: (keyof SmsProviderCredentials)[] = [
         'apiKey',
-        'apiSecret',
         'username',
         'accountSid',
         'authToken'

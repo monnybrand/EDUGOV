@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildSmsProviderRequest, extractSmsProviderError, missingSmsCredentials } from './smsProvider.ts';
+import { buildSmsProviderRequest, extractSmsProviderError, isSmsProvider, missingSmsCredentials } from './smsProvider.ts';
 import { formatSmsProviderError } from './smsProviderUi.ts';
 
 test('extracts readable messages from Meseji rejection response shapes', () => {
@@ -33,20 +33,7 @@ test('builds the provider-specific Meseji request', () => {
   });
 });
 
-test("builds Beem and Africa's Talking requests with their required authentication and body formats", () => {
-  const beem = buildSmsProviderRequest(
-    'beem',
-    { apiKey: 'beem-key', apiSecret: 'beem-secret' },
-    'SCHOOL',
-    'Hello',
-    ['255712345678']
-  );
-  assert.equal(
-    Buffer.from(beem.headers.Authorization.replace('Basic ', ''), 'base64').toString(),
-    'beem-key:beem-secret'
-  );
-  assert.equal(JSON.parse(beem.body).recipients[0].dest_addr, '255712345678');
-
+test("builds Africa's Talking requests with its required authentication and body format", () => {
   const africasTalking = buildSmsProviderRequest(
     'africas_talking',
     { apiKey: 'at-key', username: 'school' },
@@ -78,20 +65,23 @@ test('builds Twilio single-recipient requests using E.164 destinations', () => {
 
 test('requires provider-specific credentials before activation', () => {
   assert.deepEqual(missingSmsCredentials('meseji', {}), ['apiKey']);
-  assert.deepEqual(missingSmsCredentials('beem', { apiKey: 'key' }), ['apiSecret']);
   assert.deepEqual(missingSmsCredentials('africas_talking', { apiKey: 'key' }), ['username']);
   assert.deepEqual(missingSmsCredentials('twilio', { accountSid: 'sid' }), ['authToken']);
+});
+
+test('rejects Beem as an unsupported SMS provider', () => {
+  assert.equal(isSmsProvider('beem'), false);
 });
 
 test('formats provider details and status for client-side error notifications', () => {
   assert.equal(
     formatSmsProviderError({
-      error: 'SMS provider rejected the request.',
+      error: 'Meseji rejected the request.',
       details: 'Sender ID is not approved.',
-      provider: 'Beem Africa',
+      provider: 'Meseji',
       providerHttpStatus: 400
     }, 'SMS could not be sent.'),
-    'SMS provider rejected the request. — Sender ID is not approved. — Beem Africa HTTP 400'
+    'Meseji rejected the request. — Sender ID is not approved. — Meseji HTTP 400'
   );
   assert.equal(formatSmsProviderError(null, 'SMS could not be sent.'), 'SMS could not be sent.');
 });
