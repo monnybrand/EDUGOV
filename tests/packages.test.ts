@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_PACKAGE_PLAN_SETTINGS, getPackageDisplayName, getPackageEntitlements, getSubscriptionEndDate, getSubscriptionPrice, hasEntitlement, isSchoolSubscriptionActive, normalizePackageName, parsePackagePlanSettings } from '../src/lib/packages.ts';
+import { calculatePaidMonthlyRecurringRevenue, DEFAULT_PACKAGE_PLAN_SETTINGS, getPackageDisplayName, getPackageEntitlements, getSchoolPackageEntitlements, getSubscriptionEndDate, getSubscriptionPrice, hasEntitlement, hasSchoolEntitlement, isSchoolSubscriptionActive, isSchoolTrialActive, normalizePackageName, parsePackagePlanSettings } from '../src/lib/packages.ts';
 
 test('Starter entitlements are restricted to core modules', () => {
   const starter = getPackageEntitlements('Starter');
@@ -101,4 +101,48 @@ test('school subscription access follows status, paid expiry, and 30-day trial d
   }, '2025-01-01T00:00:00.000Z', now), false);
   assert.equal(isSchoolSubscriptionActive({ status: 'Pending Approval' }, '2026-12-20T00:00:00.000Z', now), false);
   assert.equal(isSchoolSubscriptionActive({ status: 'Active', trialEndsAt: 'not-a-date' }, '2026-12-20T00:00:00.000Z', now), true);
+});
+
+test('active trials receive a capped feature preview without online payments', () => {
+  const now = new Date('2026-12-30T00:00:00.000Z');
+  const trial = {
+    packageName: 'Starter',
+    status: 'Trial',
+    subscriptionStatus: 'Trial',
+    trialEndsAt: '2027-01-15T00:00:00.000Z'
+  };
+  const entitlements = getSchoolPackageEntitlements(trial, null, now);
+
+  assert.equal(isSchoolTrialActive(trial, null, now), true);
+  assert.equal(entitlements.adminSeats, 2);
+  assert.equal(entitlements.staffSeats, 50);
+  assert.equal(entitlements.smsQuota, 50);
+  assert.equal(entitlements.whatsappRecipientLimit, 5);
+  assert.equal(hasSchoolEntitlement(trial, null, 'attendance', now), true);
+  assert.equal(hasSchoolEntitlement(trial, null, 'whatsapp', now), true);
+  assert.equal(hasSchoolEntitlement(trial, null, 'onlinePayments', now), false);
+  assert.equal(isSchoolTrialActive({ ...trial, trialEndsAt: '2026-12-29T00:00:00.000Z' }, null, now), false);
+  assert.equal(isSchoolTrialActive({ ...trial, subscriptionActivatedAt: '2026-12-30T00:00:00.000Z' }, null, now), false);
+  assert.equal(isSchoolTrialActive({
+    ...trial,
+    status: 'Active',
+    subscriptionStatus: 'Active'
+  }, '2026-12-20T00:00:00.000Z', now), false);
+});
+
+test('paid monthly recurring revenue excludes trial, unpaid, and expired schools', () => {
+  const now = new Date('2026-12-30T00:00:00.000Z');
+  assert.equal(calculatePaidMonthlyRecurringRevenue([
+    { id: 'trial', status: 'Trial' },
+    { id: 'unpaid', status: 'Active', subscriptionEndsOn: '2027-01-30T00:00:00.000Z' },
+    { id: 'monthly', status: 'Active', subscriptionStatus: 'Active', subscriptionEndsOn: '2027-01-30T00:00:00.000Z' },
+    { id: 'yearly', status: 'Active', subscriptionEndsOn: '2027-12-30T00:00:00.000Z' },
+    { id: 'expired', status: 'Active', subscriptionEndsOn: '2026-12-29T00:00:00.000Z' }
+  ], [
+    { schoolId: 'trial', billingCycle: 'monthly', amount: 95000, status: 'paid', createdAt: '2026-12-20T00:00:00.000Z' },
+    { schoolId: 'monthly', billingCycle: 'monthly', amount: 95000, status: 'paid', createdAt: '2026-12-20T00:00:00.000Z' },
+    { schoolId: 'monthly', billingCycle: 'monthly', amount: 95000, status: 'pending', createdAt: '2026-12-29T00:00:00.000Z' },
+    { schoolId: 'yearly', billingCycle: 'yearly', amount: 1944000, status: 'paid', createdAt: '2026-12-21T00:00:00.000Z' },
+    { schoolId: 'expired', billingCycle: 'monthly', amount: 50000, status: 'paid', createdAt: '2026-11-20T00:00:00.000Z' }
+  ], now), 257000);
 });

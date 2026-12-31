@@ -228,6 +228,16 @@ available to correlate request IDs with server diagnostics. The table has RLS
 enabled without user policies and can be accessed only through the server's
 service role.
 
+Apply `202612310004_trial_preview_and_access.sql` before deploying the trial
+onboarding change. New school registrations are persisted as a 30-day Trial,
+not as an assigned paid package. Trial access includes a capped preview of
+attendance, exams, planning, SMS (50/month), and WhatsApp (5 recipients per
+message); online payments and unlimited capacity remain paid-plan features.
+The migration enforces trial entitlement and seat limits in database policies
+and protects the trial dates from school-side changes. System Owner monthly
+recurring revenue is based only on active subscriptions with confirmed paid
+records; yearly payments are normalized to a monthly amount.
+
 System Owner school-account password recovery sends a Supabase Auth recovery
 email to a school owner/admin account linked by membership. Configure Supabase Auth email
 delivery and set `FRONTEND_ORIGIN` to the app URL; add its

@@ -3,8 +3,7 @@ import { Building2, DollarSign, Users, ShieldCheck, Plus, CheckCircle2, Trending
 import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
-import { PACKAGE_ENTITLEMENTS } from '../../lib/packages';
-import { parsePackagePlanSettings } from '../../lib/packages';
+import { calculatePaidMonthlyRecurringRevenue, PACKAGE_ENTITLEMENTS, parsePackagePlanSettings } from '../../lib/packages';
 import { formatAuditLogDetails } from '../../lib/examReview';
 import { formatSmsProviderError } from '../../lib/smsProviderUi';
 import { smsProviderLabel, type SmsProvider } from '../../lib/smsProvider';
@@ -25,6 +24,9 @@ type OwnerSchool = {
   billedAmount: number;
   trialDays?: number;
   trialEndsOn?: string;
+  trialEndsAt?: string;
+  subscriptionEndsOn?: string;
+  subscriptionStatus?: string;
   status: 'Active' | 'Pending Approval' | 'Trial' | 'Expired' | 'Suspended';
   registeredOn: string;
   contactName: string;
@@ -48,6 +50,7 @@ type OwnerPayment = {
   amount: number;
   status: 'pending' | 'paid' | 'failed';
   createdAt: string;
+  paidAt?: string;
 };
 
 type GatewaySettings = {
@@ -523,6 +526,18 @@ export const SystemOwnerScreen: React.FC = () => {
       if (!response.ok) throw new Error(data.error || 'The payment could not be confirmed.');
       setOwnerPayments(prev => prev.map(payment => payment.id === paymentId ? { ...payment, status: 'paid' } : payment));
       addNotification({ title: 'Payment confirmed', message: 'The school payment is now marked as paid.', type: 'success' });
+      try {
+        const schoolsResponse = await apiFetch('/api/system-owner/schools');
+        const schoolsData = await schoolsResponse.json().catch(() => ({}));
+        if (!schoolsResponse.ok) throw new Error(schoolsData.error || 'School subscriptions could not be refreshed.');
+        setSchools(Array.isArray(schoolsData.schools) ? schoolsData.schools : []);
+      } catch (error) {
+        addNotification({
+          title: 'Revenue view needs refresh',
+          message: error instanceof Error ? error.message : 'The confirmed payment is saved, but school subscription details could not be refreshed.',
+          type: 'warning'
+        });
+      }
       await refreshPlatformAudit().catch(() => {
         addNotification({ title: 'Audit view needs refresh', message: 'The payment was confirmed, but the audit list could not be refreshed.', type: 'warning' });
       });
@@ -837,8 +852,8 @@ export const SystemOwnerScreen: React.FC = () => {
   };
 
   const totalMonthlyRevenue = useMemo(
-    () => schools.reduce((sum, school) => sum + school.monthlyFee, 0),
-    [schools]
+    () => calculatePaidMonthlyRecurringRevenue(schools, ownerPayments),
+    [schools, ownerPayments]
   );
 
   const activeSchools = schools.filter(s => s.status === 'Active').length;
@@ -916,12 +931,6 @@ export const SystemOwnerScreen: React.FC = () => {
   const annualPrice = (monthlyFee: number) => Math.round(monthlyFee * 12 * 0.9);
   const packagePlanLabel = (packageName: string) =>
     packagePlans.find(plan => plan.name === packageName)?.displayName || packageName;
-
-  const trialEndDate = (days: number) => {
-    const expiry = new Date();
-    expiry.setDate(expiry.getDate() + days);
-    return expiry.toISOString().slice(0, 10);
-  };
 
   const savePaymentModel = () => {
     const setupFee = Number(paymentModel.setupFee);
@@ -1041,6 +1050,9 @@ export const SystemOwnerScreen: React.FC = () => {
       return;
     }
 
+    const trialEndsAt = form.status === 'Trial'
+      ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+      : undefined;
     const newSchool: OwnerSchool = {
       id: `school_${Date.now()}`,
       name: form.name.trim(),
@@ -1048,12 +1060,16 @@ export const SystemOwnerScreen: React.FC = () => {
       packageName: form.packageName,
       monthlyFee: Number(form.monthlyFee) || 0,
       billingCycle: form.billingCycle,
-      billedAmount: form.billingCycle === 'yearly'
-        ? annualPrice(Number(form.monthlyFee) || 0)
-        : Number(form.monthlyFee) || 0,
+      billedAmount: form.status === 'Trial'
+        ? 0
+        : form.billingCycle === 'yearly'
+          ? annualPrice(Number(form.monthlyFee) || 0)
+          : Number(form.monthlyFee) || 0,
       status: form.status,
       trialDays: form.status === 'Trial' ? 30 : 0,
-      trialEndsOn: form.status === 'Trial' ? trialEndDate(30) : undefined,
+      trialEndsOn: trialEndsAt?.slice(0, 10),
+      subscriptionStatus: form.status === 'Trial' ? 'Trial' : undefined,
+      trialEndsAt,
       registeredOn: new Date().toISOString().slice(0, 10),
       contactName: form.contactName.trim(),
       contactEmail: form.contactEmail.trim()
@@ -1069,6 +1085,9 @@ export const SystemOwnerScreen: React.FC = () => {
           monthlyFee: newSchool.monthlyFee,
           billingCycle: newSchool.billingCycle,
           status: newSchool.status,
+          subscriptionStatus: newSchool.subscriptionStatus,
+          trialStatus: form.status === 'Trial' ? 'active' : undefined,
+          trialEndsAt: newSchool.trialEndsAt,
           headOfSchool: newSchool.contactName,
           headEmail: newSchool.contactEmail
         },
@@ -1090,7 +1109,9 @@ export const SystemOwnerScreen: React.FC = () => {
 
     addNotification({
       title: 'School registered to platform',
-      message: `${newSchool.name} has been added to the SaaS portfolio and assigned the ${packagePlanLabel(newSchool.packageName)} package.`,
+      message: form.status === 'Trial'
+        ? `${newSchool.name} has been added with a 30-day free trial preview. No subscription revenue is counted until payment.`
+        : `${newSchool.name} has been added to the SaaS portfolio with the ${packagePlanLabel(newSchool.packageName)} package.`,
       type: 'success'
     });
   };
@@ -1161,11 +1182,11 @@ export const SystemOwnerScreen: React.FC = () => {
 
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs uppercase tracking-wide text-slate-500">Monthly Revenue</span>
+            <span className="text-xs uppercase tracking-wide text-slate-500">Paid Monthly Revenue</span>
             <TrendingUp className="w-4 h-4 text-blue-600" />
           </div>
           <p className="mt-3 text-3xl font-black text-slate-900">TZS {totalMonthlyRevenue.toLocaleString()}</p>
-          <p className="mt-1 text-[11px] text-slate-500">Recurring SaaS income</p>
+          <p className="mt-1 text-[11px] text-slate-500">Active paid subscriptions only</p>
         </div>
       </div>
 
@@ -1771,7 +1792,9 @@ export const SystemOwnerScreen: React.FC = () => {
                     <td className="px-4 py-3 text-slate-700">{school.region}</td>
                     <td className="px-4 py-3">
                       <span className="inline-flex px-2 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold">
-                        {packagePlanLabel(school.packageName)}
+                        {school.status === 'Trial' && !school.subscriptionEndsOn
+                          ? 'Free Trial Preview'
+                          : packagePlanLabel(school.packageName)}
                       </span>
                     </td>
                     <td className="px-4 py-3">
@@ -1793,7 +1816,9 @@ export const SystemOwnerScreen: React.FC = () => {
                       })()}
                     </td>
                     <td className="px-4 py-3 font-mono text-slate-800">
-                      TZS {school.billedAmount.toLocaleString()}
+                      {school.status === 'Trial' && !school.subscriptionEndsOn
+                        ? 'No charge'
+                        : `TZS ${school.billedAmount.toLocaleString()}`}
                       <span className="block text-[10px] text-slate-500 font-sans">{school.billingCycle}</span>
                       {school.status === 'Trial' && <span className="block text-[10px] text-sky-700 font-sans">30 days included</span>}
                       {school.trialEndsOn && <span className="block text-[10px] text-slate-500 font-sans">Trial ends {school.trialEndsOn}</span>}

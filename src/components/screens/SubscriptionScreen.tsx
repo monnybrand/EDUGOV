@@ -313,13 +313,18 @@ export const SubscriptionScreen: React.FC = () => {
             <p className="mt-1 text-[11px] text-slate-600">
               Trial ends {trialEndsOn.toLocaleDateString()}. A confirmed payment ends the trial and starts the paid term.
             </p>
+            <p className="mt-2 text-[10px] text-slate-600">
+              Preview includes attendance, exams, planning, SMS (50/month), and WhatsApp (up to 5 recipients per message). Online payments and unlimited seats require a paid plan.
+            </p>
           </div>
         )}
         <div className="bg-white border border-slate-200 rounded-2xl p-5">
           <CheckCircle2 className="w-5 h-5 text-emerald-600" />
           <p className="mt-4 text-xs font-semibold text-slate-600">Current package</p>
-          <p className="mt-1 text-xl font-black text-slate-900">{currentPackageDisplayName}</p>
-          <p className="mt-1 text-[11px] text-slate-500">TZS {currentMonthlyPrice.toLocaleString()} per month</p>
+          <p className="mt-1 text-xl font-black text-slate-900">{hasPaidSubscription ? currentPackageDisplayName : 'Free Trial Preview'}</p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            {hasPaidSubscription ? `TZS ${currentMonthlyPrice.toLocaleString()} per month` : 'No package charge during the 30-day trial'}
+          </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-5">
           <CreditCard className="w-5 h-5 text-amber-600" />

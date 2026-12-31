@@ -16,7 +16,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { Student } from '../../types';
 import { SendSmsModal } from '../modals/SendSmsModal';
-import { hasEntitlement } from '../../lib/packages';
+import { hasSchoolEntitlement } from '../../lib/packages';
 import { getSchoolClassLevelOptions, getTeacherAssignmentScope, matchesTeacherScope } from '../../lib/teacherAssignments';
 
 export const StudentDirectoryScreen: React.FC = () => {
@@ -31,7 +31,7 @@ export const StudentDirectoryScreen: React.FC = () => {
     isScreenAllowed,
     t 
   } = useApp();
-  const smsEnabled = hasEntitlement(school.packageName, 'sms');
+  const smsEnabled = hasSchoolEntitlement(school, school.createdAt, 'sms');
   const isTeacher = currentUser?.role === 'teacher';
   const assignmentScope = getTeacherAssignmentScope(
     currentUser,

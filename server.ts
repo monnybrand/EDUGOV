@@ -32,14 +32,14 @@ import {
   updateSubscriptionPayment
 } from './database/database';
 import {
-  getPackageEntitlements,
+  getSchoolPackageEntitlements,
   PACKAGE_KEYS,
   parsePackagePlanSettings,
   PackageName,
   PackagePlanSetting,
   getSubscriptionPrice,
   isSchoolSubscriptionActive,
-  normalizePackageName
+  isSchoolTrialActive
 } from './src/lib/packages';
 import { hasSystemOwnerRole, requiresPortalPasswordChange } from './src/lib/platformAccess';
 import { verifyHmacSha256Signature } from './src/lib/paymentWebhook';
@@ -1440,11 +1440,11 @@ const loadSchoolPackageEntitlements = async (client: SupabaseClient<any, any, an
     .eq('id', schoolId)
     .maybeSingle();
   if (error || !data) return null;
-  const profile = data.profile as { packageName?: unknown } | null;
-  const packageName = normalizePackageName(profile?.packageName);
+  const profile = data.profile as Record<string, unknown> | null;
+  const packageEntitlements = getSchoolPackageEntitlements(profile, data.created_at);
   return {
-    packageName,
-    entitlements: getPackageEntitlements(packageName),
+    packageName: isSchoolTrialActive(profile, data.created_at) ? 'Trial preview' : packageEntitlements.name,
+    entitlements: packageEntitlements,
     subscriptionActive: isSchoolSubscriptionActive(profile, data.created_at)
   };
 };
@@ -3564,9 +3564,14 @@ app.get('/api/system-owner/schools', async (request: Request, response: Response
       : 'Growth';
     const billingCycle = profile.billingCycle === 'yearly' ? 'yearly' : 'monthly';
     const monthlyFee = Number(profile.monthlyFee) || ({ Starter: 50000, Growth: 95000, Enterprise: 180000 }[packageName]);
-    const billedAmount = billingCycle === 'yearly'
-      ? Math.round(monthlyFee * 12 * 0.9)
-      : monthlyFee;
+    const schoolStatus = ['Active', 'Pending Approval', 'Trial', 'Expired', 'Suspended'].includes(statusValue)
+      ? statusValue
+      : 'Pending Approval';
+    const billedAmount = schoolStatus === 'Trial'
+      ? 0
+      : billingCycle === 'yearly'
+        ? Math.round(monthlyFee * 12 * 0.9)
+        : monthlyFee;
     const members = ownersBySchool.get(row.id) || [];
 
     return {
@@ -3577,10 +3582,11 @@ app.get('/api/system-owner/schools', async (request: Request, response: Response
       monthlyFee,
       billingCycle,
       billedAmount,
-      status: ['Active', 'Pending Approval', 'Trial', 'Expired', 'Suspended'].includes(statusValue)
-        ? statusValue
-        : 'Pending Approval',
+      status: schoolStatus,
       registeredOn: String(row.created_at).slice(0, 10),
+      trialEndsOn: typeof profile.trialEndsAt === 'string' ? profile.trialEndsAt.slice(0, 10) : undefined,
+      subscriptionEndsOn: typeof profile.subscriptionEndsAt === 'string' ? profile.subscriptionEndsAt : undefined,
+      subscriptionStatus: typeof profile.subscriptionStatus === 'string' ? profile.subscriptionStatus : undefined,
       contactName: typeof profile.headOfSchool === 'string' ? profile.headOfSchool : '',
       contactEmail: typeof profile.headEmail === 'string' ? profile.headEmail : '',
       assistantName: typeof profile.assistantName === 'string' ? profile.assistantName : '',
@@ -4981,7 +4987,7 @@ app.post('/api/whatsapp/send', async (request: Request, response: Response) => {
 
   const { data: school, error: schoolError } = await membership.client
     .from('schools')
-    .select('profile')
+    .select('profile, created_at')
     .eq('id', membership.schoolId)
     .maybeSingle();
   if (schoolError || !school) {
@@ -4989,9 +4995,9 @@ app.post('/api/whatsapp/send', async (request: Request, response: Response) => {
     return;
   }
   const schoolProfile = school.profile as { name?: unknown; packageName?: unknown } | null;
-  const packageName = normalizePackageName(schoolProfile?.packageName);
-  if (!getPackageEntitlements(packageName).entitlements.includes('whatsapp')) {
-    response.status(403).json({ error: 'WhatsApp messaging is only available in the Enterprise package.' });
+  const schoolEntitlements = getSchoolPackageEntitlements(schoolProfile, school.created_at);
+  if (!schoolEntitlements.entitlements.includes('whatsapp')) {
+    response.status(403).json({ error: 'WhatsApp messaging is not included in this school plan.' });
     return;
   }
   if (request.body?.consentConfirmed !== true) {
@@ -5007,6 +5013,12 @@ app.post('/api/whatsapp/send', async (request: Request, response: Response) => {
   }
   if (contacts.length === 0 || contacts.length > 100) {
     response.status(400).json({ error: 'Provide between 1 and 100 valid Tanzania contacts.' });
+    return;
+  }
+  if (schoolEntitlements.whatsappRecipientLimit !== null && contacts.length > schoolEntitlements.whatsappRecipientLimit) {
+    response.status(403).json({
+      error: `The trial WhatsApp preview supports up to ${schoolEntitlements.whatsappRecipientLimit} recipients per message.`
+    });
     return;
   }
 

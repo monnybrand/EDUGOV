@@ -5,7 +5,7 @@ import { Student } from '../../types';
 import { apiFetch } from '../../lib/api';
 import { getAcademicTerms } from '../../lib/schoolSettings';
 import { formatSmsProviderError } from '../../lib/smsProviderUi';
-import { hasEntitlement } from '../../lib/packages';
+import { hasSchoolEntitlement } from '../../lib/packages';
 
 type SmsHistoryEntry = {
   id: string;
@@ -38,8 +38,8 @@ export const SendSmsModal: React.FC<SendSmsModalProps> = ({ student, isOpen, onC
   const [retryingSmsId, setRetryingSmsId] = useState('');
   const addNotificationRef = useRef(addNotification);
   addNotificationRef.current = addNotification;
-  const smsAvailable = hasEntitlement(school?.packageName, 'sms');
-  const whatsappAvailable = hasEntitlement(school?.packageName, 'whatsapp');
+  const smsAvailable = hasSchoolEntitlement(school, school?.createdAt, 'sms');
+  const whatsappAvailable = hasSchoolEntitlement(school, school?.createdAt, 'whatsapp');
 
   const loadSmsHistory = useCallback(async () => {
     const schoolId = currentUser?.schoolId;

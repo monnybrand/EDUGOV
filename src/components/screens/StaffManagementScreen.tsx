@@ -22,7 +22,7 @@ import { useApp } from '../../context/AppContext';
 import { TeacherStaff } from '../../types';
 import { StaffDetailModal } from '../modals/StaffDetailModal';
 import { AddStaffModal } from '../modals/AddStaffModal';
-import { getPackageEntitlements } from '../../lib/packages';
+import { getSchoolPackageEntitlements } from '../../lib/packages';
 
 export const StaffManagementScreen: React.FC = () => {
   const { staff, school, t, addNotification } = useApp();
@@ -32,7 +32,7 @@ export const StaffManagementScreen: React.FC = () => {
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [selectedStaffMember, setSelectedStaffMember] = useState<TeacherStaff | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
-  const packageEntitlements = getPackageEntitlements(school.packageName);
+  const packageEntitlements = getSchoolPackageEntitlements(school, school.createdAt);
 
   const filteredStaff = (staff || []).filter(member => {
     if (!member) return false;

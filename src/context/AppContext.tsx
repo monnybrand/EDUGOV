@@ -30,7 +30,7 @@ import {
 } from '../data/initialData';
 import { supabase } from '../lib/supabase';
 import { apiFetch } from '../lib/api';
-import { hasEntitlement, isSchoolSubscriptionActive, normalizePackageName } from '../lib/packages';
+import { hasSchoolEntitlement, isSchoolSubscriptionActive, normalizePackageName, type Entitlement } from '../lib/packages';
 import { hasSystemOwnerRole, requiresPortalPasswordChange } from '../lib/platformAccess';
 import {
   ROLE_PERMISSIONS as SHARED_ROLE_PERMISSIONS,
@@ -438,8 +438,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (screen === 'attendance_tracking' && (role === 'student' || role === 'parent')) return true;
 
-    const packageName = normalizePackageName(schoolInfo.packageName);
-    let entitlementRequired: Parameters<typeof hasEntitlement>[1] | null = null;
+    let entitlementRequired: Entitlement | null = null;
     if (screen === 'attendance_tracking') entitlementRequired = 'attendance';
     if (screen === 'exam_marks_entry') entitlementRequired = 'examMarks';
     if (screen === 'ministry_reporting') entitlementRequired = 'advancedReporting';
@@ -449,7 +448,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (screen === 'academic_performance') entitlementRequired = 'basicReporting';
     if (screen === 'student_directory' || screen === 'student_profile' || screen === 'register_student') entitlementRequired = 'studentDirectory';
     if (screen === 'class_timetable' || screen === 'school_calendar') entitlementRequired = 'schoolPlanning';
-    return entitlementRequired ? hasEntitlement(packageName, entitlementRequired) : true;
+    return entitlementRequired
+      ? hasSchoolEntitlement(schoolInfo, schoolInfo.createdAt, entitlementRequired)
+      : true;
   };
 
   const getDefaultScreenForRole = (role?: UserRole): ScreenId => {
@@ -953,11 +954,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: true, needsEmailConfirmation: true };
     }
 
+    const trialEndsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
     const { error: bootstrapError } = await supabase.rpc('bootstrap_school', {
       p_school_id: schoolId.trim(),
       p_profile: {
         name: schoolName.trim(),
-        status: 'Active',
+        status: 'Trial',
+        subscriptionStatus: 'Trial',
+        trialStatus: 'active',
+        trialEndsAt,
         packageName: 'Starter'
       }
     });
@@ -984,8 +989,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       name: schoolName.trim(),
       packageName: 'Starter',
       createdAt: new Date().toISOString(),
-      trialEndsAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-      status: 'Active'
+      trialEndsAt,
+      trialStatus: 'active',
+      subscriptionStatus: 'Trial',
+      status: 'Trial'
     });
     resetNavigation('dashboard');
     return { success: true, needsEmailConfirmation: false };
@@ -1779,7 +1786,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!['owner', 'admin', 'academic_master'].includes(currentUser?.role || '')) {
       throw new Error('Only an owner, administrator, or academic master can edit school planning records.');
     }
-    if (!hasEntitlement(school.packageName, 'schoolPlanning')) {
+    if (!hasSchoolEntitlement(school, school.createdAt, 'schoolPlanning')) {
       throw new Error('Timetables and the school calendar are available on Growth and Enterprise plans.');
     }
   };

@@ -53,6 +53,12 @@ request ID. It does not store request bodies, passwords, tokens, or stack
 traces. Keep Render server logs enabled to correlate an event's request ID with
 the underlying platform diagnostic details.
 
+Apply `202612310004_trial_preview_and_access.sql` before deploying the trial
+onboarding change. It marks new registrations as a 30-day free trial and
+enforces capped preview entitlements and seat limits. The System Owner's
+monthly revenue metric counts active subscriptions with confirmed paid records
+only; yearly payments are normalized to monthly recurring revenue.
+
 ## 3. Cloudflare Images
 
 Create an API token restricted to **Account / Cloudflare Images / Edit**. The

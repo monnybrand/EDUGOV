@@ -36,7 +36,7 @@ import {
 } from 'recharts';
 import { useApp } from '../../context/AppContext';
 import { SendSmsModal } from '../modals/SendSmsModal';
-import { hasEntitlement } from '../../lib/packages';
+import { hasSchoolEntitlement } from '../../lib/packages';
 import { getSchoolClassLevelOptions, getTeacherAssignmentScope, matchesTeacherScope } from '../../lib/teacherAssignments';
 import { summarizeStudentAttendance } from '../../lib/attendance';
 import { apiFetch } from '../../lib/api';
@@ -487,7 +487,7 @@ export const StudentProfileScreen: React.FC = () => {
           >
             {t('Issue / Reset Portal Access', 'Weka / Badilisha Taarifa za Portal')}
           </button>}
-          {canManageStudentPortal && hasEntitlement(school.packageName, 'sms') && <button
+          {canManageStudentPortal && hasSchoolEntitlement(school, school.createdAt, 'sms') && <button
             type="button"
             disabled={!student.guardianPhone.trim() || isSendingPortalCredentials}
             onClick={() => setShowPortalSmsForm(true)}
@@ -496,7 +496,7 @@ export const StudentProfileScreen: React.FC = () => {
             <MessageSquare className="mr-1 inline h-4 w-4" />
             {t('Reset & SMS Login', 'Weka upya na tuma SMS')}
           </button>}
-          {hasEntitlement(school.packageName, 'sms') && !isTeacher && !isPortalUser && <button
+          {hasSchoolEntitlement(school, school.createdAt, 'sms') && !isTeacher && !isPortalUser && <button
             onClick={() => setShowSmsModal(true)}
             className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold shadow-xs flex items-center space-x-1.5 transition-colors"
           >

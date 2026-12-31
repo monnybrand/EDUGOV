@@ -18,7 +18,7 @@ import { useApp } from '../../context/AppContext';
 import { Invoice } from '../../types';
 import { apiFetch } from '../../lib/api';
 import { getAcademicTerms } from '../../lib/schoolSettings';
-import { hasEntitlement } from '../../lib/packages';
+import { hasSchoolEntitlement } from '../../lib/packages';
 
 export const InvoicingScreen: React.FC = () => {
   const {
@@ -36,7 +36,7 @@ export const InvoicingScreen: React.FC = () => {
   } = useApp();
   const isStudentPortalUser = currentUser?.role === 'student' || currentUser?.role === 'parent';
   const canManageInvoices = ['owner', 'admin', 'bursar'].includes(currentUser?.role || '');
-  const canPayOnline = hasEntitlement(school.packageName, 'onlinePayments');
+  const canPayOnline = hasSchoolEntitlement(school, school.createdAt, 'onlinePayments');
   const portalStudentId = isStudentPortalUser ? currentUser?.studentId || '' : '';
   const academicTerms = getAcademicTerms(school.academicTerms);
   const currentYear = new Date().getFullYear();

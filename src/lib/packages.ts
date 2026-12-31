@@ -104,6 +104,7 @@ export interface PackageEntitlements {
   adminSeats: number | null;
   staffSeats: number | null;
   smsQuota: number | null;
+  whatsappRecipientLimit: number | null;
 }
 
 export const PACKAGE_ENTITLEMENTS: Record<PackageName, PackageEntitlements> = {
@@ -112,22 +113,37 @@ export const PACKAGE_ENTITLEMENTS: Record<PackageName, PackageEntitlements> = {
     entitlements: ['studentDirectory', 'feeTracking', 'manualPayments', 'basicReporting'],
     adminSeats: 1,
     staffSeats: 50,
-    smsQuota: null
+    smsQuota: null,
+    whatsappRecipientLimit: null
   },
   Growth: {
     name: 'Growth',
     entitlements: ['studentDirectory', 'feeTracking', 'manualPayments', 'basicReporting', 'attendance', 'examMarks', 'sms', 'onlinePayments', 'advancedReporting', 'schoolPlanning'],
     adminSeats: 3,
     staffSeats: 200,
-    smsQuota: 500
+    smsQuota: 500,
+    whatsappRecipientLimit: null
   },
   Enterprise: {
     name: 'Enterprise',
     entitlements: ['studentDirectory', 'feeTracking', 'manualPayments', 'basicReporting', 'attendance', 'examMarks', 'sms', 'whatsapp', 'onlinePayments', 'advancedReporting', 'schoolPlanning'],
     adminSeats: null,
     staffSeats: null,
-    smsQuota: null
+    smsQuota: null,
+    whatsappRecipientLimit: null
   }
+};
+
+const TRIAL_PREVIEW_ENTITLEMENTS: PackageEntitlements = {
+  name: 'Starter',
+  entitlements: [
+    'studentDirectory', 'feeTracking', 'manualPayments', 'basicReporting',
+    'attendance', 'examMarks', 'sms', 'whatsapp', 'advancedReporting', 'schoolPlanning'
+  ],
+  adminSeats: 2,
+  staffSeats: 50,
+  smsQuota: 50,
+  whatsappRecipientLimit: 5
 };
 
 export const normalizePackageName = (value: unknown): PackageName => {
@@ -142,6 +158,91 @@ export const getPackageEntitlements = (value: unknown): PackageEntitlements =>
 
 export const hasEntitlement = (packageName: unknown, entitlement: Entitlement): boolean =>
   getPackageEntitlements(packageName).entitlements.includes(entitlement);
+
+export const isSchoolTrialActive = (
+  profile: unknown,
+  createdAt: unknown,
+  now: Date = new Date()
+): boolean => {
+  const schoolProfile = profile && typeof profile === 'object' && !Array.isArray(profile)
+    ? profile as Record<string, unknown>
+    : {};
+  const activatedAt = typeof schoolProfile.subscriptionActivatedAt === 'string'
+    ? schoolProfile.subscriptionActivatedAt.trim()
+    : '';
+  const status = typeof schoolProfile.status === 'string' ? schoolProfile.status.trim().toLowerCase() : '';
+  const subscriptionStatus = typeof schoolProfile.subscriptionStatus === 'string'
+    ? schoolProfile.subscriptionStatus.trim().toLowerCase()
+    : status;
+  return !activatedAt
+    && status === 'trial'
+    && subscriptionStatus === 'trial'
+    && isSchoolSubscriptionActive(schoolProfile, createdAt, now);
+};
+
+export const getSchoolPackageEntitlements = (
+  profile: unknown,
+  createdAt: unknown,
+  now: Date = new Date()
+): PackageEntitlements => isSchoolTrialActive(profile, createdAt, now)
+  ? TRIAL_PREVIEW_ENTITLEMENTS
+  : getPackageEntitlements(
+      profile && typeof profile === 'object' && !Array.isArray(profile)
+        ? (profile as Record<string, unknown>).packageName
+        : undefined
+    );
+
+export const hasSchoolEntitlement = (
+  profile: unknown,
+  createdAt: unknown,
+  entitlement: Entitlement,
+  now: Date = new Date()
+): boolean => getSchoolPackageEntitlements(profile, createdAt, now).entitlements.includes(entitlement);
+
+export type RevenueSchool = {
+  id: string;
+  status: string;
+  subscriptionStatus?: string;
+  subscriptionEndsOn?: string;
+};
+
+export type RevenuePayment = {
+  schoolId: string;
+  billingCycle: string;
+  amount: number;
+  status: string;
+  createdAt: string;
+  paidAt?: string;
+};
+
+export const calculatePaidMonthlyRecurringRevenue = (
+  schools: RevenueSchool[],
+  payments: RevenuePayment[],
+  now: Date = new Date()
+): number => {
+  const latestPaidPaymentBySchool = new Map<string, { payment: RevenuePayment; paidAt: number }>();
+  for (const payment of payments) {
+    if (payment.status !== 'paid' || !Number.isFinite(payment.amount) || payment.amount <= 0) continue;
+    const paidAt = Date.parse(payment.paidAt || payment.createdAt);
+    if (!Number.isFinite(paidAt) || paidAt > now.getTime()) continue;
+    const latest = latestPaidPaymentBySchool.get(payment.schoolId);
+    if (!latest || paidAt > latest.paidAt) {
+      latestPaidPaymentBySchool.set(payment.schoolId, { payment, paidAt });
+    }
+  }
+
+  return Math.round(schools.reduce((total, school) => {
+    if (school.status.toLowerCase() !== 'active'
+      || (school.subscriptionStatus && school.subscriptionStatus.toLowerCase() !== 'active')) return total;
+    const subscriptionEndsAt = typeof school.subscriptionEndsOn === 'string'
+      ? Date.parse(school.subscriptionEndsOn)
+      : Number.NaN;
+    if (!Number.isFinite(subscriptionEndsAt) || subscriptionEndsAt <= now.getTime()) return total;
+    const payment = latestPaidPaymentBySchool.get(school.id)?.payment;
+    if (!payment) return total;
+    return total + (payment.billingCycle === 'yearly' ? payment.amount / 12 : payment.amount);
+  }, 0));
+};
 
 export const isSchoolSubscriptionActive = (
   profile: unknown,
