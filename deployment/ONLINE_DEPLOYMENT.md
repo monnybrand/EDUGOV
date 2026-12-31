@@ -24,6 +24,7 @@ API on the same public domain. Set these Render environment variables:
 
 ```text
 NODE_ENV=production
+FRONTEND_ORIGIN=https://your-render-service.onrender.com
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_key
 CLOUDFLARE_ACCOUNT_ID=your_cloudflare_account_id
@@ -38,6 +39,10 @@ services are enabled. Do not set `SIMS_DATABASE_PATH` in production: Render's
 local filesystem is not a durable primary database. `VITE_` variables are
 public browser configuration; never expose the Supabase service-role key or the
 Cloudflare Images token.
+
+For administrator password recovery, configure Supabase Auth email delivery
+and add `https://your-render-service.onrender.com/?password_recovery=1` to the
+project's allowed redirect URLs.
 
 ## 3. Cloudflare Images
 

@@ -219,6 +219,12 @@ details configured by the System Owner. The public support page reads these
 details through the application server; the table has RLS enabled without user
 policies and is accessible through the server's service role only.
 
+System Owner school-account password recovery sends a Supabase Auth recovery
+email to a school owner/admin account linked by membership. Configure Supabase Auth email
+delivery and set `FRONTEND_ORIGIN` to the app URL; add its
+`/?password_recovery=1` URL to Supabase's allowed redirect URLs. The recipient
+sets the password after opening the recovery link.
+
 The school subject checklist is stored in `schools.profile.availableSubjects`.
 The academic-write endpoint validates marks against the current offered-subject
 list and writes a school-scoped audit event alongside each successful academic

@@ -3393,6 +3393,164 @@ app.get('/api/system-owner/schools', async (request: Request, response: Response
   response.json({ schools });
 });
 
+app.get('/api/system-owner/schools/:schoolId/administrators', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to view school administrator accounts.' });
+    return;
+  }
+  if (!isSystemOwner(user)) {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
+
+  const client = adminSupabaseClient();
+  if (!client) {
+    response.status(503).json({ error: 'Supabase is not configured.' });
+    return;
+  }
+
+  const schoolId = request.params.schoolId.trim();
+  const { data: school, error: schoolError } = await client
+    .from('schools')
+    .select('id')
+    .eq('id', schoolId)
+    .maybeSingle();
+  if (schoolError) {
+    response.status(502).json({ error: 'The school account could not be verified.' });
+    return;
+  }
+  if (!school) {
+    response.status(404).json({ error: 'School account not found.' });
+    return;
+  }
+
+  const { data: members, error: membersError } = await client
+    .from('school_members')
+    .select('auth_user_id, role')
+    .eq('school_id', schoolId)
+    .in('role', ['owner', 'admin']);
+  if (membersError) {
+    response.status(502).json({ error: 'School administrator accounts could not be loaded.' });
+    return;
+  }
+
+  const administrators: { id: string; email: string; name: string; role: 'owner' | 'admin' }[] = [];
+  for (const member of members || []) {
+    const { data: account, error: accountError } = await client.auth.admin.getUserById(member.auth_user_id);
+    if (accountError) {
+      response.status(502).json({ error: 'A school administrator account could not be verified.' });
+      return;
+    }
+    if (!account.user || hasSystemOwnerRole(account.user.app_metadata) || !account.user.email) continue;
+    administrators.push({
+      id: account.user.id,
+      email: account.user.email,
+      name: typeof account.user.user_metadata?.full_name === 'string'
+        ? account.user.user_metadata.full_name
+        : account.user.email.split('@')[0],
+      role: member.role as 'owner' | 'admin'
+    });
+  }
+
+  response.json({ administrators });
+});
+
+app.post('/api/system-owner/schools/:schoolId/admin-password-reset', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to reset a school administrator password.' });
+    return;
+  }
+  if (!isSystemOwner(user)) {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
+
+  const client = adminSupabaseClient();
+  if (!client) {
+    response.status(503).json({ error: 'Supabase is not configured.' });
+    return;
+  }
+
+  const schoolId = request.params.schoolId.trim();
+  const adminUserId = typeof request.body?.adminUserId === 'string' ? request.body.adminUserId.trim() : '';
+  if (!schoolId || !adminUserId) {
+    response.status(400).json({ error: 'Choose a school administrator account to reset.' });
+    return;
+  }
+
+  const { data: membership, error: membershipError } = await client
+    .from('school_members')
+    .select('role')
+    .eq('school_id', schoolId)
+    .eq('auth_user_id', adminUserId)
+    .in('role', ['owner', 'admin'])
+    .maybeSingle();
+  if (membershipError) {
+    response.status(502).json({ error: 'The selected administrator could not be verified.' });
+    return;
+  }
+  if (!membership) {
+    response.status(404).json({ error: 'The selected account is not an administrator of this school.' });
+    return;
+  }
+
+  const { data: targetAccount, error: targetAccountError } = await client.auth.admin.getUserById(adminUserId);
+  if (targetAccountError || !targetAccount.user) {
+    response.status(502).json({ error: 'The selected administrator account could not be loaded.' });
+    return;
+  }
+  if (hasSystemOwnerRole(targetAccount.user.app_metadata)) {
+    response.status(403).json({ error: 'System Owner accounts cannot be reset as school administrators.' });
+    return;
+  }
+  if (!targetAccount.user.email) {
+    response.status(409).json({ error: 'The selected administrator has no email address for password recovery.' });
+    return;
+  }
+
+  if (!supabaseUrl || !supabasePublishableKey) {
+    response.status(503).json({ error: 'Supabase password recovery is not configured.' });
+    return;
+  }
+  if (!frontendOrigin) {
+    response.status(503).json({ error: 'Set FRONTEND_ORIGIN before sending administrator recovery links.' });
+    return;
+  }
+  const recoveryClient = createClient(supabaseUrl, supabasePublishableKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+  let redirectTo: string;
+  try {
+    redirectTo = new URL('/?password_recovery=1', frontendOrigin).toString();
+  } catch {
+    response.status(503).json({ error: 'FRONTEND_ORIGIN must be a valid application URL to send password recovery links.' });
+    return;
+  }
+  const { error: recoveryError } = await recoveryClient.auth.resetPasswordForEmail(
+    targetAccount.user.email,
+    { redirectTo }
+  );
+  if (recoveryError) {
+    response.status(502).json({ error: 'The recovery email could not be sent. Check Supabase Auth email delivery and the allowed redirect URL.' });
+    return;
+  }
+
+  let auditWarning: string | undefined;
+  try {
+    await recordPlatformAudit(
+      { id: user.id, email: user.email },
+      'School administrator password recovery requested',
+      `Recovery email requested for ${membership.role} account ${adminUserId} at school ${schoolId}.`
+    );
+  } catch (error) {
+    auditWarning = error instanceof Error ? error.message : 'The password reset audit event could not be saved.';
+  }
+
+  response.json({ success: true, email: targetAccount.user.email, auditWarning });
+});
+
 app.put('/api/system-owner/schools/:schoolId', async (request: Request, response: Response) => {
   const user = await authenticatedUser(request);
   if (!user) {
@@ -3509,37 +3667,6 @@ app.post('/api/payments/confirm', async (request: Request, response: Response) =
   } catch (error) {
     response.status(502).json({ error: error instanceof Error ? error.message : 'Payment could not be confirmed.' });
   }
-});
-
-const resetTokens = new Map<string, { tokenHash: string; expiresAt: number }>();
-
-app.post('/api/auth/password-reset/request', (request: Request, response: Response) => {
-  const email = typeof request.body?.email === 'string' ? request.body.email.trim().toLowerCase() : '';
-  if (!email || !email.includes('@')) {
-    response.status(400).json({ error: 'A valid email is required.' });
-    return;
-  }
-  const rawToken = crypto.randomBytes(24).toString('hex');
-  resetTokens.set(email, { tokenHash: crypto.createHash('sha256').update(rawToken).digest('hex'), expiresAt: Date.now() + 15 * 60_000 });
-  response.status(202).json({ message: 'Reset request accepted.', token: process.env.NODE_ENV === 'development' ? rawToken : undefined });
-});
-
-app.post('/api/auth/password-reset/complete', (request: Request, response: Response) => {
-  const email = typeof request.body?.email === 'string' ? request.body.email.trim().toLowerCase() : '';
-  const token = typeof request.body?.token === 'string' ? request.body.token.trim() : '';
-  const newPassword = typeof request.body?.newPassword === 'string' ? request.body.newPassword : '';
-  const reset = resetTokens.get(email);
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  if (!reset || reset.expiresAt < Date.now() || reset.tokenHash.length !== tokenHash.length || !crypto.timingSafeEqual(Buffer.from(reset.tokenHash), Buffer.from(tokenHash))) {
-    response.status(400).json({ error: 'The reset token is invalid or expired.' });
-    return;
-  }
-  if (newPassword.length < 10) {
-    response.status(400).json({ error: 'Password must be at least 10 characters.' });
-    return;
-  }
-  resetTokens.delete(email);
-  response.status(204).send();
 });
 
 app.get('/api/subscriptions/reminders', async (request, response) => {

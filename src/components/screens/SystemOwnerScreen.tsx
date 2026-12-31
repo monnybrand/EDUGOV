@@ -33,6 +33,13 @@ type OwnerSchool = {
   assistantEmail?: string;
 };
 
+type OwnerAdministrator = {
+  id: string;
+  email: string;
+  name: string;
+  role: 'owner' | 'admin';
+};
+
 type OwnerPayment = {
   id: string;
   schoolId: string;
@@ -197,6 +204,10 @@ export const SystemOwnerScreen: React.FC = () => {
   const [gatewayTesting, setGatewayTesting] = useState<'payment' | 'sms' | 'whatsapp' | null>(null);
   const [editingSchoolId, setEditingSchoolId] = useState<string | null>(null);
   const [schoolSaving, setSchoolSaving] = useState(false);
+  const [adminRecoverySending, setAdminRecoverySending] = useState(false);
+  const [schoolAdministrators, setSchoolAdministrators] = useState<OwnerAdministrator[]>([]);
+  const [schoolAdministratorsLoading, setSchoolAdministratorsLoading] = useState(false);
+  const [schoolAdministratorsError, setSchoolAdministratorsError] = useState('');
     const [schoolQuery, setSchoolQuery] = useState('');
     const [schoolStatusFilter, setSchoolStatusFilter] = useState<'All' | OwnerSchool['status']>('All');
   const [schoolEdit, setSchoolEdit] = useState({
@@ -207,7 +218,7 @@ export const SystemOwnerScreen: React.FC = () => {
     contactEmail: '',
     assistantName: '',
     assistantEmail: '',
-    newPassword: ''
+    administratorId: ''
   });
   const [form, setForm] = useState({
     name: '',
@@ -399,6 +410,45 @@ export const SystemOwnerScreen: React.FC = () => {
       })
       .finally(() => setSchoolsLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (!editingSchoolId) {
+      setSchoolAdministrators([]);
+      setSchoolAdministratorsError('');
+      setSchoolAdministratorsLoading(false);
+      return;
+    }
+
+    let active = true;
+    setSchoolAdministrators([]);
+    setSchoolAdministratorsError('');
+    setSchoolAdministratorsLoading(true);
+    apiFetch(`/api/system-owner/schools/${encodeURIComponent(editingSchoolId)}/administrators`)
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'School administrator accounts could not be loaded.');
+        return data as { administrators?: unknown };
+      })
+      .then(data => {
+        const administrators = Array.isArray(data.administrators)
+          ? data.administrators as OwnerAdministrator[]
+          : [];
+        if (!active) return;
+        setSchoolAdministrators(administrators);
+        const preferred = administrators.find(account => account.role === 'owner') || administrators[0];
+        setSchoolEdit(previous => ({ ...previous, administratorId: preferred?.id || '' }));
+      })
+      .catch(error => {
+        if (active) setSchoolAdministratorsError(error instanceof Error ? error.message : 'School administrator accounts could not be loaded.');
+      })
+      .finally(() => {
+        if (active) setSchoolAdministratorsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [editingSchoolId]);
 
   const paymentTotals = useMemo(() => ({
     pending: ownerPayments.filter(payment => payment.status === 'pending').length,
@@ -614,6 +664,10 @@ export const SystemOwnerScreen: React.FC = () => {
   };
 
   const startEditingSchool = (school: OwnerSchool) => {
+    const sameSchoolAlreadyOpen = editingSchoolId === school.id;
+    const preferredAdministrator = sameSchoolAlreadyOpen
+      ? schoolAdministrators.find(account => account.role === 'owner') || schoolAdministrators[0]
+      : undefined;
     setEditingSchoolId(school.id);
     setSchoolEdit({
       packageName: school.packageName,
@@ -623,8 +677,58 @@ export const SystemOwnerScreen: React.FC = () => {
       contactEmail: school.contactEmail,
       assistantName: school.assistantName || '',
       assistantEmail: school.assistantEmail || '',
-      newPassword: ''
+      administratorId: preferredAdministrator?.id || ''
     });
+  };
+
+  const closeSchoolEditor = () => {
+    setEditingSchoolId(null);
+    setSchoolEdit(previous => ({ ...previous, administratorId: '' }));
+  };
+
+  const sendSchoolAdministratorPasswordRecovery = async () => {
+    if (!editingSchoolId) return;
+    const administrator = schoolAdministrators.find(account => account.id === schoolEdit.administratorId);
+    if (!administrator || schoolAdministratorsLoading) {
+      addNotification({ title: 'Choose a school administrator', message: 'Select the administrator account whose password you need to reset.', type: 'warning' });
+      return;
+    }
+    if (!window.confirm(`Send a password recovery link to ${administrator.email}? They will need access to that email account to set a new password.`)) return;
+
+    setAdminRecoverySending(true);
+    try {
+      const response = await apiFetch(`/api/system-owner/schools/${encodeURIComponent(editingSchoolId)}/admin-password-reset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          adminUserId: administrator.id
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success) throw new Error(data.error || 'The administrator recovery email could not be sent.');
+      addNotification({
+        title: 'Password recovery email sent',
+        message: data.auditWarning
+          ? `Recovery instructions were sent to ${administrator.email}. ${data.auditWarning}`
+          : `Recovery instructions were sent to ${administrator.email}. The administrator can use the link to set a new password.`,
+        type: data.auditWarning ? 'warning' : 'success'
+      });
+      void refreshPlatformAudit().catch(error => {
+        addNotification({
+          title: 'Audit trail unavailable',
+          message: error instanceof Error ? error.message : 'The platform audit trail could not be refreshed.',
+          type: 'warning'
+        });
+      });
+    } catch (error) {
+      addNotification({
+        title: 'Recovery email was not sent',
+        message: error instanceof Error ? error.message : 'The administrator recovery email could not be sent.',
+        type: 'error'
+      });
+    } finally {
+      setAdminRecoverySending(false);
+    }
   };
 
   const saveSchoolEdit = async () => {
@@ -673,7 +777,7 @@ export const SystemOwnerScreen: React.FC = () => {
       } else {
         addNotification({ title: 'School updated', message: 'Package, assistant, contacts, and account settings were saved.', type: 'success' });
       }
-      setEditingSchoolId(null);
+      closeSchoolEditor();
       void refreshPlatformAudit().catch(() => {
         addNotification({ title: 'Audit view needs refresh', message: 'School changes were saved, but the platform audit list could not be refreshed.', type: 'warning' });
       });
@@ -1602,7 +1706,7 @@ export const SystemOwnerScreen: React.FC = () => {
             <div className="border-t border-slate-200 bg-slate-50 p-5">
               <div className="flex items-center justify-between gap-3 mb-4">
                 <div><h3 className="text-base font-bold text-slate-900">Edit school account</h3><p className="text-[11px] text-slate-500">Update access, contacts, package, and assistant details.</p></div>
-                <button type="button" onClick={() => setEditingSchoolId(null)} className="p-1.5 rounded-lg text-slate-500 hover:bg-white"><X className="w-4 h-4" /></button>
+                <button type="button" onClick={closeSchoolEditor} disabled={adminRecoverySending || schoolSaving} className="p-1.5 rounded-lg text-slate-500 hover:bg-white disabled:opacity-50"><X className="w-4 h-4" /></button>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 <label className="font-semibold text-slate-700">Package<select value={schoolEdit.packageName} onChange={event => setSchoolEdit({ ...schoolEdit, packageName: event.target.value as OwnerSchool['packageName'] })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal">{packagePlans.map(plan => <option key={plan.name} value={plan.name}>{plan.displayName}</option>)}</select></label>
@@ -1612,9 +1716,35 @@ export const SystemOwnerScreen: React.FC = () => {
                 <label className="font-semibold text-slate-700">Primary email<input type="email" value={schoolEdit.contactEmail} onChange={event => setSchoolEdit({ ...schoolEdit, contactEmail: event.target.value })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
                 <label className="font-semibold text-slate-700">Assistant name<input value={schoolEdit.assistantName} onChange={event => setSchoolEdit({ ...schoolEdit, assistantName: event.target.value })} placeholder="Optional assistant" className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
                 <label className="font-semibold text-slate-700">Assistant email<input type="email" value={schoolEdit.assistantEmail} onChange={event => setSchoolEdit({ ...schoolEdit, assistantEmail: event.target.value })} placeholder="assistant@school.ac.tz" className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
-                <label className="font-semibold text-slate-700">Reset admin password<input type="password" value={schoolEdit.newPassword} onChange={event => setSchoolEdit({ ...schoolEdit, newPassword: event.target.value })} placeholder="Leave blank to keep current password" className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /><span className="block mt-1 text-[10px] font-normal text-slate-500">The password is never displayed or logged.</span></label>
+                <label className="font-semibold text-slate-700">Administrator account
+                  <select
+                    value={schoolEdit.administratorId}
+                    onChange={event => setSchoolEdit({ ...schoolEdit, administratorId: event.target.value })}
+                    disabled={schoolAdministratorsLoading || schoolAdministrators.length === 0}
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 font-normal disabled:opacity-60"
+                  >
+                    {schoolAdministratorsLoading && <option value="">Loading administrators...</option>}
+                    {!schoolAdministratorsLoading && schoolAdministrators.length === 0 && <option value="">No administrator accounts found</option>}
+                    {schoolAdministrators.map(account => (
+                      <option key={account.id} value={account.id}>{account.name} ({account.email}) - {account.role}</option>
+                    ))}
+                  </select>
+                </label>
+                {schoolAdministratorsError && <p role="alert" className="md:col-span-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">{schoolAdministratorsError}</p>}
+                <div className="md:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                  <p className="mb-3 text-xs text-amber-900">A recovery email will be sent to the selected administrator. They will choose a new password from the email link; TSMS will not see or store their new password.</p>
+                  <button
+                    type="button"
+                    onClick={() => void sendSchoolAdministratorPasswordRecovery()}
+                    disabled={adminRecoverySending || schoolSaving || schoolAdministratorsLoading || !schoolEdit.administratorId}
+                    className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <KeyRound className="h-4 w-4" />
+                    {adminRecoverySending ? 'Sending recovery email...' : 'Send password recovery email'}
+                  </button>
+                </div>
               </div>
-              <div className="mt-4 flex justify-end"><button type="button" onClick={saveSchoolEdit} disabled={schoolSaving || packagePlansLoading || Boolean(packagePlansError)} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold"><Save className="w-4 h-4" /> {schoolSaving ? 'Saving...' : 'Save school changes'}</button></div>
+              <div className="mt-4 flex justify-end"><button type="button" onClick={saveSchoolEdit} disabled={schoolSaving || adminRecoverySending || packagePlansLoading || Boolean(packagePlansError)} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold"><Save className="w-4 h-4" /> {schoolSaving ? 'Saving...' : 'Save school changes'}</button></div>
             </div>
           )}
         </div>

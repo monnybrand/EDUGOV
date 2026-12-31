@@ -85,6 +85,8 @@ interface AppContextType {
   authInitializing: boolean;
   authRestoreError: string;
   mustChangePortalPassword: boolean;
+  passwordRecoveryMode: boolean;
+  setPasswordRecoveryMode: (enabled: boolean) => void;
   databaseStatus: 'connecting' | 'connected' | 'unavailable';
   enterLocalWorkspace: () => void;
   setCurrentUser: (user: User | null) => void;
@@ -211,6 +213,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authInitializing, setAuthInitializing] = useState(Boolean(supabase));
   const [authRestoreError, setAuthRestoreError] = useState('');
   const [mustChangePortalPassword, setMustChangePortalPassword] = useState(false);
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
+  const passwordRecoveryPending = useRef(false);
   const sessionRestoreStarted = useRef(false);
   const [databaseStatus, setDatabaseStatus] = useState<'connecting' | 'connected' | 'unavailable'>('connecting');
   const [databaseLoaded, setDatabaseLoaded] = useState(false);
@@ -229,6 +233,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [libraryLoans, setLibraryLoans] = useState<LibraryLoan[]>([]);
   const [timetableEntries, setTimetableEntries] = useState<TimetableEntry[]>([]);
   const [schoolCalendarEvents, setSchoolCalendarEvents] = useState<SchoolCalendarEvent[]>([]);
+
+  const updatePasswordRecoveryMode = (enabled: boolean) => {
+    passwordRecoveryPending.current = enabled;
+    setPasswordRecoveryMode(enabled);
+  };
   const [activeReceipt, setActiveReceipt] = useState<PaymentTransaction | null>(null);
   const [activeReportCardStudent, setActiveReportCardStudent] = useState<Student | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
@@ -1024,10 +1033,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!supabase || sessionRestoreStarted.current) return;
     sessionRestoreStarted.current = true;
 
+    const recoveryQuery = new URLSearchParams(window.location.search);
+    const recoveryHash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    if (recoveryQuery.get('password_recovery') === '1' || recoveryHash.get('type') === 'recovery') {
+      updatePasswordRecoveryMode(true);
+    }
+
+    const { data: authSubscription } = supabase.auth.onAuthStateChange(event => {
+      if (event === 'PASSWORD_RECOVERY') {
+        updatePasswordRecoveryMode(true);
+        resetNavigation('login');
+        setAuthInitializing(false);
+      }
+    });
+
     void (async () => {
       try {
+        if (passwordRecoveryPending.current) return;
         const { data, error } = await supabase.auth.getSession();
         if (error) throw error;
+        if (passwordRecoveryPending.current) return;
         if (!data.session?.user) {
           setAuthRestoreError('');
           return;
@@ -1053,6 +1078,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAuthInitializing(false);
       }
     })();
+
+    return () => authSubscription.subscription.unsubscribe();
   }, []);
 
   const t = (enText: string, swText: string) => {
@@ -1837,6 +1864,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       authInitializing,
       authRestoreError,
       mustChangePortalPassword,
+      passwordRecoveryMode,
+      setPasswordRecoveryMode: updatePasswordRecoveryMode,
       databaseStatus,
       enterLocalWorkspace,
       setCurrentUser,

@@ -17,9 +17,10 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
+import { supabase } from '../../lib/supabase';
 
 export const LoginScreen: React.FC = () => {
-  const { loginWithEmail, signUpSchoolOwner, navigateTo, t, addNotification, authRestoreError, mustChangePortalPassword } = useApp();
+  const { loginWithEmail, signUpSchoolOwner, navigateTo, t, addNotification, authRestoreError, mustChangePortalPassword, passwordRecoveryMode, setPasswordRecoveryMode } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -37,8 +38,86 @@ export const LoginScreen: React.FC = () => {
     setMustChangePassword(mustChangePortalPassword);
   }, [mustChangePortalPassword]);
 
+  useEffect(() => {
+    if (!passwordRecoveryMode || !supabase) return;
+    let active = true;
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) {
+        addNotification({ title: 'Recovery session unavailable', message: error.message, type: 'error' });
+        return;
+      }
+      if (data.session?.user.email) setEmail(data.session.user.email);
+      else addNotification({
+        title: 'Recovery link is invalid or expired',
+        message: 'Request another password recovery email and open the newest link.',
+        type: 'error'
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [passwordRecoveryMode]);
+
+  const cancelPasswordRecovery = async () => {
+    if (supabase) {
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
+      if (error) {
+        addNotification({ title: 'Could not leave password recovery', message: error.message, type: 'error' });
+        return;
+      }
+    }
+    setPasswordRecoveryMode(false);
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+    setNewPassword('');
+    setConfirmNewPassword('');
+  };
+
   const handleChangePassword = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (passwordRecoveryMode) {
+      if (newPassword.length < 12 || newPassword.length > 128) {
+        addNotification({ title: t('Password too short', 'Nenosiri ni fupi'), message: t('Use 12 to 128 characters.', 'Tumia herufi 12 hadi 128.'), type: 'warning' });
+        return;
+      }
+      if (newPassword !== confirmNewPassword) {
+        addNotification({ title: t('Passwords do not match', 'Nenosiri hazifanani'), message: t('Re-enter the new password.', 'Weka tena nenosiri jipya.'), type: 'warning' });
+        return;
+      }
+      if (!supabase) {
+        addNotification({ title: 'Password recovery unavailable', message: 'Authentication is not configured.', type: 'error' });
+        return;
+      }
+
+      setIsSubmitting(true);
+      try {
+        const { error } = await supabase.auth.updateUser({ password: newPassword });
+        if (error) throw error;
+        const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
+        setPasswordRecoveryMode(false);
+        window.history.replaceState(window.history.state, '', window.location.pathname);
+        setPassword('');
+        setNewPassword('');
+        setConfirmNewPassword('');
+        addNotification({
+          title: t('Password updated', 'Nenosiri limesasishwa'),
+          message: signOutError
+            ? t('Your password was updated. Sign in again to continue.', 'Nenosiri limesasishwa. Ingia tena ili kuendelea.')
+            : t('Your password was updated. Sign in with your new password.', 'Nenosiri limesasishwa. Ingia kwa kutumia nenosiri jipya.'),
+          type: signOutError ? 'warning' : 'success'
+        });
+      } catch (error) {
+        addNotification({
+          title: t('Password change failed', 'Kubadilisha nenosiri kumeshindikana'),
+          message: error instanceof Error ? error.message : t('Could not update the password.', 'Haikuwezekana kubadilisha nenosiri.'),
+          type: 'error'
+        });
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     if (newPassword.length < 8) {
       addNotification({ title: t('Password too short', 'Nenosiri ni fupi'), message: t('Use at least 8 characters.', 'Tumia herufi angalau 8.'), type: 'warning' });
       return;
@@ -96,22 +175,41 @@ export const LoginScreen: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (passwordRecoveryMode) {
+      await handleChangePassword(e);
+      return;
+    }
     if (mustChangePassword) return;
     if (!email.trim()) return;
 
     setIsSubmitting(true);
     try {
       if (isPasswordReset) {
-        const looksLikeEmail = email.trim().includes('@');
-        addNotification({
-          title: looksLikeEmail
-            ? t('Password reset unavailable', 'Kurejesha nenosiri hakupatikani')
-            : t('Enter a valid email', 'Weka barua pepe sahihi'),
-          message: looksLikeEmail
-            ? t('Email delivery is not configured in this demo. Please contact your school administrator.', 'Huduma ya barua pepe haijawekwa. Wasiliana na msimamizi wa shule.')
-            : t('Enter the email address provided by your school administrator.', 'Weka barua pepe uliyopewa na msimamizi wa shule.'),
-          type: looksLikeEmail ? 'warning' : 'error'
-        });
+        if (!email.trim().includes('@')) {
+          addNotification({ title: t('Enter a valid email', 'Weka barua pepe sahihi'), message: t('Enter the email address for your account.', 'Weka barua pepe ya akaunti yako.'), type: 'error' });
+          return;
+        }
+        if (!supabase) {
+          addNotification({ title: 'Password recovery unavailable', message: 'Authentication is not configured.', type: 'error' });
+          return;
+        }
+        try {
+          const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+            redirectTo: `${window.location.origin}/?password_recovery=1`
+          });
+          if (error) throw error;
+          addNotification({
+            title: t('Check your email', 'Angalia barua pepe yako'),
+            message: t('If an account matches that email, password recovery instructions have been sent.', 'Ikiwa akaunti inatumia barua pepe hiyo, maelekezo ya kurejesha nenosiri yametumwa.'),
+            type: 'success'
+          });
+        } catch (error) {
+          addNotification({
+            title: t('Recovery email could not be sent', 'Barua pepe ya kurejesha nenosiri haikutumwa'),
+            message: error instanceof Error ? error.message : t('Try again later or contact your system owner.', 'Jaribu tena baadaye au wasiliana na mmiliki wa mfumo.'),
+            type: 'error'
+          });
+        }
         return;
       }
 
@@ -219,6 +317,53 @@ export const LoginScreen: React.FC = () => {
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/40 space-y-5">
           
           <form onSubmit={handleSubmit} className="space-y-4">
+            {passwordRecoveryMode ? (
+              <div className="space-y-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4">
+                <h2 className="text-sm font-bold text-emerald-200">{t('Set a new password', 'Weka nenosiri jipya')}</h2>
+                <p className="text-xs text-slate-300">
+                  {email
+                    ? t(`Choose a new password for ${email}.`, `Chagua nenosiri jipya kwa ${email}.`)
+                    : t('Choose a new password for your school account.', 'Chagua nenosiri jipya la akaunti yako ya shule.')}
+                </p>
+                <input
+                  type="password"
+                  required
+                  minLength={12}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={event => setNewPassword(event.target.value)}
+                  placeholder={t('New password (12+ characters)', 'Nenosiri jipya (herufi 12+)')}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-white"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={12}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  value={confirmNewPassword}
+                  onChange={event => setConfirmNewPassword(event.target.value)}
+                  placeholder={t('Confirm new password', 'Thibitisha nenosiri jipya')}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-white"
+                />
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="w-full rounded-xl bg-emerald-600 py-2.5 font-bold text-white disabled:opacity-60"
+                >
+                  {isSubmitting ? t('Updating password...', 'Inasasisha nenosiri...') : t('Save new password', 'Hifadhi nenosiri jipya')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void cancelPasswordRecovery()}
+                  className="w-full text-xs font-semibold text-slate-300 hover:text-white"
+                >
+                  {t('Cancel and return to sign in', 'Ghairi na urudi kwenye kuingia')}
+                </button>
+              </div>
+            ) : (
+              <>
             {authRestoreError && !mustChangePassword && (
               <p role="alert" className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-100">
                 {t(authRestoreError, 'Kipindi chako kilichohifadhiwa hakikuweza kuthibitishwa. Angalia mtandao kisha ingia tena.')}
@@ -398,9 +543,11 @@ export const LoginScreen: React.FC = () => {
               </span>
               <ArrowRight className="w-4 h-4 ml-1" />
             </button>
+              </>
+            )}
           </form>
 
-          {isPasswordReset && (
+          {!passwordRecoveryMode && isPasswordReset && (
             <button
               type="button"
               onClick={() => setIsPasswordReset(false)}
@@ -411,7 +558,7 @@ export const LoginScreen: React.FC = () => {
           )}
 
           {/* School Registration Action */}
-          <div className="pt-4 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+          {!passwordRecoveryMode && <div className="pt-4 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
             <span className="text-slate-400 text-[11px]">
               {t("Need to enter school profile details?", "Unahitaji kuingiza taarifa za shule?")}
             </span>
@@ -424,8 +571,8 @@ export const LoginScreen: React.FC = () => {
               <Building2 className="w-3.5 h-3.5" />
               <span>{t("Set Up School Profile", "Weka Taarifa za Shule")}</span>
             </button>
-          </div>
-          <div className="text-center">
+          </div>}
+          {!passwordRecoveryMode && <div className="text-center">
             <button
               type="button"
               onClick={() => navigateTo('customer_support')}
@@ -434,7 +581,7 @@ export const LoginScreen: React.FC = () => {
               <LifeBuoy className="h-3.5 w-3.5" />
               {t('Need help? Contact customer support', 'Unahitaji msaada? Wasiliana na huduma kwa wateja')}
             </button>
-          </div>
+          </div>}
         </div>
 
       </div>
