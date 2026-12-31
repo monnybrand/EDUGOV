@@ -9,6 +9,7 @@ import { apiFetch } from './lib/api';
 import { supabase } from './lib/supabase';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
+import { ProductTour } from './components/layout/ProductTour';
 const LoginScreen = lazy(() => import('./components/screens/LoginScreen').then(module => ({ default: module.LoginScreen })));
 const SchoolRegistrationScreen = lazy(() => import('./components/screens/SchoolRegistrationScreen').then(module => ({ default: module.SchoolRegistrationScreen })));
 const CustomerSupportScreen = lazy(() => import('./components/screens/CustomerSupportScreen').then(module => ({ default: module.CustomerSupportScreen })));
@@ -295,7 +296,10 @@ const ToastNotifications: React.FC<{
 export default function App() {
   return (
     <AppProvider>
-      <AppContent />
+      <>
+        <AppContent />
+        <ProductTour />
+      </>
     </AppProvider>
   );
 }
