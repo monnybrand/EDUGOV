@@ -3,35 +3,35 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { lazy } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
-import { LoginScreen } from './components/screens/LoginScreen';
-import { SchoolRegistrationScreen } from './components/screens/SchoolRegistrationScreen';
-import { CustomerSupportScreen } from './components/screens/CustomerSupportScreen';
-import { SystemOwnerScreen } from './components/screens/SystemOwnerScreen';
-import { SubscriptionScreen } from './components/screens/SubscriptionScreen';
-import { SchoolSetupScreen } from './components/screens/SchoolSetupScreen';
-import { DashboardScreen } from './components/screens/DashboardScreen';
-import { StudentDirectoryScreen } from './components/screens/StudentDirectoryScreen';
-import { StudentProfileScreen } from './components/screens/StudentProfileScreen';
-import { RegisterStudentScreen } from './components/screens/RegisterStudentScreen';
-import { AcademicPerformanceScreen } from './components/screens/AcademicPerformanceScreen';
-import { StudentProgressionScreen } from './components/screens/StudentProgressionScreen';
-import { ExamMarksEntryScreen } from './components/screens/ExamMarksEntryScreen';
-import { AcademicMarksReviewScreen } from './components/screens/AcademicMarksReviewScreen';
-import { AttendanceTrackingScreen } from './components/screens/AttendanceTrackingScreen';
-import { FinanceOverviewScreen } from './components/screens/FinanceOverviewScreen';
-import { FeeStructureScreen } from './components/screens/FeeStructureScreen';
-import { InvoicingScreen } from './components/screens/InvoicingScreen';
-import { MinistryReportingScreen } from './components/screens/MinistryReportingScreen';
-import { StaffManagementScreen } from './components/screens/StaffManagementScreen';
-import { PaymentSettingsScreen } from './components/screens/PaymentSettingsScreen';
-import { SecurityAuditScreen } from './components/screens/SecurityAuditScreen';
-import { LibraryScreen } from './components/screens/LibraryScreen';
-import { TimetableScreen } from './components/screens/TimetableScreen';
-import { SchoolCalendarScreen } from './components/screens/SchoolCalendarScreen';
+const LoginScreen = lazy(() => import('./components/screens/LoginScreen').then(module => ({ default: module.LoginScreen })));
+const SchoolRegistrationScreen = lazy(() => import('./components/screens/SchoolRegistrationScreen').then(module => ({ default: module.SchoolRegistrationScreen })));
+const CustomerSupportScreen = lazy(() => import('./components/screens/CustomerSupportScreen').then(module => ({ default: module.CustomerSupportScreen })));
+const SystemOwnerScreen = lazy(() => import('./components/screens/SystemOwnerScreen').then(module => ({ default: module.SystemOwnerScreen })));
+const SubscriptionScreen = lazy(() => import('./components/screens/SubscriptionScreen').then(module => ({ default: module.SubscriptionScreen })));
+const SchoolSetupScreen = lazy(() => import('./components/screens/SchoolSetupScreen').then(module => ({ default: module.SchoolSetupScreen })));
+const DashboardScreen = lazy(() => import('./components/screens/DashboardScreen').then(module => ({ default: module.DashboardScreen })));
+const StudentDirectoryScreen = lazy(() => import('./components/screens/StudentDirectoryScreen').then(module => ({ default: module.StudentDirectoryScreen })));
+const StudentProfileScreen = lazy(() => import('./components/screens/StudentProfileScreen').then(module => ({ default: module.StudentProfileScreen })));
+const RegisterStudentScreen = lazy(() => import('./components/screens/RegisterStudentScreen').then(module => ({ default: module.RegisterStudentScreen })));
+const AcademicPerformanceScreen = lazy(() => import('./components/screens/AcademicPerformanceScreen').then(module => ({ default: module.AcademicPerformanceScreen })));
+const StudentProgressionScreen = lazy(() => import('./components/screens/StudentProgressionScreen').then(module => ({ default: module.StudentProgressionScreen })));
+const ExamMarksEntryScreen = lazy(() => import('./components/screens/ExamMarksEntryScreen').then(module => ({ default: module.ExamMarksEntryScreen })));
+const AcademicMarksReviewScreen = lazy(() => import('./components/screens/AcademicMarksReviewScreen').then(module => ({ default: module.AcademicMarksReviewScreen })));
+const AttendanceTrackingScreen = lazy(() => import('./components/screens/AttendanceTrackingScreen').then(module => ({ default: module.AttendanceTrackingScreen })));
+const FinanceOverviewScreen = lazy(() => import('./components/screens/FinanceOverviewScreen').then(module => ({ default: module.FinanceOverviewScreen })));
+const FeeStructureScreen = lazy(() => import('./components/screens/FeeStructureScreen').then(module => ({ default: module.FeeStructureScreen })));
+const InvoicingScreen = lazy(() => import('./components/screens/InvoicingScreen').then(module => ({ default: module.InvoicingScreen })));
+const MinistryReportingScreen = lazy(() => import('./components/screens/MinistryReportingScreen').then(module => ({ default: module.MinistryReportingScreen })));
+const StaffManagementScreen = lazy(() => import('./components/screens/StaffManagementScreen').then(module => ({ default: module.StaffManagementScreen })));
+const PaymentSettingsScreen = lazy(() => import('./components/screens/PaymentSettingsScreen').then(module => ({ default: module.PaymentSettingsScreen })));
+const SecurityAuditScreen = lazy(() => import('./components/screens/SecurityAuditScreen').then(module => ({ default: module.SecurityAuditScreen })));
+const LibraryScreen = lazy(() => import('./components/screens/LibraryScreen').then(module => ({ default: module.LibraryScreen })));
+const TimetableScreen = lazy(() => import('./components/screens/TimetableScreen').then(module => ({ default: module.TimetableScreen })));
+const SchoolCalendarScreen = lazy(() => import('./components/screens/SchoolCalendarScreen').then(module => ({ default: module.SchoolCalendarScreen })));
 import { ReceiptModal } from './components/modals/ReceiptModal';
 import { ReportCardModal } from './components/modals/ReportCardModal';
 import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
@@ -149,6 +149,18 @@ const AppContent: React.FC = () => {
     }
   };
 
+  const renderScreenWithFallback = () => (
+    <React.Suspense
+      fallback={
+        <div className="flex min-h-48 items-center justify-center text-sm text-slate-500" role="status">
+          {t('Loading section...', 'Inapakia sehemu...')}
+        </div>
+      }
+    >
+      {renderScreen()}
+    </React.Suspense>
+  );
+
   if (authInitializing) {
     return (
       <main className="h-screen h-[100dvh] flex items-center justify-center bg-slate-950 text-white">
@@ -164,7 +176,7 @@ const AppContent: React.FC = () => {
   if (activeScreen === 'login' || activeScreen === 'school_registration' || activeScreen === 'customer_support' || activeScreen === 'system_owner') {
     return (
       <div className="h-screen h-[100dvh] bg-slate-100 font-sans antialiased text-slate-900 overflow-y-auto custom-scrollbar">
-        {renderScreen()}
+        {renderScreenWithFallback()}
       </div>
     );
   }
@@ -183,7 +195,7 @@ const AppContent: React.FC = () => {
 
         {/* Main Content Area - Scrolls on its own independently */}
         <main className="flex-1 h-full min-w-0 overflow-y-auto overscroll-contain custom-scrollbar pb-16">
-          {renderScreen()}
+          {renderScreenWithFallback()}
         </main>
       </div>
 

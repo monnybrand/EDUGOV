@@ -76,8 +76,8 @@ export const LoginScreen: React.FC = () => {
   const handleChangePassword = async (event: React.FormEvent) => {
     event.preventDefault();
     if (passwordRecoveryMode) {
-      if (newPassword.length < 12 || newPassword.length > 128) {
-        addNotification({ title: t('Password too short', 'Nenosiri ni fupi'), message: t('Use 12 to 128 characters.', 'Tumia herufi 12 hadi 128.'), type: 'warning' });
+      if (newPassword.length < 8 || newPassword.length > 128) {
+        addNotification({ title: t('Password too short', 'Nenosiri ni fupi'), message: t('Use 8 to 128 characters.', 'Tumia herufi 8 hadi 128.'), type: 'warning' });
         return;
       }
       if (newPassword !== confirmNewPassword) {
@@ -328,18 +328,18 @@ export const LoginScreen: React.FC = () => {
                 <input
                   type="password"
                   required
-                  minLength={12}
+                  minLength={8}
                   maxLength={128}
                   autoComplete="new-password"
                   value={newPassword}
                   onChange={event => setNewPassword(event.target.value)}
-                  placeholder={t('New password (12+ characters)', 'Nenosiri jipya (herufi 12+)')}
+                  placeholder={t('New password (8+ characters)', 'Nenosiri jipya (herufi 8+)')}
                   className="w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-white"
                 />
                 <input
                   type="password"
                   required
-                  minLength={12}
+                  minLength={8}
                   maxLength={128}
                   autoComplete="new-password"
                   value={confirmNewPassword}

@@ -53,6 +53,9 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
   const [profileAvatar, setProfileAvatar] = useState(currentUser?.avatar || '');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isUploadingProfile, setIsUploadingProfile] = useState(false);
+  const [newAccountPassword, setNewAccountPassword] = useState('');
+  const [confirmAccountPassword, setConfirmAccountPassword] = useState('');
+  const [isChangingAccountPassword, setIsChangingAccountPassword] = useState(false);
 
   React.useEffect(() => {
     if (!currentUser) return;
@@ -90,6 +93,62 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
     } finally {
       setIsUploadingProfile(false);
     }
+  };
+
+  const changeOwnPassword = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!currentUser || !['owner', 'admin'].includes(currentUser.role)) return;
+    if (!supabase) {
+      addNotification({
+        title: t('Password change unavailable', 'Kubadilisha nenosiri hakupatikani'),
+        message: t('Authentication is not configured.', 'Uthibitishaji haujawekwa.'),
+        type: 'error'
+      });
+      return;
+    }
+    if (newAccountPassword.length < 8 || newAccountPassword.length > 128) {
+      addNotification({
+        title: t('Password too short', 'Nenosiri ni fupi'),
+        message: t('Use 8 to 128 characters.', 'Tumia herufi 8 hadi 128.'),
+        type: 'warning'
+      });
+      return;
+    }
+    if (newAccountPassword !== confirmAccountPassword) {
+      addNotification({
+        title: t('Passwords do not match', 'Nenosiri hazifanani'),
+        message: t('Re-enter the new password.', 'Weka tena nenosiri jipya.'),
+        type: 'warning'
+      });
+      return;
+    }
+
+    setIsChangingAccountPassword(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newAccountPassword });
+      if (error) throw error;
+      setNewAccountPassword('');
+      setConfirmAccountPassword('');
+      addNotification({
+        title: t('Password updated', 'Nenosiri limesasishwa'),
+        message: t('Your school account password has been changed.', 'Nenosiri la akaunti yako ya shule limebadilishwa.'),
+        type: 'success'
+      });
+    } catch (error) {
+      addNotification({
+        title: t('Password change failed', 'Kubadilisha nenosiri kumeshindikana'),
+        message: error instanceof Error ? error.message : t('Could not update your password.', 'Haikuwezekana kusasisha nenosiri lako.'),
+        type: 'error'
+      });
+    } finally {
+      setIsChangingAccountPassword(false);
+    }
+  };
+
+  const closeProfileEditor = () => {
+    setShowProfileEditor(false);
+    setNewAccountPassword('');
+    setConfirmAccountPassword('');
   };
 
   const saveProfile = async () => {
@@ -130,7 +189,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
         message: 'Your profile details and photo were saved.',
         type: 'success'
       });
-      setShowProfileEditor(false);
+      closeProfileEditor();
     } catch (error) {
       addNotification({
         title: 'Profile not saved',
@@ -400,6 +459,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
                       type="button"
                       onClick={() => {
                         setShowUserMenu(false);
+                        setNewAccountPassword('');
+                        setConfirmAccountPassword('');
                         setShowProfileEditor(true);
                       }}
                       className="w-full flex items-center space-x-2 px-2.5 py-1.5 rounded-md hover:bg-slate-800 text-slate-300 hover:text-white text-left font-medium"
@@ -435,13 +496,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
       </div>
       {showProfileEditor && currentUser && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/70 p-4">
-          <div className="w-full max-w-md bg-white text-slate-900 rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-5">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white text-slate-900 rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-5">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-[10px] uppercase tracking-wider text-emerald-700 font-bold">My account</p>
                 <h2 className="text-lg font-black">Edit Profile</h2>
               </div>
-              <button type="button" onClick={() => setShowProfileEditor(false)} className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg">
+              <button type="button" onClick={closeProfileEditor} className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -492,8 +553,54 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
               </label>
             </div>
 
+            {['owner', 'admin'].includes(currentUser.role) && (
+              <form onSubmit={event => void changeOwnPassword(event)} className="space-y-3 border-t border-slate-200 pt-4">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">{t('Change password', 'Badilisha nenosiri')}</h3>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {t('Choose a new password with 8–128 characters.', 'Chagua nenosiri jipya lenye herufi 8–128.')}
+                  </p>
+                </div>
+                <label className="block font-semibold">
+                  {t('New password', 'Nenosiri jipya')}
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={newAccountPassword}
+                    onChange={event => setNewAccountPassword(event.target.value)}
+                    className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl font-normal"
+                  />
+                </label>
+                <label className="block font-semibold">
+                  {t('Confirm new password', 'Thibitisha nenosiri jipya')}
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={confirmAccountPassword}
+                    onChange={event => setConfirmAccountPassword(event.target.value)}
+                    className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl font-normal"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={isChangingAccountPassword}
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white rounded-xl font-bold"
+                >
+                  {isChangingAccountPassword
+                    ? t('Updating password...', 'Inasasisha nenosiri...')
+                    : t('Update password', 'Sasisha nenosiri')}
+                </button>
+              </form>
+            )}
+
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setShowProfileEditor(false)} className="px-4 py-2 text-slate-600 rounded-xl border">Cancel</button>
+              <button type="button" onClick={closeProfileEditor} className="px-4 py-2 text-slate-600 rounded-xl border">Cancel</button>
               <button
                 type="button"
                 onClick={saveProfile}
