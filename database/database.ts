@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SmsProvider } from '../src/lib/smsProvider';
 import type { PackageName, PackagePlanSetting } from '../src/lib/packages';
+import type { SupportContactSettings } from '../src/lib/supportContact';
 
 export type SubscriptionPayment = {
   id: string;
@@ -438,6 +439,45 @@ export const setPlatformPackagePlans = (plans: PackagePlanSetting[]): void => {
     database.exec('ROLLBACK');
     throw error;
   }
+};
+
+export const getPlatformSupportContact = (): SupportContactSettings | undefined => {
+  const contact = database.prepare(`
+    SELECT
+      organization_name AS organizationName,
+      email,
+      phone,
+      whatsapp,
+      website,
+      office_hours AS officeHours
+    FROM platform_support_contact
+    WHERE id = ?
+  `).get('default') as SupportContactSettings | undefined;
+  return contact ? { ...contact } : undefined;
+};
+
+export const setPlatformSupportContact = (contact: SupportContactSettings): void => {
+  database.prepare(`
+    INSERT INTO platform_support_contact (
+      id, organization_name, email, phone, whatsapp, website, office_hours, updated_at
+    ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      organization_name = excluded.organization_name,
+      email = excluded.email,
+      phone = excluded.phone,
+      whatsapp = excluded.whatsapp,
+      website = excluded.website,
+      office_hours = excluded.office_hours,
+      updated_at = excluded.updated_at
+  `).run(
+    contact.organizationName,
+    contact.email,
+    contact.phone,
+    contact.whatsapp,
+    contact.website,
+    contact.officeHours,
+    new Date().toISOString()
+  );
 };
 
 export const getLocalSchoolSmsUsage = (schoolId: string, usageMonth: string): number => {

@@ -1,6 +1,7 @@
 export type ScreenId =
   | 'login'
   | 'school_registration'
+  | 'customer_support'
   | 'system_owner'
   | 'subscription'
   | 'payment_settings'

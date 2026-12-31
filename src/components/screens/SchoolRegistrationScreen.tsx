@@ -11,7 +11,8 @@ import {
   ArrowRight, 
   ArrowLeft,
   ShieldCheck,
-  AlertCircle
+  AlertCircle,
+  LifeBuoy
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { SchoolInfo } from '../../types';
@@ -105,6 +106,14 @@ export const SchoolRegistrationScreen: React.FC = () => {
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>{t("Back to Sign In", "Rudi Kwenye Kuingia")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigateTo('customer_support')}
+            className="px-3.5 py-2 bg-slate-800/80 hover:bg-slate-800 text-slate-200 text-xs font-semibold rounded-xl border border-slate-700 transition-colors flex items-center space-x-1.5 cursor-pointer"
+          >
+            <LifeBuoy className="w-3.5 h-3.5" />
+            <span>{t("Support", "Msaada")}</span>
           </button>
           <div className="px-4 py-2 bg-emerald-950/80 rounded-xl border border-emerald-500/40 text-center">
             <span className="text-[10px] text-slate-400 uppercase font-mono">{t("Active Status", "Hali")}</span>

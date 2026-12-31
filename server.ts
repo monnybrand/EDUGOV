@@ -10,6 +10,7 @@ import {
   getPaymentConfig,
   getPlatformGatewayConfig,
   getPlatformPackagePlans,
+  getPlatformSupportContact,
   getSubscriptionPayment,
   listSubscriptionPayments,
   listPlatformAuditEvents,
@@ -20,6 +21,7 @@ import {
   setPaymentConfig,
   setPlatformGatewayConfig,
   setPlatformPackagePlans,
+  setPlatformSupportContact,
   PlatformGatewayConfig,
   PlatformAuditEvent,
   SmsMessageRecord,
@@ -62,6 +64,12 @@ import {
   SmsProviderCredentials
 } from './src/lib/smsProvider';
 import { buildWhatsAppTemplateRequest, WhatsAppGatewayConfig } from './src/lib/whatsapp';
+import {
+  DEFAULT_SUPPORT_CONTACT,
+  hasSupportContactMethod,
+  parseSupportContactSettings,
+  SupportContactSettings
+} from './src/lib/supportContact';
 import type { ExamRecord, FeeStructureItem, Invoice, PaymentTransaction, Student } from './src/types';
 
 const app = express();
@@ -201,6 +209,54 @@ const savePlatformPackagePlans = async (plans: PackagePlanSetting[]): Promise<vo
       updated_at: updatedAt
     })), { onConflict: 'plan_key' });
   if (error) throw new Error('Platform package settings could not be saved.');
+};
+
+const loadPlatformSupportContact = async (): Promise<SupportContactSettings> => {
+  const client = adminSupabaseClient();
+  if (!client) {
+    const contact = getPlatformSupportContact() || DEFAULT_SUPPORT_CONTACT;
+    const parsed = parseSupportContactSettings(contact);
+    if (!parsed) throw new Error('Saved platform support contact settings are invalid.');
+    return parsed;
+  }
+
+  const { data, error } = await client
+    .from('platform_support_contact')
+    .select('organization_name, email, phone, whatsapp, website, office_hours')
+    .eq('id', 'default')
+    .maybeSingle();
+  if (error) throw new Error('Platform support details could not be loaded. Apply the support contact migration.');
+  const parsed = parseSupportContactSettings(data ? {
+    organizationName: data.organization_name,
+    email: data.email,
+    phone: data.phone,
+    whatsapp: data.whatsapp,
+    website: data.website,
+    officeHours: data.office_hours
+  } : DEFAULT_SUPPORT_CONTACT);
+  if (!parsed) throw new Error('Saved platform support contact settings are invalid.');
+  return parsed;
+};
+
+const savePlatformSupportContact = async (contact: SupportContactSettings): Promise<void> => {
+  const client = adminSupabaseClient();
+  if (!client) {
+    setPlatformSupportContact(contact);
+    return;
+  }
+  const { error } = await client
+    .from('platform_support_contact')
+    .upsert({
+      id: 'default',
+      organization_name: contact.organizationName,
+      email: contact.email,
+      phone: contact.phone,
+      whatsapp: contact.whatsapp,
+      website: contact.website,
+      office_hours: contact.officeHours,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'id' });
+  if (error) throw new Error('Platform support details could not be saved.');
 };
 
 const savePlatformGatewayConfig = async (config: Omit<PlatformGatewayConfig, 'updated_at'>) => {
@@ -3167,6 +3223,57 @@ app.get('/api/subscription/packages', async (_request: Request, response: Respon
   } catch (error) {
     response.status(502).json({
       error: error instanceof Error ? error.message : 'Package prices could not be loaded.'
+    });
+  }
+});
+
+app.get('/api/support/contact', async (_request: Request, response: Response) => {
+  try {
+    response.json({ contact: await loadPlatformSupportContact() });
+  } catch (error) {
+    response.status(502).json({
+      error: error instanceof Error ? error.message : 'Support contact details could not be loaded.'
+    });
+  }
+});
+
+app.put('/api/system-owner/support-contact', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to update platform support details.' });
+    return;
+  }
+  if (!isSystemOwner(user)) {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
+
+  const contact = parseSupportContactSettings(request.body?.contact);
+  if (!contact) {
+    response.status(400).json({ error: 'Enter valid support contact details and use an HTTPS website URL.' });
+    return;
+  }
+  if (!hasSupportContactMethod(contact)) {
+    response.status(400).json({ error: 'Add at least one support email, phone number, or WhatsApp number.' });
+    return;
+  }
+
+  try {
+    await savePlatformSupportContact(contact);
+    let auditWarning: string | undefined;
+    try {
+      await recordPlatformAudit(
+        { id: user.id, email: user.email },
+        'Platform support contact updated',
+        `Updated public support details for ${contact.organizationName}`
+      );
+    } catch (error) {
+      auditWarning = error instanceof Error ? error.message : 'The platform audit event could not be saved.';
+    }
+    response.json({ contact, auditWarning });
+  } catch (error) {
+    response.status(502).json({
+      error: error instanceof Error ? error.message : 'Platform support details could not be saved.'
     });
   }
 });

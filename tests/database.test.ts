@@ -122,6 +122,28 @@ test('platform package names and prices persist together for all schools', () =>
   assert.deepEqual(storage.getPlatformPackagePlans(), updatedPlans);
 });
 
+test('System Owner support contact details persist and default to an unconfigured contact', () => {
+  assert.deepEqual(storage.getPlatformSupportContact(), {
+    organizationName: 'TSMS Customer Support',
+    email: '',
+    phone: '',
+    whatsapp: '',
+    website: '',
+    officeHours: ''
+  });
+
+  const supportContact = {
+    organizationName: 'TSMS Help Desk',
+    email: 'help@example.test',
+    phone: '+255 712 345 678',
+    whatsapp: '255712345678',
+    website: 'https://example.test/support',
+    officeHours: 'Monday to Friday'
+  };
+  storage.setPlatformSupportContact(supportContact);
+  assert.deepEqual(storage.getPlatformSupportContact(), supportContact);
+});
+
 test('SMS quota reservations persist, enforce limits, and can be released', () => {
   storage.saveDataSnapshot(snapshot('sms-school', 'SMS-001'));
 

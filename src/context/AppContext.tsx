@@ -178,7 +178,7 @@ interface NavigationEntry {
 
 const sessionNavigationStorageKey = 'tsms-session-navigation-v1';
 const knownScreens: ScreenId[] = [
-  'login', 'school_registration', 'system_owner', 'subscription', 'payment_settings',
+  'login', 'school_registration', 'customer_support', 'system_owner', 'subscription', 'payment_settings',
   'school_setup', 'dashboard', 'student_directory', 'student_profile', 'register_student',
   'academic_performance', 'academic_marks_review', 'student_progression', 'exam_marks_entry',
   'attendance_tracking', 'class_timetable', 'school_calendar',
@@ -403,9 +403,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const getAllowedScreens = (role?: UserRole): ScreenId[] => {
     if (!role) {
-      return ['login', 'school_registration'];
+      return ['login', 'school_registration', 'customer_support'];
     }
-    return ROLE_PERMISSIONS[role] || ['login'];
+    return [...(ROLE_PERMISSIONS[role] || ['login']), 'customer_support'];
   };
 
   const isScreenAllowed = (
@@ -416,7 +416,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     schoolInfo: SchoolInfo = school
   ): boolean => {
     if (!knownScreens.includes(screen)) return false;
-    if (screen === 'login') return true;
+    if (screen === 'login' || screen === 'customer_support') return true;
     if (!role) return false;
     const allowed = ROLE_PERMISSIONS[role] || [];
     const assignedTeacher = hasTeachingAssignments(user, staffMembers)

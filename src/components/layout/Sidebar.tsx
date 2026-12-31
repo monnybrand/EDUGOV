@@ -20,7 +20,8 @@ import {
   ShieldCheck,
   Briefcase,
   X,
-  CreditCard
+  CreditCard,
+  LifeBuoy
   ,School
   ,BookOpen
   ,ArrowRightLeft
@@ -210,6 +211,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onCloseMobile 
       items: teacherDutyItems
     });
   }
+
+  navSections.push({
+    title: 'Help',
+    titleSw: 'Msaada',
+    items: [{ id: 'customer_support', label: 'Customer Support', labelSw: 'Msaada kwa Wateja', icon: LifeBuoy }]
+  });
 
   // Filter sections and items strictly based on the current user's role
   const visibleNavSections = (navSections || [])

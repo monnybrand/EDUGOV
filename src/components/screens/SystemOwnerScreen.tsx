@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Building2, DollarSign, Users, ShieldCheck, Plus, CheckCircle2, TrendingUp, ArrowRight, Landmark, CalendarCheck2, Pencil, Save, X, Download, ClipboardList, LogOut, CreditCard, MessageSquare, KeyRound } from 'lucide-react';
+import { Building2, DollarSign, Users, ShieldCheck, Plus, CheckCircle2, TrendingUp, ArrowRight, Landmark, CalendarCheck2, Pencil, Save, X, Download, ClipboardList, LogOut, CreditCard, MessageSquare, KeyRound, LifeBuoy, Mail, Phone, Globe2, Clock3 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
@@ -8,6 +8,12 @@ import { parsePackagePlanSettings } from '../../lib/packages';
 import { formatAuditLogDetails } from '../../lib/examReview';
 import { formatSmsProviderError } from '../../lib/smsProviderUi';
 import { smsProviderLabel, type SmsProvider } from '../../lib/smsProvider';
+import {
+  DEFAULT_SUPPORT_CONTACT,
+  hasSupportContactMethod,
+  parseSupportContactSettings,
+  SupportContactSettings
+} from '../../lib/supportContact';
 
 type OwnerSchool = {
   id: string;
@@ -151,6 +157,10 @@ export const SystemOwnerScreen: React.FC = () => {
   const [gatewayLoading, setGatewayLoading] = useState(true);
   const [gatewayError, setGatewayError] = useState('');
   const [gatewaySaving, setGatewaySaving] = useState<'payment' | 'sms' | 'whatsapp' | null>(null);
+  const [supportContact, setSupportContact] = useState<SupportContactSettings>(DEFAULT_SUPPORT_CONTACT);
+  const [supportContactLoading, setSupportContactLoading] = useState(true);
+  const [supportContactSaving, setSupportContactSaving] = useState(false);
+  const [supportContactError, setSupportContactError] = useState('');
   const [paymentGatewayForm, setPaymentGatewayForm] = useState({
     provider: 'clickpesa' as GatewaySettings['payment']['provider'],
     environment: 'live' as 'sandbox' | 'live',
@@ -216,6 +226,75 @@ export const SystemOwnerScreen: React.FC = () => {
     if (!response.ok) throw new Error(data.error || 'Platform audit trail unavailable.');
     setPlatformAuditEvents(Array.isArray(data.events) ? data.events : []);
   };
+
+  const saveSupportContact = async () => {
+    const parsed = parseSupportContactSettings(supportContact);
+    if (!parsed) {
+      setSupportContactError('Check the support details. Email, phone, WhatsApp, and website values must be valid.');
+      return;
+    }
+    if (!hasSupportContactMethod(parsed)) {
+      setSupportContactError('Add at least one support email, phone number, or WhatsApp number.');
+      return;
+    }
+
+    setSupportContactSaving(true);
+    setSupportContactError('');
+    try {
+      const response = await apiFetch('/api/system-owner/support-contact', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contact: parsed })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Support details could not be saved.');
+      const saved = parseSupportContactSettings(data.contact);
+      if (!saved) throw new Error('The saved support details could not be verified.');
+      setSupportContact(saved);
+      addNotification({
+        title: 'Support details saved',
+        message: data.auditWarning || 'Customers can now see these contact options on the Customer Support page.',
+        type: data.auditWarning ? 'warning' : 'success'
+      });
+      void refreshPlatformAudit().catch(error => {
+        addNotification({
+          title: 'Audit trail unavailable',
+          message: error instanceof Error ? error.message : 'The platform audit trail could not be refreshed.',
+          type: 'warning'
+        });
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Support details could not be saved.';
+      setSupportContactError(message);
+      addNotification({ title: 'Support details not saved', message, type: 'error' });
+    } finally {
+      setSupportContactSaving(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    apiFetch('/api/support/contact')
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Support details unavailable.');
+        return data as { contact?: unknown };
+      })
+      .then(data => {
+        const parsed = parseSupportContactSettings(data.contact);
+        if (!parsed) throw new Error('Saved support details are invalid.');
+        if (active) setSupportContact(parsed);
+      })
+      .catch(error => {
+        if (active) setSupportContactError(error instanceof Error ? error.message : 'Support details unavailable.');
+      })
+      .finally(() => {
+        if (active) setSupportContactLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     apiFetch('/api/payments/overview')
@@ -973,6 +1052,90 @@ export const SystemOwnerScreen: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </section>
+
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+        <div className="flex items-start gap-3 mb-5">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><LifeBuoy className="h-5 w-5" /></span>
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Customer support contact details</h2>
+            <p className="text-[11px] text-slate-500">These details are shown to customers on the public Customer Support page. Only enter contact information approved for public use.</p>
+          </div>
+        </div>
+        {supportContactError && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">{supportContactError}</p>}
+        {supportContactLoading ? <p className="text-xs text-slate-500">Loading support contact settings...</p> : (
+          <div className="space-y-4">
+            <label className="block text-xs font-semibold text-slate-700">Support organization name
+              <input
+                value={supportContact.organizationName}
+                onChange={event => setSupportContact({ ...supportContact, organizationName: event.target.value })}
+                maxLength={80}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5"
+              />
+            </label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-slate-700"><span className="inline-flex items-center gap-1"><Mail className="h-3.5 w-3.5" /> Support email</span>
+                <input
+                  type="email"
+                  value={supportContact.email}
+                  onChange={event => setSupportContact({ ...supportContact, email: event.target.value })}
+                  maxLength={254}
+                  placeholder="support@example.org"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5"
+                />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700"><span className="inline-flex items-center gap-1"><Phone className="h-3.5 w-3.5" /> Support phone</span>
+                <input
+                  type="tel"
+                  value={supportContact.phone}
+                  onChange={event => setSupportContact({ ...supportContact, phone: event.target.value })}
+                  maxLength={32}
+                  placeholder="+255..."
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5"
+                />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700"><span className="inline-flex items-center gap-1"><MessageSquare className="h-3.5 w-3.5" /> WhatsApp number</span>
+                <input
+                  type="tel"
+                  value={supportContact.whatsapp}
+                  onChange={event => setSupportContact({ ...supportContact, whatsapp: event.target.value })}
+                  maxLength={32}
+                  placeholder="255..."
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5"
+                />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700"><span className="inline-flex items-center gap-1"><Globe2 className="h-3.5 w-3.5" /> Support website (HTTPS)</span>
+                <input
+                  type="url"
+                  value={supportContact.website}
+                  onChange={event => setSupportContact({ ...supportContact, website: event.target.value })}
+                  maxLength={500}
+                  placeholder="https://example.org/support"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5"
+                />
+              </label>
+            </div>
+            <label className="block text-xs font-semibold text-slate-700"><span className="inline-flex items-center gap-1"><Clock3 className="h-3.5 w-3.5" /> Support hours (optional)</span>
+              <textarea
+                value={supportContact.officeHours}
+                onChange={event => setSupportContact({ ...supportContact, officeHours: event.target.value })}
+                maxLength={120}
+                rows={2}
+                placeholder="For example: Monday-Friday, 08:00-17:00 EAT"
+                className="mt-1 w-full resize-y rounded-xl border border-slate-200 bg-slate-50 p-2.5"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => void saveSupportContact()}
+              disabled={supportContactSaving}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Save className="h-4 w-4" />
+              {supportContactSaving ? 'Saving support details...' : 'Save customer support details'}
+            </button>
           </div>
         )}
       </section>

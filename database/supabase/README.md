@@ -214,6 +214,11 @@ changed by a display-name edit. Active paid subscription terms are not repriced.
 The package table has RLS enabled without user policies and is accessed through
 the application server's service role.
 
+Apply `202612310002_platform_support_contact.sql` to store the customer-support
+details configured by the System Owner. The public support page reads these
+details through the application server; the table has RLS enabled without user
+policies and is accessible through the server's service role only.
+
 The school subject checklist is stored in `schools.profile.availableSubjects`.
 The academic-write endpoint validates marks against the current offered-subject
 list and writes a school-scoped audit event alongside each successful academic

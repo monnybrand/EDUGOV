@@ -9,6 +9,7 @@ import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
 import { LoginScreen } from './components/screens/LoginScreen';
 import { SchoolRegistrationScreen } from './components/screens/SchoolRegistrationScreen';
+import { CustomerSupportScreen } from './components/screens/CustomerSupportScreen';
 import { SystemOwnerScreen } from './components/screens/SystemOwnerScreen';
 import { SubscriptionScreen } from './components/screens/SubscriptionScreen';
 import { SchoolSetupScreen } from './components/screens/SchoolSetupScreen';
@@ -96,6 +97,8 @@ const AppContent: React.FC = () => {
         return <LoginScreen />;
       case 'school_registration':
         return <SchoolRegistrationScreen />;
+      case 'customer_support':
+        return <CustomerSupportScreen />;
       case 'system_owner':
         return <SystemOwnerScreen />;
       case 'subscription':
@@ -158,7 +161,7 @@ const AppContent: React.FC = () => {
   }
 
   // Full-bleed portal screens without internal school sidebar
-  if (activeScreen === 'login' || activeScreen === 'school_registration' || activeScreen === 'system_owner') {
+  if (activeScreen === 'login' || activeScreen === 'school_registration' || activeScreen === 'customer_support' || activeScreen === 'system_owner') {
     return (
       <div className="h-screen h-[100dvh] bg-slate-100 font-sans antialiased text-slate-900 overflow-y-auto custom-scrollbar">
         {renderScreen()}

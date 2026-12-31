@@ -12,7 +12,8 @@ import {
   DollarSign,
   BookOpen,
   PhoneCall,
-  UserCheck
+  UserCheck,
+  LifeBuoy
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
@@ -422,6 +423,16 @@ export const LoginScreen: React.FC = () => {
             >
               <Building2 className="w-3.5 h-3.5" />
               <span>{t("Set Up School Profile", "Weka Taarifa za Shule")}</span>
+            </button>
+          </div>
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => navigateTo('customer_support')}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 hover:text-emerald-300"
+            >
+              <LifeBuoy className="h-3.5 w-3.5" />
+              {t('Need help? Contact customer support', 'Unahitaji msaada? Wasiliana na huduma kwa wateja')}
             </button>
           </div>
         </div>
