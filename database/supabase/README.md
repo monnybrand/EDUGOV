@@ -130,7 +130,7 @@ credentials. The application encrypts provider credentials and webhook secrets
 before persisting them, and never returns them to the browser.
 
 The System Owner can select one active SMS provider: Meseji, DARSMS, Africa's
-Talking, or Twilio. Configure that provider's sender ID and required
+Talking, Twilio, or NewHope. Configure that provider's sender ID and required
 credentials in Platform gateway settings; SMS tests send a real message and
 may incur provider charges. Additional providers require an implementation
 against that provider's API documentation. School fee-payment gateway
@@ -141,6 +141,7 @@ Provider credentials are:
 - DARSMS: API key and approved sender ID.
 - Africa's Talking: API key, account username, and registered sender ID.
 - Twilio: Account SID, auth token, and a valid From number or sender ID.
+- NewHope: API key, secret key, and approved sender ID (maximum 11 characters).
 
 Only the selected provider is used for new sends; there is no automatic
 failover. Existing Beem configurations must be replaced with a supported
@@ -151,6 +152,13 @@ DARSMS requests use the documented `https://dev.darsms.co.tz/api/v1` base URL,
 the `X-API-Key` header, and the `/integrations/sms/send` endpoint. Confirm with
 DARSMS that this development-host URL is the correct endpoint for the account
 before sending production messages.
+
+NewHope requests use `https://sms.newhope.co.tz/v1/sms/send/` over HTTPS with
+`Authorization: ApiKey API_KEY:SECRET_KEY` (see
+https://sms.newhope.co.tz/docs/). The integration sends one recipient per API
+request and spaces requests to stay below NewHope's published 200
+requests-per-minute limit. NewHope's API documentation covers SMS, not WhatsApp;
+the platform's WhatsApp channel remains Meta Cloud API.
 
 Apply `202612260004_sms_tracking_audit.sql` after the gateway migration to
 enable persistent school SMS usage/history and platform audit events. SMS
@@ -196,6 +204,15 @@ Paid subscriptions require a future `subscriptionEndsAt`. Trials use
 `trialEndsAt`, or `schools.created_at + 30 days` when no trial end was saved.
 System Owner changes and verified payment activation remain trusted update
 paths. Apply this migration before relying on subscription expiry enforcement.
+
+Apply `202612310001_platform_package_plans.sql` to persist the shared package
+display names and monthly prices. The System Owner can rename a plan and change
+its price; the new catalog is served to all schools and new/renewal checkout
+amounts are calculated from the saved server-side prices. Internal package keys
+remain stable so entitlement checks and existing school assignments are not
+changed by a display-name edit. Active paid subscription terms are not repriced.
+The package table has RLS enabled without user policies and is accessed through
+the application server's service role.
 
 The school subject checklist is stored in `schools.profile.availableSubjects`.
 The academic-write endpoint validates marks against the current offered-subject

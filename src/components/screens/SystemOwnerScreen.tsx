@@ -4,9 +4,10 @@ import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
 import { PACKAGE_ENTITLEMENTS } from '../../lib/packages';
+import { parsePackagePlanSettings } from '../../lib/packages';
 import { formatAuditLogDetails } from '../../lib/examReview';
 import { formatSmsProviderError } from '../../lib/smsProviderUi';
-import type { SmsProvider } from '../../lib/smsProvider';
+import { smsProviderLabel, type SmsProvider } from '../../lib/smsProvider';
 
 type OwnerSchool = {
   id: string;
@@ -76,6 +77,7 @@ type PlatformAuditRow = {
 const defaultPackagePlans = [
   {
     name: 'Starter',
+    displayName: 'Starter',
     monthlyFee: 50000,
     description: 'For small schools starting digital management',
     features: [
@@ -92,6 +94,7 @@ const defaultPackagePlans = [
   },
   {
     name: 'Growth',
+    displayName: 'Growth',
     monthlyFee: 95000,
     description: 'For growing schools with multiple departments',
     features: [
@@ -107,6 +110,7 @@ const defaultPackagePlans = [
   },
   {
     name: 'Enterprise',
+    displayName: 'Enterprise',
     monthlyFee: 180000,
     description: 'Full school operations and governance suite',
     features: [
@@ -128,7 +132,11 @@ export const SystemOwnerScreen: React.FC = () => {
   const [schoolsError, setSchoolsError] = useState('');
   const [packagePlans, setPackagePlans] = useState(defaultPackagePlans);
   const [editingPlan, setEditingPlan] = useState<string | null>(null);
+  const [editingPlanName, setEditingPlanName] = useState('');
   const [editingFee, setEditingFee] = useState('');
+  const [packagePlansLoading, setPackagePlansLoading] = useState(true);
+  const [packagePlansSaving, setPackagePlansSaving] = useState(false);
+  const [packagePlansError, setPackagePlansError] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [showPricingReview, setShowPricingReview] = useState(false);
   const [paymentModel, setPaymentModel] = useState({
@@ -160,6 +168,7 @@ export const SystemOwnerScreen: React.FC = () => {
   const [smsGatewayForm, setSmsGatewayForm] = useState({
     provider: 'meseji' as SmsProvider,
     apiKey: '',
+    secretKey: '',
     username: '',
     accountSid: '',
     authToken: '',
@@ -213,6 +222,41 @@ export const SystemOwnerScreen: React.FC = () => {
       .then(response => response.ok ? response.json() : Promise.reject(new Error('Overview unavailable')))
       .then(data => setOwnerPayments(data.payments || []))
       .catch(() => setOwnerPayments([]));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch('/api/subscription/packages')
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Package pricing unavailable.');
+        return data as { plans?: unknown };
+      })
+      .then(data => {
+        const savedPlans = parsePackagePlanSettings(data.plans);
+        if (!savedPlans) throw new Error('Saved package settings are invalid.');
+        if (!active) return;
+        setPackagePlans(previous => previous.map(plan => {
+          const saved = savedPlans.find(candidate => candidate.key === plan.name);
+          return saved
+            ? { ...plan, displayName: saved.displayName, monthlyFee: saved.monthlyPrice }
+            : plan;
+        }));
+        setForm(previous => ({
+          ...previous,
+          monthlyFee: String(savedPlans.find(plan => plan.key === previous.packageName)?.monthlyPrice || 0)
+        }));
+        setPackagePlansError('');
+      })
+      .catch(error => {
+        if (active) setPackagePlansError(error instanceof Error ? error.message : 'Package pricing unavailable.');
+      })
+      .finally(() => {
+        if (active) setPackagePlansLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -285,7 +329,7 @@ export const SystemOwnerScreen: React.FC = () => {
   }), [ownerPayments]);
 
   const exportPaymentReport = () => {
-    const rows = [['Payment ID', 'School ID', 'Package', 'Cycle', 'Amount TZS', 'Status', 'Date'], ...ownerPayments.map(payment => [payment.id, payment.schoolId, payment.packageName, payment.billingCycle, String(payment.amount), payment.status, payment.createdAt])];
+    const rows = [['Payment ID', 'School ID', 'Package', 'Cycle', 'Amount TZS', 'Status', 'Date'], ...ownerPayments.map(payment => [payment.id, payment.schoolId, packagePlanLabel(payment.packageName), payment.billingCycle, String(payment.amount), payment.status, payment.createdAt])];
     const csv = rows.map(row => row.map(value => `"${value.replaceAll('"', '""')}"`).join(',')).join('\n');
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -380,6 +424,7 @@ export const SystemOwnerScreen: React.FC = () => {
         setSmsGatewayForm(previous => ({
           ...previous,
           apiKey: '',
+          secretKey: '',
           username: '',
           accountSid: '',
           authToken: ''
@@ -642,6 +687,8 @@ export const SystemOwnerScreen: React.FC = () => {
     }
   };
   const annualPrice = (monthlyFee: number) => Math.round(monthlyFee * 12 * 0.9);
+  const packagePlanLabel = (packageName: string) =>
+    packagePlans.find(plan => plan.name === packageName)?.displayName || packageName;
 
   const trialEndDate = (days: number) => {
     const expiry = new Date();
@@ -678,37 +725,83 @@ export const SystemOwnerScreen: React.FC = () => {
     }));
   };
 
-  const startEditingPlan = (planName: string, monthlyFee: number) => {
+  const startEditingPlan = (planName: string, displayName: string, monthlyFee: number) => {
     setEditingPlan(planName);
+    setEditingPlanName(displayName);
     setEditingFee(String(monthlyFee));
   };
 
   const cancelEditingPlan = () => {
     setEditingPlan(null);
+    setEditingPlanName('');
     setEditingFee('');
   };
 
-  const savePlanPrice = (planName: string) => {
+  const savePackagePlan = async (planName: string) => {
     const monthlyFee = Number(editingFee);
-    if (!Number.isFinite(monthlyFee) || monthlyFee <= 0) {
+    const displayName = editingPlanName.trim();
+    if (!Number.isSafeInteger(monthlyFee) || monthlyFee <= 0 || monthlyFee > 1_000_000_000) {
       addNotification({
         title: 'Invalid pricing amount',
-        message: 'Enter a monthly price greater than zero.',
+        message: 'Enter a whole-number monthly price from TZS 1 to 1,000,000,000.',
+        type: 'warning'
+      });
+      return;
+    }
+    if (!displayName || displayName.length > 40) {
+      addNotification({
+        title: 'Invalid package name',
+        message: 'Enter a package name between 1 and 40 characters.',
         type: 'warning'
       });
       return;
     }
 
-    setPackagePlans(prev => prev.map(plan => (
-      plan.name === planName ? { ...plan, monthlyFee } : plan
-    )));
-    setForm(prev => prev.packageName === planName ? { ...prev, monthlyFee: String(monthlyFee) } : prev);
-    cancelEditingPlan();
-    addNotification({
-      title: 'Pricing updated',
-      message: `${planName} is now TZS ${monthlyFee.toLocaleString()} per month.`,
-      type: 'success'
-    });
+    const updatedPlans = packagePlans.map(plan => (
+      plan.name === planName ? { ...plan, displayName, monthlyFee } : plan
+    ));
+    setPackagePlansSaving(true);
+    try {
+      const response = await apiFetch('/api/system-owner/package-plans', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          plans: updatedPlans.map(plan => ({
+            key: plan.name,
+            displayName: plan.displayName,
+            monthlyPrice: plan.monthlyFee
+          }))
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Package settings could not be saved.');
+      const savedPlans = parsePackagePlanSettings(data.plans);
+      if (!savedPlans) throw new Error('The saved package settings could not be verified.');
+      setPackagePlans(previous => previous.map(plan => {
+        const saved = savedPlans.find(candidate => candidate.key === plan.name);
+        return saved
+          ? { ...plan, displayName: saved.displayName, monthlyFee: saved.monthlyPrice }
+          : plan;
+      }));
+      setForm(previous => ({
+        ...previous,
+        monthlyFee: String(savedPlans.find(plan => plan.key === previous.packageName)?.monthlyPrice || 0)
+      }));
+      cancelEditingPlan();
+      addNotification({
+        title: 'Package settings saved',
+        message: `All schools will see ${displayName} at TZS ${monthlyFee.toLocaleString()} per month. New and renewal checkouts use the updated price.${typeof data.auditWarning === 'string' ? ` Audit warning: ${data.auditWarning}` : ''}`,
+        type: data.auditWarning ? 'warning' : 'success'
+      });
+    } catch (error) {
+      addNotification({
+        title: 'Package settings not saved',
+        message: error instanceof Error ? error.message : 'Package settings could not be saved.',
+        type: 'error'
+      });
+    } finally {
+      setPackagePlansSaving(false);
+    }
   };
 
   const handleAddSchool = () => {
@@ -770,7 +863,7 @@ export const SystemOwnerScreen: React.FC = () => {
 
     addNotification({
       title: 'School registered to platform',
-      message: `${newSchool.name} has been added to the SaaS portfolio and assigned the ${newSchool.packageName} package.`,
+      message: `${newSchool.name} has been added to the SaaS portfolio and assigned the ${packagePlanLabel(newSchool.packageName)} package.`,
       type: 'success'
     });
   };
@@ -871,7 +964,7 @@ export const SystemOwnerScreen: React.FC = () => {
                 {ownerPayments.map(payment => (
                   <tr key={payment.id} className="border-t border-slate-200">
                     <td className="px-3 py-2 text-slate-700">{payment.schoolId}</td>
-                    <td className="px-3 py-2 font-semibold text-slate-900">{payment.packageName} / {payment.billingCycle}</td>
+                    <td className="px-3 py-2 font-semibold text-slate-900">{packagePlanLabel(payment.packageName)} / {payment.billingCycle}</td>
                     <td className="px-3 py-2 font-mono text-slate-800">TZS {payment.amount.toLocaleString()}</td>
                     <td className="px-3 py-2 capitalize text-slate-700">{payment.status}</td>
                     <td className="px-3 py-2 text-slate-600">{new Date(payment.createdAt).toLocaleDateString()}</td>
@@ -1016,11 +1109,12 @@ export const SystemOwnerScreen: React.FC = () => {
                   value={smsGatewayForm.provider}
                   onChange={event => {
                     const provider = event.target.value;
-                    if (provider !== 'meseji' && provider !== 'darsms' && provider !== 'africas_talking' && provider !== 'twilio') return;
+                    if (provider !== 'meseji' && provider !== 'darsms' && provider !== 'africas_talking' && provider !== 'twilio' && provider !== 'newhope') return;
                     setSmsGatewayForm({
                       provider,
                       senderId: '',
                       apiKey: '',
+                      secretKey: '',
                       username: '',
                       accountSid: '',
                       authToken: ''
@@ -1032,6 +1126,7 @@ export const SystemOwnerScreen: React.FC = () => {
                   <option value="darsms">DARSMS</option>
                   <option value="africas_talking">Africa's Talking</option>
                   <option value="twilio">Twilio</option>
+                  <option value="newhope">NewHope</option>
                 </select>
               </label>
               {smsGatewayForm.provider === 'darsms' && (
@@ -1039,11 +1134,20 @@ export const SystemOwnerScreen: React.FC = () => {
                   DARSMS documentation lists a development API host. Confirm with DARSMS that it is the correct host for your account before sending production SMS.
                 </p>
               )}
-              <label className="block text-xs font-semibold text-slate-700">{smsGatewayForm.provider === 'twilio' ? 'Sender ID or From number' : 'Sender ID'}
-                <input value={smsGatewayForm.senderId} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, senderId: event.target.value })} maxLength={50} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={smsGatewayForm.provider === 'twilio' ? '+15551234567 or approved sender ID' : 'Your registered SMS sender name'} />
+              {smsGatewayForm.provider === 'newhope' && (
+                <p className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-[10px] text-sky-800">
+                  NewHope uses a separate API key and secret key. Sends are rate-limited to 200 requests per minute, and each recipient is sent in an individual request.
+                </p>
+              )}
+              <label className="block text-xs font-semibold text-slate-700">
+                {smsGatewayForm.provider === 'twilio' ? 'Sender ID or From number' : smsGatewayForm.provider === 'newhope' ? 'Approved sender ID (max 11 characters)' : 'Sender ID'}
+                <input value={smsGatewayForm.senderId} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, senderId: event.target.value })} maxLength={smsGatewayForm.provider === 'newhope' ? 11 : 50} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={smsGatewayForm.provider === 'twilio' ? '+15551234567 or approved sender ID' : smsGatewayForm.provider === 'newhope' ? 'Your approved NewHope sender name' : 'Your registered SMS sender name'} />
               </label>
               {smsGatewayForm.provider !== 'twilio' && <label className="block text-xs font-semibold text-slate-700">API key
-                <input type="password" autoComplete="new-password" value={smsGatewayForm.apiKey} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, apiKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === smsGatewayForm.provider ? 'Leave blank to keep the saved key' : `${smsGatewayForm.provider === 'meseji' ? 'Meseji' : smsGatewayForm.provider === 'darsms' ? 'DARSMS' : "Africa's Talking"} API key`} />
+                <input type="password" autoComplete="new-password" value={smsGatewayForm.apiKey} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, apiKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === smsGatewayForm.provider ? 'Leave blank to keep the saved key' : `${smsProviderLabel(smsGatewayForm.provider)} API key`} />
+              </label>}
+              {smsGatewayForm.provider === 'newhope' && <label className="block text-xs font-semibold text-slate-700">Secret key
+                <input type="password" autoComplete="new-password" value={smsGatewayForm.secretKey} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, secretKey: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === 'newhope' ? 'Leave blank to keep the saved secret' : 'NewHope secret key'} />
               </label>}
               {smsGatewayForm.provider === 'africas_talking' && <label className="block text-xs font-semibold text-slate-700">Username
                 <input value={smsGatewayForm.username} onChange={event => setSmsGatewayForm({ ...smsGatewayForm, username: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder={gatewaySettings?.sms.configured && gatewaySettings.sms.provider === 'africas_talking' ? 'Leave blank to keep the saved username' : 'Africa\'s Talking username'} />
@@ -1057,7 +1161,7 @@ export const SystemOwnerScreen: React.FC = () => {
                 </label>
               </>}
               {gatewaySettings?.sms.warning && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[10px] text-amber-800">{gatewaySettings.sms.warning}</p>}
-              <p className="text-[10px] text-slate-500">Other providers can be added when you provide the provider name and API documentation URL.</p>
+              <p className="text-[10px] text-slate-500">SakuraSMS and Briq Solution can be added after their official API details are verified. WhatsApp currently uses Meta Cloud API.</p>
               <label className="block text-xs font-semibold text-slate-700">Test mobile number
                 <input type="tel" value={gatewayTestPhone} onChange={event => setGatewayTestPhone(event.target.value)} className="mt-1 w-full p-2.5 border rounded-xl bg-slate-50" placeholder="+255..." />
               </label>
@@ -1189,9 +1293,7 @@ export const SystemOwnerScreen: React.FC = () => {
                 onChange={(e) => handlePackageChange(e.target.value as OwnerSchool['packageName'])}
                 className="w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:border-emerald-500 focus:outline-none"
               >
-                <option value="Starter">Starter</option>
-                <option value="Growth">Growth</option>
-                <option value="Enterprise">Enterprise</option>
+                {packagePlans.map(plan => <option key={plan.name} value={plan.name}>{plan.displayName}</option>)}
               </select>
             </div>
 
@@ -1240,7 +1342,8 @@ export const SystemOwnerScreen: React.FC = () => {
             <button
               type="button"
               onClick={handleAddSchool}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+              disabled={packagePlansLoading || Boolean(packagePlansError)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-60"
             >
               <CheckCircle2 className="w-4 h-4" />
               Save school registration
@@ -1296,7 +1399,7 @@ export const SystemOwnerScreen: React.FC = () => {
                     <td className="px-4 py-3 text-slate-700">{school.region}</td>
                     <td className="px-4 py-3">
                       <span className="inline-flex px-2 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold">
-                        {school.packageName}
+                        {packagePlanLabel(school.packageName)}
                       </span>
                     </td>
                     <td className="px-4 py-3">
@@ -1339,7 +1442,7 @@ export const SystemOwnerScreen: React.FC = () => {
                 <button type="button" onClick={() => setEditingSchoolId(null)} className="p-1.5 rounded-lg text-slate-500 hover:bg-white"><X className="w-4 h-4" /></button>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                <label className="font-semibold text-slate-700">Package<select value={schoolEdit.packageName} onChange={event => setSchoolEdit({ ...schoolEdit, packageName: event.target.value as OwnerSchool['packageName'] })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal"><option>Starter</option><option>Growth</option><option>Enterprise</option></select></label>
+                <label className="font-semibold text-slate-700">Package<select value={schoolEdit.packageName} onChange={event => setSchoolEdit({ ...schoolEdit, packageName: event.target.value as OwnerSchool['packageName'] })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal">{packagePlans.map(plan => <option key={plan.name} value={plan.name}>{plan.displayName}</option>)}</select></label>
                 <label className="font-semibold text-slate-700">Billing cycle<select value={schoolEdit.billingCycle} onChange={event => setSchoolEdit({ ...schoolEdit, billingCycle: event.target.value as 'monthly' | 'yearly' })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal"><option value="monthly">Monthly</option><option value="yearly">Yearly (10% discount)</option></select></label>
                 <label className="font-semibold text-slate-700">Status<select value={schoolEdit.status} onChange={event => setSchoolEdit({ ...schoolEdit, status: event.target.value as OwnerSchool['status'] })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal"><option>Active</option><option>Trial</option><option>Pending Approval</option><option>Expired</option></select></label>
                 <label className="font-semibold text-slate-700">Primary contact<input value={schoolEdit.contactName} onChange={event => setSchoolEdit({ ...schoolEdit, contactName: event.target.value })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
@@ -1348,7 +1451,7 @@ export const SystemOwnerScreen: React.FC = () => {
                 <label className="font-semibold text-slate-700">Assistant email<input type="email" value={schoolEdit.assistantEmail} onChange={event => setSchoolEdit({ ...schoolEdit, assistantEmail: event.target.value })} placeholder="assistant@school.ac.tz" className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
                 <label className="font-semibold text-slate-700">Reset admin password<input type="password" value={schoolEdit.newPassword} onChange={event => setSchoolEdit({ ...schoolEdit, newPassword: event.target.value })} placeholder="Leave blank to keep current password" className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /><span className="block mt-1 text-[10px] font-normal text-slate-500">The password is never displayed or logged.</span></label>
               </div>
-              <div className="mt-4 flex justify-end"><button type="button" onClick={saveSchoolEdit} disabled={schoolSaving} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold"><Save className="w-4 h-4" /> {schoolSaving ? 'Saving...' : 'Save school changes'}</button></div>
+              <div className="mt-4 flex justify-end"><button type="button" onClick={saveSchoolEdit} disabled={schoolSaving || packagePlansLoading || Boolean(packagePlansError)} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold"><Save className="w-4 h-4" /> {schoolSaving ? 'Saving...' : 'Save school changes'}</button></div>
             </div>
           )}
         </div>
@@ -1368,7 +1471,17 @@ export const SystemOwnerScreen: React.FC = () => {
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <p className="font-bold text-slate-900">{plan.name}</p>
+                      {editingPlan === plan.name ? (
+                        <input
+                          aria-label={`${plan.displayName} package name`}
+                          value={editingPlanName}
+                          maxLength={40}
+                          onChange={event => setEditingPlanName(event.target.value)}
+                          className="w-full px-2 py-1 text-xs font-bold border border-emerald-400 rounded-lg bg-white"
+                        />
+                      ) : (
+                        <p className="font-bold text-slate-900">{plan.displayName}</p>
+                      )}
                       <p className="text-[10px] text-slate-500">{plan.description}</p>
                     </div>
                     <div className="text-right">
@@ -1376,9 +1489,10 @@ export const SystemOwnerScreen: React.FC = () => {
                         <div className="flex items-center gap-1">
                           <span className="text-xs font-bold text-slate-600">TZS</span>
                           <input
-                            aria-label={`${plan.name} monthly price`}
+                            aria-label={`${plan.displayName} monthly price`}
                             type="number"
                             min="1"
+                            max="1000000000"
                             value={editingFee}
                             onChange={(e) => setEditingFee(e.target.value)}
                             className="w-28 px-2 py-1 text-right text-xs font-bold border border-emerald-400 rounded-lg bg-white focus:outline-none"
@@ -1409,31 +1523,37 @@ export const SystemOwnerScreen: React.FC = () => {
                         <button
                           type="button"
                           onClick={cancelEditingPlan}
+                          disabled={packagePlansSaving}
                           className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-[10px] font-bold hover:bg-white"
                         >
                           <X className="w-3 h-3" /> Cancel
                         </button>
                         <button
                           type="button"
-                          onClick={() => savePlanPrice(plan.name)}
-                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-600 text-white text-[10px] font-bold hover:bg-emerald-500"
+                          onClick={() => void savePackagePlan(plan.name)}
+                          disabled={packagePlansSaving}
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-600 text-white text-[10px] font-bold hover:bg-emerald-500 disabled:opacity-60"
                         >
-                          <Save className="w-3 h-3" /> Save
+                          <Save className="w-3 h-3" /> {packagePlansSaving ? 'Saving...' : 'Save plan'}
                         </button>
                       </>
                     ) : (
                       <button
                         type="button"
-                        onClick={() => startEditingPlan(plan.name, plan.monthlyFee)}
-                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-[10px] font-bold hover:bg-white"
+                        onClick={() => startEditingPlan(plan.name, plan.displayName, plan.monthlyFee)}
+                        disabled={packagePlansLoading || Boolean(packagePlansError) || packagePlansSaving}
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-[10px] font-bold hover:bg-white disabled:opacity-60"
                       >
-                        <Pencil className="w-3 h-3" /> Edit price
+                        <Pencil className="w-3 h-3" /> Edit package
                       </button>
                     )}
                   </div>
                 </div>
               ))}
             </div>
+            {packagePlansLoading && <p className="mt-3 text-xs text-slate-500">Loading shared package settings...</p>}
+            {packagePlansError && <p className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{packagePlansError}</p>}
+            <p className="mt-3 text-[10px] text-slate-500">Names and prices are shared platform-wide. Updated prices apply to new and renewal checkouts; active paid terms are not changed.</p>
           </div>
 
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">

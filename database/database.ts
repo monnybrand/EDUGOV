@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SmsProvider } from '../src/lib/smsProvider';
+import type { PackageName, PackagePlanSetting } from '../src/lib/packages';
 
 export type SubscriptionPayment = {
   id: string;
@@ -402,6 +403,41 @@ export const setPlatformGatewayConfig = (config: Omit<PlatformGatewayConfig, 'up
     config.whatsapp_config_encrypted,
     new Date().toISOString()
   );
+};
+
+export const getPlatformPackagePlans = (): PackagePlanSetting[] =>
+  (database.prepare(`
+    SELECT plan_key AS key, display_name AS displayName, monthly_price AS monthlyPrice
+    FROM platform_package_plans
+    ORDER BY sort_order
+  `).all() as { key: PackageName; displayName: string; monthlyPrice: number }[])
+    .map(plan => ({ ...plan, monthlyPrice: Number(plan.monthlyPrice) }));
+
+export const setPlatformPackagePlans = (plans: PackagePlanSetting[]): void => {
+  const sortOrder: Record<PackageName, number> = { Starter: 1, Growth: 2, Enterprise: 3 };
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    const updatePlan = database.prepare(`
+      INSERT INTO platform_package_plans (plan_key, display_name, monthly_price, sort_order, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(plan_key) DO UPDATE SET
+        display_name = excluded.display_name,
+        monthly_price = excluded.monthly_price,
+        updated_at = excluded.updated_at
+    `);
+    const updatedAt = new Date().toISOString();
+    plans.forEach(plan => updatePlan.run(
+      plan.key,
+      plan.displayName,
+      plan.monthlyPrice,
+      sortOrder[plan.key],
+      updatedAt
+    ));
+    database.exec('COMMIT');
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw error;
+  }
 };
 
 export const getLocalSchoolSmsUsage = (schoolId: string, usageMonth: string): number => {

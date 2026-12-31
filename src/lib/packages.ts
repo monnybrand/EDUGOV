@@ -1,16 +1,73 @@
 export type PackageName = 'Starter' | 'Growth' | 'Enterprise';
 export type BillingCycle = 'monthly' | 'yearly';
 
+export type PackagePlanSetting = {
+  key: PackageName;
+  displayName: string;
+  monthlyPrice: number;
+};
+
+export const PACKAGE_KEYS = ['Starter', 'Growth', 'Enterprise'] as const;
+
 export const PACKAGE_MONTHLY_PRICES: Record<PackageName, number> = {
   Starter: 50_000,
   Growth: 95_000,
   Enterprise: 180_000
 };
 
-export const getSubscriptionPrice = (packageName: unknown, billingCycle: unknown): number | undefined => {
-  const packageEntry = Object.entries(PACKAGE_MONTHLY_PRICES).find(([name]) => name === packageName);
-  if (!packageEntry || (billingCycle !== 'monthly' && billingCycle !== 'yearly')) return undefined;
-  const monthlyPrice = packageEntry[1];
+export const DEFAULT_PACKAGE_PLAN_SETTINGS: PackagePlanSetting[] = PACKAGE_KEYS.map(key => ({
+  key,
+  displayName: key,
+  monthlyPrice: PACKAGE_MONTHLY_PRICES[key]
+}));
+
+export const parsePackagePlanSettings = (value: unknown): PackagePlanSetting[] | undefined => {
+  if (!Array.isArray(value) || value.length !== PACKAGE_KEYS.length) return undefined;
+  const parsed = new Map<PackageName, PackagePlanSetting>();
+  const displayNames = new Set<string>();
+
+  for (const candidate of value) {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return undefined;
+    const record = candidate as Record<string, unknown>;
+    const key = record.key;
+    const displayName = typeof record.displayName === 'string' ? record.displayName.trim() : '';
+    const monthlyPrice = record.monthlyPrice;
+    if (!PACKAGE_KEYS.includes(key as PackageName)
+      || parsed.has(key as PackageName)
+      || !displayName
+      || displayName.length > 40
+      || !Number.isSafeInteger(monthlyPrice)
+      || Number(monthlyPrice) <= 0
+      || Number(monthlyPrice) > 1_000_000_000
+      || displayNames.has(displayName.toLowerCase())) {
+      return undefined;
+    }
+
+    const planKey = key as PackageName;
+    parsed.set(planKey, { key: planKey, displayName, monthlyPrice: Number(monthlyPrice) });
+    displayNames.add(displayName.toLowerCase());
+  }
+
+  return PACKAGE_KEYS.map(key => parsed.get(key)).filter((plan): plan is PackagePlanSetting => Boolean(plan));
+};
+
+export const getPackageDisplayName = (
+  packageKey: unknown,
+  plans: PackagePlanSetting[] = DEFAULT_PACKAGE_PLAN_SETTINGS
+): string => {
+  const plan = plans.find(candidate => candidate.key === packageKey);
+  return plan?.displayName || String(packageKey || 'Starter');
+};
+
+export const getSubscriptionPrice = (
+  packageName: unknown,
+  billingCycle: unknown,
+  monthlyPrices: Partial<Record<PackageName, number>> = PACKAGE_MONTHLY_PRICES
+): number | undefined => {
+  if (!PACKAGE_KEYS.includes(packageName as PackageName)
+    || (billingCycle !== 'monthly' && billingCycle !== 'yearly')) return undefined;
+  const monthlyPrice = monthlyPrices[packageName as PackageName];
+  if (!Number.isSafeInteger(monthlyPrice) || Number(monthlyPrice) <= 0) return undefined;
   return billingCycle === 'yearly' ? Math.round(monthlyPrice * 12 * 0.9) : monthlyPrice;
 };
 

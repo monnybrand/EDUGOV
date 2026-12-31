@@ -1,7 +1,8 @@
-export type SmsProvider = 'meseji' | 'darsms' | 'africas_talking' | 'twilio';
+export type SmsProvider = 'meseji' | 'darsms' | 'africas_talking' | 'twilio' | 'newhope';
 
 export type SmsProviderCredentials = {
   apiKey?: string;
+  secretKey?: string;
   username?: string;
   accountSid?: string;
   authToken?: string;
@@ -21,13 +22,14 @@ export const classifySmsSubmission = (accepted: number, failed: number, unknown:
 });
 
 export const isSmsProvider = (value: unknown): value is SmsProvider =>
-  value === 'meseji' || value === 'darsms' || value === 'africas_talking' || value === 'twilio';
+  value === 'meseji' || value === 'darsms' || value === 'africas_talking' || value === 'twilio' || value === 'newhope';
 
 export const smsProviderLabel = (provider: SmsProvider): string => ({
   meseji: 'Meseji',
   darsms: 'DARSMS',
   africas_talking: "Africa's Talking",
-  twilio: 'Twilio'
+  twilio: 'Twilio',
+  newhope: 'NewHope'
 })[provider];
 
 export const missingSmsCredentials = (
@@ -38,7 +40,8 @@ export const missingSmsCredentials = (
     meseji: ['apiKey'],
     darsms: ['apiKey'],
     africas_talking: ['apiKey', 'username'],
-    twilio: ['accountSid', 'authToken']
+    twilio: ['accountSid', 'authToken'],
+    newhope: ['apiKey', 'secretKey']
   };
   return requiredFields[provider].filter(field => !credentials[field]?.trim());
 };
@@ -98,6 +101,23 @@ export const buildSmsProviderRequest = (
     };
   }
 
+  if (provider === 'newhope') {
+    if (sender.length > 11) throw new Error('NewHope sender ID must be no more than 11 characters.');
+    if (contacts.length !== 1) throw new Error('NewHope sends one recipient per request.');
+    return {
+      url: 'https://sms.newhope.co.tz/v1/sms/send/',
+      headers: {
+        Authorization: `ApiKey ${requiredCredential(credentials.apiKey, 'API key')}:${requiredCredential(credentials.secretKey, 'Secret key')}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        recipient: contacts[0].startsWith('+') ? contacts[0] : `+${contacts[0]}`,
+        message,
+        sender_id: sender
+      })
+    };
+  }
+
   const accountSid = requiredCredential(credentials.accountSid, 'Account SID');
   if (!/^AC[0-9a-fA-F]{32}$/.test(accountSid)) {
     throw new Error('Twilio Account SID must be a valid AC-prefixed SID.');
@@ -140,6 +160,7 @@ export const extractSmsProviderError = (body: unknown): string | undefined => {
     ...collectProviderMessages(record.message),
     ...collectProviderMessages(record.error_description),
     ...collectProviderMessages(record.error),
+    ...collectProviderMessages(record.detail),
     ...collectProviderMessages(record.code),
     ...collectProviderMessages(record.details),
     ...collectProviderMessages(record.errors),
@@ -148,4 +169,12 @@ export const extractSmsProviderError = (body: unknown): string | undefined => {
     ...collectProviderMessages(record.result)
   ])];
   return messages.length ? messages.join('; ').slice(0, 600) : undefined;
+};
+
+export const newHopeSmsAccepted = (body: unknown, httpStatus: number): boolean => {
+  if (httpStatus !== 201 || !body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const record = body as Record<string, unknown>;
+  return typeof record.id === 'string'
+    && record.id.length > 0
+    && (record.status === 'sent' || record.status === 'pending' || record.status === 'delivered');
 };

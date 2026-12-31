@@ -110,6 +110,18 @@ test('platform gateway configuration is persisted separately from school payment
   assert.equal(storage.getPaymentConfig('platform-merchant'), undefined);
 });
 
+test('platform package names and prices persist together for all schools', () => {
+  const defaultPlans = storage.getPlatformPackagePlans();
+  assert.deepEqual(defaultPlans.map(plan => plan.monthlyPrice), [50000, 95000, 180000]);
+
+  const updatedPlans = defaultPlans.map(plan => plan.key === 'Growth'
+    ? { ...plan, displayName: 'Advanced', monthlyPrice: 120000 }
+    : plan);
+  storage.setPlatformPackagePlans(updatedPlans);
+
+  assert.deepEqual(storage.getPlatformPackagePlans(), updatedPlans);
+});
+
 test('SMS quota reservations persist, enforce limits, and can be released', () => {
   storage.saveDataSnapshot(snapshot('sms-school', 'SMS-001'));
 

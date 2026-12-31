@@ -2,9 +2,16 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Clock3, CreditCard, Landmark, Smartphone, ArrowRight, Download } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
-import { getSubscriptionEndDate, getSubscriptionPrice, PACKAGE_MONTHLY_PRICES, normalizePackageName } from '../../lib/packages';
-
-const packagePrices = PACKAGE_MONTHLY_PRICES;
+import {
+  DEFAULT_PACKAGE_PLAN_SETTINGS,
+  getPackageDisplayName,
+  getSubscriptionEndDate,
+  getSubscriptionPrice,
+  normalizePackageName,
+  parsePackagePlanSettings,
+  type PackageName,
+  type PackagePlanSetting
+} from '../../lib/packages';
 const readApiResponse = async (response: Response): Promise<Record<string, unknown>> => {
   const body = await response.text();
   if (!body) return {};
@@ -15,7 +22,7 @@ const readApiResponse = async (response: Response): Promise<Record<string, unkno
   }
 };
 
-const packageFeatures = {
+const packageFeatures: Record<PackageName, string[]> = {
   Starter: ['Student directory', 'Fee tracking', 'Manual payments', 'Basic reporting', '1 admin seat', '50 staff seats'],
   Growth: ['Everything in Starter', 'Attendance + exam marks', 'Class timetable + school calendar', 'SMS (500/month)', '3 admin seats', '200 staff seats', 'Online payments', 'Advanced reporting'],
   Enterprise: ['Everything in Growth', 'Unlimited SMS', 'WhatsApp messaging', 'Unlimited admin seats', 'Unlimited staff seats']
@@ -41,7 +48,10 @@ const isPaymentRecord = (value: unknown): value is PaymentRecord =>
 
 export const SubscriptionScreen: React.FC = () => {
   const { currentUser, school, addNotification, addAuditLog } = useApp();
-  const [selectedPackage, setSelectedPackage] = useState<keyof typeof packagePrices>(normalizePackageName(school.packageName));
+  const [selectedPackage, setSelectedPackage] = useState<PackageName>(normalizePackageName(school.packageName));
+  const [packagePlans, setPackagePlans] = useState<PackagePlanSetting[]>(DEFAULT_PACKAGE_PLAN_SETTINGS);
+  const [packagePlansLoading, setPackagePlansLoading] = useState(true);
+  const [packagePlansError, setPackagePlansError] = useState('');
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [isStartingPayment, setIsStartingPayment] = useState(false);
@@ -49,6 +59,35 @@ export const SubscriptionScreen: React.FC = () => {
   const [historyLoadAttempt, setHistoryLoadAttempt] = useState(0);
   const [paymentPhone, setPaymentPhone] = useState('');
   const [paymentStatusError, setPaymentStatusError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    apiFetch('/api/subscription/packages')
+      .then(async response => {
+        const data = await readApiResponse(response);
+        if (!response.ok) {
+          throw new Error(typeof data.error === 'string' ? data.error : 'Package prices could not be loaded.');
+        }
+        return data;
+      })
+      .then(data => {
+        const plans = parsePackagePlanSettings(data.plans);
+        if (!plans) throw new Error('The saved package settings are invalid.');
+        if (active) {
+          setPackagePlans(plans);
+          setPackagePlansError('');
+        }
+      })
+      .catch(error => {
+        if (active) setPackagePlansError(error instanceof Error ? error.message : 'Package prices could not be loaded.');
+      })
+      .finally(() => {
+        if (active) setPackagePlansLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const schoolId = currentUser?.schoolId;
@@ -90,9 +129,15 @@ export const SubscriptionScreen: React.FC = () => {
 
   const currentPackageName = normalizePackageName(school.packageName);
   const packageName = selectedPackage;
-  const currentMonthlyPrice = packagePrices[currentPackageName];
-  const monthlyPrice = packagePrices[selectedPackage];
-  const amountDue = getSubscriptionPrice(packageName, billingCycle) || 0;
+  const monthlyPrices: Partial<Record<PackageName, number>> = {};
+  packagePlans.forEach(plan => {
+    monthlyPrices[plan.key] = plan.monthlyPrice;
+  });
+  const currentMonthlyPrice = monthlyPrices[currentPackageName] || 0;
+  const monthlyPrice = monthlyPrices[selectedPackage] || 0;
+  const amountDue = getSubscriptionPrice(packageName, billingCycle, monthlyPrices) || 0;
+  const currentPackageDisplayName = getPackageDisplayName(currentPackageName, packagePlans);
+  const selectedPackageDisplayName = getPackageDisplayName(selectedPackage, packagePlans);
   const now = new Date();
   const savedEndDate = typeof school.subscriptionEndsAt === 'string'
     ? new Date(school.subscriptionEndsAt)
@@ -144,7 +189,7 @@ export const SubscriptionScreen: React.FC = () => {
       if (currentPayment?.status === 'pending' && data.payment?.status === 'paid') {
         addNotification({
           title: 'Subscription payment confirmed',
-          message: `${data.payment.packageName} is active for your school.`,
+          message: `${getPackageDisplayName(data.payment.packageName, packagePlans)} is active for your school.`,
           type: 'success'
         });
         window.setTimeout(() => window.location.reload(), 900);
@@ -202,7 +247,7 @@ export const SubscriptionScreen: React.FC = () => {
         title: data.provider === 'malipo' ? 'Payment prompt sent' : 'Payment started',
         message: typeof data.message === 'string'
           ? data.message
-          : `${packageName} ${billingCycle} payment of TZS ${amountDue.toLocaleString()} is pending.`,
+          : `${selectedPackageDisplayName} ${billingCycle} payment of TZS ${amountDue.toLocaleString()} is pending.`,
         type: 'success'
       });
     } catch (error) {
@@ -252,7 +297,7 @@ export const SubscriptionScreen: React.FC = () => {
               {subscriptionDaysRemaining > 0 ? `${subscriptionDaysRemaining} days left` : 'Term ended'}
             </p>
             <p className="mt-1 text-[11px] text-slate-600">
-              {currentPackageName} {school.billingCycle || 'monthly'} term ends {subscriptionEndDate.toLocaleDateString()}.
+              {currentPackageDisplayName} {school.billingCycle || 'monthly'} term ends {subscriptionEndDate.toLocaleDateString()}.
             </p>
             {school.trialDaysCarriedOver ? (
               <p className="mt-1 text-[11px] text-emerald-800">
@@ -273,7 +318,7 @@ export const SubscriptionScreen: React.FC = () => {
         <div className="bg-white border border-slate-200 rounded-2xl p-5">
           <CheckCircle2 className="w-5 h-5 text-emerald-600" />
           <p className="mt-4 text-xs font-semibold text-slate-600">Current package</p>
-          <p className="mt-1 text-xl font-black text-slate-900">{currentPackageName}</p>
+          <p className="mt-1 text-xl font-black text-slate-900">{currentPackageDisplayName}</p>
           <p className="mt-1 text-[11px] text-slate-500">TZS {currentMonthlyPrice.toLocaleString()} per month</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-5">
@@ -288,19 +333,21 @@ export const SubscriptionScreen: React.FC = () => {
         <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
           <h2 className="text-lg font-bold text-slate-900">Choose your package</h2>
           <p className="mt-1 text-xs text-slate-500">Select the package your school wants to use after the trial.</p>
+          {packagePlansError && <p className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{packagePlansError}</p>}
+          {packagePlansLoading && <p className="mt-3 text-xs text-slate-500">Loading current package prices...</p>}
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {(Object.keys(packagePrices) as Array<keyof typeof packagePrices>).map((plan) => (
+            {packagePlans.map((plan) => (
               <button
-                key={plan}
+                key={plan.key}
                 type="button"
-                onClick={() => setSelectedPackage(plan)}
-                className={`p-3 rounded-xl border text-left ${selectedPackage === plan ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`}
+                onClick={() => setSelectedPackage(plan.key)}
+                className={`p-3 rounded-xl border text-left ${selectedPackage === plan.key ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`}
               >
-                <p className="text-xs font-bold text-slate-900">{plan}</p>
-                <p className="mt-1 text-sm font-black text-slate-900">TZS {packagePrices[plan].toLocaleString()}</p>
+                <p className="text-xs font-bold text-slate-900">{plan.displayName}</p>
+                <p className="mt-1 text-sm font-black text-slate-900">TZS {plan.monthlyPrice.toLocaleString()}</p>
                 <p className="text-[10px] text-slate-500">per month</p>
                 <ul className="mt-3 space-y-1 text-[10px] text-slate-600">
-                  {packageFeatures[plan].map((feature) => (
+                  {packageFeatures[plan.key].map((feature) => (
                     <li key={feature} className="flex items-start gap-1.5">
                       <CheckCircle2 className="w-3 h-3 mt-0.5 text-emerald-600 shrink-0" />
                       <span>{feature}</span>
@@ -367,7 +414,7 @@ export const SubscriptionScreen: React.FC = () => {
           )}
           {!isPaymentHistoryLoaded && <p className="mt-3 text-xs text-amber-700">Wait for payment history to load before starting checkout, so you don’t pay twice for a pending transaction.</p>}
           {hasPendingPayment && <p className="mt-3 text-xs text-amber-700">A payment is still pending. Check its status in payment history before starting another checkout to avoid being charged twice.</p>}
-          <button type="button" onClick={startSubscriptionPayment} disabled={isStartingPayment || hasPendingPayment || !isPaymentHistoryLoaded} className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-60">
+          <button type="button" onClick={startSubscriptionPayment} disabled={isStartingPayment || hasPendingPayment || !isPaymentHistoryLoaded || packagePlansLoading || Boolean(packagePlansError)} className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-60">
             <CreditCard className="w-4 h-4" /> Pay System Subscription
             <ArrowRight className="w-4 h-4" />
           </button>
@@ -404,7 +451,7 @@ export const SubscriptionScreen: React.FC = () => {
               <tbody>
                 {payments.map(payment => (
                   <tr key={payment.id} className="border-t border-slate-200">
-                    <td className="px-3 py-2 font-semibold text-slate-900">{payment.packageName}</td>
+                    <td className="px-3 py-2 font-semibold text-slate-900">{getPackageDisplayName(payment.packageName, packagePlans)}</td>
                     <td className="px-3 py-2 capitalize text-slate-600">{payment.provider || 'clickpesa'}</td>
                     <td className="px-3 py-2 text-slate-600">{payment.billingCycle}</td>
                     <td className="px-3 py-2 font-mono text-slate-800">TZS {payment.amount.toLocaleString()}</td>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getPackageEntitlements, getSubscriptionEndDate, getSubscriptionPrice, hasEntitlement, isSchoolSubscriptionActive, normalizePackageName } from '../src/lib/packages.ts';
+import { DEFAULT_PACKAGE_PLAN_SETTINGS, getPackageDisplayName, getPackageEntitlements, getSubscriptionEndDate, getSubscriptionPrice, hasEntitlement, isSchoolSubscriptionActive, normalizePackageName, parsePackagePlanSettings } from '../src/lib/packages.ts';
 
 test('Starter entitlements are restricted to core modules', () => {
   const starter = getPackageEntitlements('Starter');
@@ -46,6 +46,20 @@ test('subscription prices match package and billing-cycle totals', () => {
   assert.equal(getSubscriptionPrice('Enterprise', 'yearly'), 1944000);
   assert.equal(getSubscriptionPrice('unknown', 'monthly'), undefined);
   assert.equal(getSubscriptionPrice('Starter', 'weekly'), undefined);
+});
+
+test('validated shared package settings support global names and prices while retaining stable keys', () => {
+  const customized = DEFAULT_PACKAGE_PLAN_SETTINGS.map(plan => plan.key === 'Growth'
+    ? { ...plan, displayName: 'Advanced', monthlyPrice: 120000 }
+    : plan);
+  const parsed = parsePackagePlanSettings(customized);
+
+  assert.equal(parsed?.find(plan => plan.key === 'Growth')?.displayName, 'Advanced');
+  assert.equal(getPackageDisplayName('Growth', parsed), 'Advanced');
+  assert.equal(getSubscriptionPrice('Growth', 'monthly', { Starter: 50000, Growth: 120000, Enterprise: 180000 }), 120000);
+  assert.equal(getSubscriptionPrice('Growth', 'yearly', { Starter: 50000, Growth: 120000, Enterprise: 180000 }), 1296000);
+  assert.equal(parsePackagePlanSettings(customized.map(plan => ({ ...plan, key: 'Starter' }))), undefined);
+  assert.equal(parsePackagePlanSettings(customized.map(plan => ({ ...plan, displayName: 'Same' }))), undefined);
 });
 
 test('subscription terms end on the matching calendar date, clamped to the last day when needed', () => {

@@ -9,6 +9,7 @@ import {
   createDatabaseBackup,
   getPaymentConfig,
   getPlatformGatewayConfig,
+  getPlatformPackagePlans,
   getSubscriptionPayment,
   listSubscriptionPayments,
   listPlatformAuditEvents,
@@ -18,6 +19,7 @@ import {
   createPlatformAuditEvent,
   setPaymentConfig,
   setPlatformGatewayConfig,
+  setPlatformPackagePlans,
   PlatformGatewayConfig,
   PlatformAuditEvent,
   SmsMessageRecord,
@@ -26,6 +28,10 @@ import {
 } from './database/database';
 import {
   getPackageEntitlements,
+  PACKAGE_KEYS,
+  parsePackagePlanSettings,
+  PackageName,
+  PackagePlanSetting,
   getSubscriptionPrice,
   isSchoolSubscriptionActive,
   normalizePackageName
@@ -50,6 +56,7 @@ import {
   extractSmsProviderError,
   isSmsProvider,
   missingSmsCredentials,
+  newHopeSmsAccepted,
   smsProviderLabel,
   SmsProvider,
   SmsProviderCredentials
@@ -72,10 +79,20 @@ const smsProviderBaseUrls: Record<SmsProvider, string> = {
   meseji: mesejiBaseUrl,
   darsms: 'https://dev.darsms.co.tz/api/v1',
   africas_talking: 'https://api.africastalking.com',
-  twilio: 'https://api.twilio.com/2010-04-01'
+  twilio: 'https://api.twilio.com/2010-04-01',
+  newhope: 'https://sms.newhope.co.tz/v1'
 };
 const requestLog = new Map<string, number[]>();
+let nextNewHopeRequestAt = 0;
 const encryptionKey = process.env.SIMS_ENCRYPTION_KEY || '';
+
+const waitForNewHopeRequestSlot = async () => {
+  const now = Date.now();
+  const scheduledAt = Math.max(now, nextNewHopeRequestAt);
+  nextNewHopeRequestAt = scheduledAt + 310;
+  const delay = scheduledAt - now;
+  if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+};
 
 const encryptSecret = (value: string) => {
   if (!encryptionKey) return value;
@@ -144,6 +161,48 @@ const loadPlatformGatewayConfig = async (): Promise<PlatformGatewayConfig | unde
   return data as PlatformGatewayConfig | undefined;
 };
 
+const loadPlatformPackagePlans = async (): Promise<PackagePlanSetting[]> => {
+  const client = adminSupabaseClient();
+  if (!client) {
+    const plans = parsePackagePlanSettings(getPlatformPackagePlans());
+    if (!plans) throw new Error('Saved platform package settings are invalid.');
+    return plans;
+  }
+
+  const { data, error } = await client
+    .from('platform_package_plans')
+    .select('plan_key, display_name, monthly_price')
+    .order('sort_order');
+  if (error) throw new Error('Platform package settings could not be loaded. Apply the package settings migration.');
+  const plans = parsePackagePlanSettings((data || []).map((plan: Record<string, unknown>) => ({
+    key: plan.plan_key,
+    displayName: plan.display_name,
+    monthlyPrice: Number(plan.monthly_price)
+  })));
+  if (!plans) throw new Error('Saved platform package settings are invalid. Review them in System Owner settings.');
+  return plans;
+};
+
+const savePlatformPackagePlans = async (plans: PackagePlanSetting[]): Promise<void> => {
+  const client = adminSupabaseClient();
+  if (!client) {
+    setPlatformPackagePlans(plans);
+    return;
+  }
+
+  const updatedAt = new Date().toISOString();
+  const { error } = await client
+    .from('platform_package_plans')
+    .upsert(plans.map((plan, index) => ({
+      plan_key: plan.key,
+      display_name: plan.displayName,
+      monthly_price: plan.monthlyPrice,
+      sort_order: index + 1,
+      updated_at: updatedAt
+    })), { onConflict: 'plan_key' });
+  if (error) throw new Error('Platform package settings could not be saved.');
+};
+
 const savePlatformGatewayConfig = async (config: Omit<PlatformGatewayConfig, 'updated_at'>) => {
   const client = adminSupabaseClient();
   if (!client) {
@@ -206,6 +265,7 @@ const smsCredentialsFromEncrypted = (
     const record = parsed as Record<string, unknown>;
     return {
       apiKey: typeof record.apiKey === 'string' ? record.apiKey : undefined,
+      secretKey: typeof record.secretKey === 'string' ? record.secretKey : undefined,
       username: typeof record.username === 'string' ? record.username : undefined,
       accountSid: typeof record.accountSid === 'string' ? record.accountSid : undefined,
       authToken: typeof record.authToken === 'string' ? record.authToken : undefined
@@ -868,23 +928,32 @@ const sendSmsThroughProvider = async (
   message: string,
   contacts: string[]
 ): Promise<SmsProviderSubmission> => {
-  if (provider === 'twilio') {
+  if (provider === 'twilio' || provider === 'newhope') {
+    const isNewHope = provider === 'newhope';
     const outcomes: { accepted: boolean; unknown: boolean; batchId?: string; error?: string; httpStatus?: number }[] = [];
     for (const contact of contacts) {
       const request = buildSmsProviderRequest(provider, credentials, senderId, message, [contact]);
       try {
+        if (isNewHope) await waitForNewHopeRequestSlot();
         const response = await fetch(request.url, { method: 'POST', headers: request.headers, body: request.body });
         const body = await response.json().catch(() => ({})) as Record<string, unknown>;
-        const accepted = response.ok && !responseIndicatesSmsFailure(body);
+        const accepted = response.ok && (isNewHope
+          ? newHopeSmsAccepted(body, response.status)
+          : !responseIndicatesSmsFailure(body));
         outcomes.push({
           accepted,
           unknown: false,
-          batchId: providerBatchIdFrom(body),
-          error: accepted ? undefined : extractSmsProviderError(body) || 'Twilio rejected this recipient.',
+          batchId: providerBatchIdFrom(body)
+            || (isNewHope && typeof body.id === 'string' ? body.id : undefined),
+          error: accepted ? undefined : extractSmsProviderError(body) || `${smsProviderLabel(provider)} rejected this recipient.`,
           httpStatus: response.status
         });
       } catch {
-        outcomes.push({ accepted: false, unknown: true, error: 'Could not confirm whether Twilio accepted this recipient.' });
+        outcomes.push({
+          accepted: false,
+          unknown: true,
+          error: `Could not confirm whether ${smsProviderLabel(provider)} accepted this recipient.`
+        });
       }
     }
 
@@ -2818,12 +2887,16 @@ app.put('/api/system-owner/gateways', async (request: Request, response: Respons
       if (!sender || sender.length > 50) {
         throw new Error('Enter a valid SMS sender ID within the allowed length.');
       }
+      if (provider === 'newhope' && sender.length > 11) {
+        throw new Error('NewHope sender IDs must be no more than 11 characters.');
+      }
 
       const credentials: SmsProviderCredentials = sameProvider
         ? smsCredentialsFromEncrypted(next.sms_api_key_encrypted, provider)
         : {};
       const credentialFields: (keyof SmsProviderCredentials)[] = [
         'apiKey',
+        'secretKey',
         'username',
         'accountSid',
         'authToken'
@@ -3086,6 +3159,53 @@ app.get('/api/system-owner/audit', async (request: Request, response: Response) 
     return;
   }
   response.json({ events: (data || []).map(event => auditEventResponse(event)) });
+});
+
+app.get('/api/subscription/packages', async (_request: Request, response: Response) => {
+  try {
+    response.json({ plans: await loadPlatformPackagePlans() });
+  } catch (error) {
+    response.status(502).json({
+      error: error instanceof Error ? error.message : 'Package prices could not be loaded.'
+    });
+  }
+});
+
+app.put('/api/system-owner/package-plans', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to update platform packages.' });
+    return;
+  }
+  if (!isSystemOwner(user)) {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
+
+  const plans = parsePackagePlanSettings(request.body?.plans);
+  if (!plans) {
+    response.status(400).json({ error: 'Provide each package once with a unique name and a valid monthly price.' });
+    return;
+  }
+
+  try {
+    await savePlatformPackagePlans(plans);
+    let auditWarning: string | undefined;
+    try {
+      await recordPlatformAudit(
+        { id: user.id, email: user.email },
+        'Platform package pricing updated',
+        plans.map(plan => `${plan.key} renamed ${plan.displayName} at TZS ${plan.monthlyPrice.toLocaleString()} per month`).join('; ')
+      );
+    } catch (error) {
+      auditWarning = error instanceof Error ? error.message : 'The platform audit event could not be saved.';
+    }
+    response.json({ plans, auditWarning });
+  } catch (error) {
+    response.status(502).json({
+      error: error instanceof Error ? error.message : 'Platform package settings could not be saved.'
+    });
+  }
 });
 
 app.get('/api/system-owner/schools', async (request: Request, response: Response) => {
@@ -3410,17 +3530,29 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
     response.status(403).json({ error: 'Payment belongs to another school.' });
     return;
   }
-  if (!['Starter', 'Growth', 'Enterprise'].includes(packageName)
+  if (!PACKAGE_KEYS.includes(packageName as PackageName)
     || (billingCycle !== 'monthly' && billingCycle !== 'yearly')) {
     response.status(400).json({ error: 'Choose a valid subscription package and billing cycle.' });
     return;
   }
 
-  const amount = getSubscriptionPrice(packageName, billingCycle);
+  let packagePlans: PackagePlanSetting[];
+  try {
+    packagePlans = await loadPlatformPackagePlans();
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'Package prices could not be loaded.' });
+    return;
+  }
+  const monthlyPrices: Partial<Record<PackageName, number>> = {};
+  packagePlans.forEach(plan => {
+    monthlyPrices[plan.key] = plan.monthlyPrice;
+  });
+  const amount = getSubscriptionPrice(packageName, billingCycle, monthlyPrices);
   if (!amount) {
     response.status(400).json({ error: 'The selected subscription price could not be calculated.' });
     return;
   }
+  const packageDisplayName = packagePlans.find(plan => plan.key === packageName)?.displayName || packageName;
   let gatewayConfig: PlatformGatewayConfig | undefined;
   try {
     gatewayConfig = await loadPlatformGatewayConfig();
@@ -3515,7 +3647,7 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
           customerName,
           ...(email ? { customerEmail: email } : {}),
           ...(phone ? { customerPhone: phone } : {}),
-          description: `${payment.packageName} ${payment.billingCycle} subscription`,
+          description: `${packageDisplayName} ${payment.billingCycle} subscription`,
           callbackUrl
         }),
         signal: AbortSignal.timeout(20_000)
@@ -3553,7 +3685,7 @@ app.post('/api/payments/checkout', async (request: Request, response: Response) 
           id: payment.id,
           currency: payment.currency,
           amount: payment.amount,
-          description: `${payment.packageName} ${payment.billingCycle} subscription`,
+          description: `${packageDisplayName} ${payment.billingCycle} subscription`,
           callback_url: callbackUrl,
           notification_id: notificationId,
           billing_address: {

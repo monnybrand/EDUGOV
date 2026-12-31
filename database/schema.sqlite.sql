@@ -56,6 +56,14 @@ CREATE TABLE IF NOT EXISTS platform_gateway_configs (
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS platform_package_plans (
+  plan_key TEXT PRIMARY KEY CHECK (plan_key IN ('Starter', 'Growth', 'Enterprise')),
+  display_name TEXT NOT NULL CHECK (length(trim(display_name)) BETWEEN 1 AND 40),
+  monthly_price INTEGER NOT NULL CHECK (monthly_price > 0 AND monthly_price <= 1000000000),
+  sort_order INTEGER NOT NULL UNIQUE CHECK (sort_order BETWEEN 1 AND 3),
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS subscription_payments (
   id TEXT PRIMARY KEY,
   school_id TEXT NOT NULL,
