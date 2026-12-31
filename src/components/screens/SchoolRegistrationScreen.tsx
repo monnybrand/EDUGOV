@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   Building2, 
   Landmark, 
@@ -21,6 +21,7 @@ import { SchoolSubjectsChecklist } from '../forms/SchoolSubjectsChecklist';
 import { getTanzaniaSubjects } from '../../data/tanzaniaSubjects';
 import { getTanzaniaClassLevels } from '../../lib/tanzaniaEducation';
 import { TANZANIA_EDUCATION_LEVELS } from '../../data/initialData';
+import { validateSchoolRegistration } from '../../lib/schoolRegistrationValidation';
 
 export const SchoolRegistrationScreen: React.FC = () => {
   const { school, updateSchool, currentUser, navigateTo, t, addNotification } = useApp();
@@ -28,6 +29,7 @@ export const SchoolRegistrationScreen: React.FC = () => {
   const [step, setStep] = useState<number>(1);
   const [formData, setFormData] = useState<SchoolInfo>(school);
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const tanzaniaRegions = [
     "Dar es Salaam", "Arusha", "Dodoma", "Kilimanjaro", "Mwanza", 
@@ -39,17 +41,25 @@ export const SchoolRegistrationScreen: React.FC = () => {
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
+  const advanceStep = (nextStep: number) => {
+    if (nextStep <= step || (nextStep === step + 1 && formRef.current?.reportValidity())) {
+      setStep(nextStep);
+    }
+  };
+
   const handleComplete = async (e: React.FormEvent) => {
     e.preventDefault();
-    const availableSubjects = formData.availableSubjects || [];
-    if (!availableSubjects.length) {
+    const validationError = validateSchoolRegistration(formData);
+    if (validationError) {
+      setStep(validationError.step);
       addNotification({
-        title: 'Select school subjects',
-        message: 'Choose at least one subject your school offers.',
+        title: 'Check school registration details',
+        message: validationError.message,
         type: 'warning'
       });
       return;
     }
+    const availableSubjects = formData.availableSubjects || [];
     const savedProfile = {
       ...formData,
       availableSubjects,
@@ -225,9 +235,10 @@ export const SchoolRegistrationScreen: React.FC = () => {
                 { s: 2, label: t("2. Regional & Location", "2. Mahali Ilipo") },
                 { s: 3, label: t("3. Registration & Leadership", "3. Usajili & Uongozi") }
               ].map((item) => (
-                <div 
+                <button
+                  type="button"
                   key={item.s} 
-                  onClick={() => setStep(item.s)}
+                  onClick={() => advanceStep(item.s)}
                   className={`flex items-center space-x-2 cursor-pointer ${
                     step === item.s ? 'text-emerald-700 font-bold' : step > item.s ? 'text-slate-700' : 'text-slate-400'
                   }`}
@@ -238,12 +249,12 @@ export const SchoolRegistrationScreen: React.FC = () => {
                     {item.s}
                   </div>
                   <span className="hidden sm:inline text-xs">{item.label}</span>
-                </div>
+                </button>
               ))}
             </div>
           </div>
 
-          <form onSubmit={handleComplete} className="p-6 sm:p-8 space-y-6 text-xs text-slate-800">
+          <form ref={formRef} onSubmit={handleComplete} className="p-6 sm:p-8 space-y-6 text-xs text-slate-800">
             {/* STEP 1: Basic Information */}
             {step === 1 && (
               <div className="space-y-4 animate-in fade-in duration-200">
@@ -259,6 +270,8 @@ export const SchoolRegistrationScreen: React.FC = () => {
                     <input
                       type="text"
                       required
+                      minLength={2}
+                      maxLength={150}
                       value={formData.name}
                       onChange={(e) => handleChange('name', e.target.value)}
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none"
@@ -272,6 +285,7 @@ export const SchoolRegistrationScreen: React.FC = () => {
                     <input
                       type="text"
                       required
+                      maxLength={50}
                       value={formData.regNumber}
                       onChange={(e) => handleChange('regNumber', e.target.value)}
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
@@ -285,6 +299,7 @@ export const SchoolRegistrationScreen: React.FC = () => {
                     <input
                       type="text"
                       required
+                      maxLength={50}
                       value={formData.examinationCentreNo}
                       onChange={(e) => handleChange('examinationCentreNo', e.target.value)}
                       placeholder="e.g. S.3821"
@@ -419,7 +434,7 @@ export const SchoolRegistrationScreen: React.FC = () => {
                 <div className="flex justify-end pt-4">
                   <button
                     type="button"
-                    onClick={() => setStep(2)}
+                    onClick={() => advanceStep(2)}
                     className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-lg transition-colors flex items-center space-x-1.5"
                   >
                     <span>{t("Continue to Location", "Endelea")}</span>
@@ -457,6 +472,7 @@ export const SchoolRegistrationScreen: React.FC = () => {
                     <input
                       type="text"
                       required
+                      maxLength={100}
                       value={formData.district}
                       onChange={(e) => handleChange('district', e.target.value)}
                       placeholder="e.g. Kinondoni"
@@ -484,6 +500,7 @@ export const SchoolRegistrationScreen: React.FC = () => {
                     <input
                       type="text"
                       required
+                      maxLength={200}
                       value={formData.postalAddress}
                       onChange={(e) => handleChange('postalAddress', e.target.value)}
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
@@ -502,7 +519,7 @@ export const SchoolRegistrationScreen: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setStep(3)}
+                    onClick={() => advanceStep(3)}
                     className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-lg transition-colors flex items-center space-x-1.5"
                   >
                     <span>{t("Continue to Leadership", "Endelea")}</span>
@@ -527,6 +544,8 @@ export const SchoolRegistrationScreen: React.FC = () => {
                     <input
                       type="text"
                       required
+                      minLength={2}
+                      maxLength={100}
                       value={formData.headOfSchool}
                       onChange={(e) => handleChange('headOfSchool', e.target.value)}
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none"
@@ -540,6 +559,7 @@ export const SchoolRegistrationScreen: React.FC = () => {
                     <input
                       type="tel"
                       required
+                      maxLength={30}
                       value={formData.headPhone}
                       onChange={(e) => handleChange('headPhone', e.target.value)}
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
@@ -553,6 +573,7 @@ export const SchoolRegistrationScreen: React.FC = () => {
                     <input
                       type="email"
                       required
+                      maxLength={254}
                       value={formData.headEmail}
                       onChange={(e) => handleChange('headEmail', e.target.value)}
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"

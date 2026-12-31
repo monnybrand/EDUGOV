@@ -211,6 +211,7 @@ const AppContent: React.FC = () => {
     return (
       <div className="h-screen h-[100dvh] bg-slate-100 font-sans antialiased text-slate-900 overflow-y-auto custom-scrollbar">
         {renderScreenWithFallback()}
+        <ToastNotifications notifications={notifications} dismissNotification={dismissNotification} />
       </div>
     );
   }

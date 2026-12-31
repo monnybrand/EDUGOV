@@ -32,6 +32,7 @@ import { supabase } from '../lib/supabase';
 import { apiFetch } from '../lib/api';
 import { hasSchoolEntitlement, isSchoolSubscriptionActive, normalizePackageName, type Entitlement } from '../lib/packages';
 import { hasSystemOwnerRole, requiresPortalPasswordChange } from '../lib/platformAccess';
+import { validateSchoolAccountRegistration } from '../lib/authValidation';
 import {
   ROLE_PERMISSIONS as SHARED_ROLE_PERMISSIONS,
   ROLE_DEFAULT_SCREENS as SHARED_ROLE_DEFAULT_SCREENS,
@@ -210,6 +211,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const navigationIndex = useRef(0);
   const nextNavigationId = useRef(1);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
+  const intentionalSignOut = useRef(false);
   const [authInitializing, setAuthInitializing] = useState(Boolean(supabase));
   const [authRestoreError, setAuthRestoreError] = useState('');
   const [mustChangePortalPassword, setMustChangePortalPassword] = useState(false);
@@ -408,6 +412,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveReceipt(null);
     setActiveReportCardStudent(null);
     setAuditLogs([]);
+  };
+
+  const signOutIntentionally = async (scope: 'local' | 'global' = 'local') => {
+    if (!supabase) return null;
+    intentionalSignOut.current = true;
+    try {
+      const { error } = await supabase.auth.signOut({ scope });
+      if (error) intentionalSignOut.current = false;
+      return error;
+    } catch (error) {
+      intentionalSignOut.current = false;
+      throw error;
+    }
   };
 
   const getAllowedScreens = (role?: UserRole): ScreenId[] => {
@@ -655,7 +672,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         error?: string;
       } | null;
       if (!response.ok) {
-        if (response.status < 500) await supabase.auth.signOut({ scope: 'local' });
+        if (response.status < 500) await signOutIntentionally('local');
         return {
           success: false,
           targetScreen: 'login',
@@ -682,7 +699,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     if (!membership) {
-      await supabase.auth.signOut({ scope: 'local' });
+      await signOutIntentionally('local');
       return {
         success: false,
         targetScreen: 'login',
@@ -693,7 +710,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const candidateRole = membership.role;
     if (!['owner', 'admin', 'academic_master', 'teacher', 'bursar', 'receptionist', 'librarian', 'student', 'parent'].includes(candidateRole)) {
-      await supabase.auth.signOut({ scope: 'local' });
+      await signOutIntentionally('local');
       return {
         success: false,
         targetScreen: 'login',
@@ -723,7 +740,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .eq('id', membership.school_id)
       .maybeSingle();
     if (schoolError) {
-      await supabase.auth.signOut({ scope: 'local' });
+      await signOutIntentionally('local');
       return {
         success: false,
         targetScreen: 'login',
@@ -756,7 +773,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .in('collection', [...readableCollections])
       .order('updated_at', { ascending: true });
     if (schoolRecordsError) {
-      await supabase.auth.signOut({ scope: 'local' });
+      await signOutIntentionally('local');
       clearSchoolScopedState();
       return {
         success: false,
@@ -916,22 +933,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     schoolName: string
   ): Promise<{ success: boolean; needsEmailConfirmation: boolean; error?: string }> => {
     if (!supabase) return { success: false, needsEmailConfirmation: false, error: 'Supabase is not configured.' };
-    if (!fullName.trim() || !email.trim() || password.length < 8 || !schoolName.trim()) {
-      return { success: false, needsEmailConfirmation: false, error: 'Complete all fields. Password must contain at least 8 characters.' };
-    }
+    const validationError = validateSchoolAccountRegistration(fullName, email, password, schoolName);
+    if (validationError) return { success: false, needsEmailConfirmation: false, error: validationError };
+    const normalizedEmail = email.trim();
+    const normalizedFullName = fullName.trim();
+    const normalizedSchoolName = schoolName.trim();
 
-    const schoolId = `${schoolName.trim()
+    const schoolId = `${normalizedSchoolName
       .toLowerCase()
       .normalize('NFKD')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'school'}-${crypto.randomUUID().slice(0, 8)}`;
 
     const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
+      email: normalizedEmail,
       password,
       options: {
-        data: { role: 'owner', full_name: fullName.trim() },
-        emailRedirectTo: `${window.location.origin}/`
+        data: {
+          role: 'owner',
+          full_name: normalizedFullName,
+          school_id: schoolId,
+          school_name: normalizedSchoolName
+        },
+        emailRedirectTo: `${window.location.origin}/?registration_confirmation=1`
       }
     });
 
@@ -949,8 +973,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!data.session) {
       window.localStorage.setItem('sims-pending-school-bootstrap', JSON.stringify({
         schoolId: schoolId.trim(),
-        schoolName: schoolName.trim()
+        schoolName: normalizedSchoolName
       }));
+      resetNavigation('login');
       return { success: true, needsEmailConfirmation: true };
     }
 
@@ -958,7 +983,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const { error: bootstrapError } = await supabase.rpc('bootstrap_school', {
       p_school_id: schoolId.trim(),
       p_profile: {
-        name: schoolName.trim(),
+        name: normalizedSchoolName,
         status: 'Trial',
         subscriptionStatus: 'Trial',
         trialStatus: 'active',
@@ -968,33 +993,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     if (bootstrapError) {
-      await supabase.auth.signOut();
+      await signOutIntentionally('local');
       return { success: false, needsEmailConfirmation: false, error: bootstrapError.message };
     }
 
-    setCurrentUser({
-      id: data.session.user.id,
-      name: fullName.trim(),
-      email: email.trim(),
-      packageName: 'Starter',
-      role: 'owner',
-      roleTitle: 'School Administrator',
-      avatar: '',
-      schoolId: schoolId.trim(),
-      schoolName: schoolName.trim()
-    });
-    setSchool({
-      ...INITIAL_SCHOOL,
-      id: schoolId.trim(),
-      name: schoolName.trim(),
-      packageName: 'Starter',
-      createdAt: new Date().toISOString(),
-      trialEndsAt,
-      trialStatus: 'active',
-      subscriptionStatus: 'Trial',
-      status: 'Trial'
-    });
-    resetNavigation('dashboard');
+    await signOutIntentionally('local');
+    clearSchoolScopedState();
+    resetNavigation('login');
     return { success: true, needsEmailConfirmation: false };
   };
 
@@ -1024,7 +1029,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         time: new Date().toLocaleString()
       }, ...prev].slice(0, 500));
     }
-    void supabase?.auth.signOut();
+    void signOutIntentionally('global').then(error => {
+      if (error) {
+        addNotification({
+          title: 'Sign-out could not be completed',
+          message: error.message,
+          type: 'alert'
+        });
+      }
+    }).catch(error => {
+      addNotification({
+        title: 'Sign-out could not be completed',
+        message: error instanceof Error ? error.message : 'The authentication session could not be cleared.',
+        type: 'alert'
+      });
+    });
     setAuthRestoreError('');
     try {
       window.sessionStorage.removeItem(sessionNavigationStorageKey);
@@ -1041,6 +1060,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     sessionRestoreStarted.current = true;
 
     const recoveryQuery = new URLSearchParams(window.location.search);
+    const registrationConfirmation = recoveryQuery.get('registration_confirmation') === '1';
     const recoveryHash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     if (recoveryQuery.get('password_recovery') === '1' || recoveryHash.get('type') === 'recovery') {
       updatePasswordRecoveryMode(true);
@@ -1052,6 +1072,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         resetNavigation('login');
         setAuthInitializing(false);
       }
+      if (event === 'SIGNED_OUT') {
+        if (intentionalSignOut.current) {
+          intentionalSignOut.current = false;
+          return;
+        }
+        if (currentUserRef.current) {
+          clearSchoolScopedState();
+          resetNavigation('login');
+          const message = 'Your session expired. Sign in again to continue.';
+          setAuthRestoreError(message);
+          addNotification({
+            title: 'Session expired',
+            message,
+            type: 'warning'
+          });
+        }
+      }
     });
 
     void (async () => {
@@ -1060,6 +1097,63 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const { data, error } = await supabase.auth.getSession();
         if (error) throw error;
         if (passwordRecoveryPending.current) return;
+        if (registrationConfirmation && !data.session?.user) {
+          setAuthRestoreError('Email confirmation could not be verified. Open the newest confirmation link or request another email.');
+          addNotification({
+            title: 'Confirmation link unavailable',
+            message: 'Open the newest confirmation email or request another link, then return here to sign in.',
+            type: 'warning'
+          });
+          window.history.replaceState(window.history.state, '', window.location.pathname);
+          return;
+        }
+        if (registrationConfirmation && data.session?.user) {
+          const pendingRaw = window.localStorage.getItem('sims-pending-school-bootstrap');
+          let pending: { schoolId?: string; schoolName?: string } = {};
+          if (pendingRaw) {
+            try {
+              pending = JSON.parse(pendingRaw) as { schoolId?: string; schoolName?: string };
+            } catch {
+              pending = {};
+            }
+          }
+          const schoolId = pending.schoolId
+            || (typeof data.session.user.user_metadata?.school_id === 'string' ? data.session.user.user_metadata.school_id : '');
+          const schoolName = pending.schoolName
+            || (typeof data.session.user.user_metadata?.school_name === 'string' ? data.session.user.user_metadata.school_name : '');
+          if (!schoolId || !schoolName) {
+            setAuthRestoreError('Email confirmed, but school setup details could not be verified. Contact support before trying again.');
+          } else {
+            const trialEndsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+            const { error: bootstrapError } = await supabase.rpc('bootstrap_school', {
+              p_school_id: schoolId,
+              p_profile: {
+                name: schoolName,
+                status: 'Trial',
+                subscriptionStatus: 'Trial',
+                trialStatus: 'active',
+                trialEndsAt,
+                packageName: 'Starter'
+              }
+            });
+            if (bootstrapError) {
+              setAuthRestoreError(`Email confirmed, but school setup failed: ${bootstrapError.message}`);
+            } else {
+              window.localStorage.removeItem('sims-pending-school-bootstrap');
+              setAuthRestoreError('Email confirmed. Your school account is ready; sign in with your email and password.');
+              addNotification({
+                title: 'School account ready',
+                message: 'Your email is confirmed. Sign in with your email and password to continue.',
+                type: 'success'
+              });
+            }
+          }
+          await signOutIntentionally('local');
+          clearSchoolScopedState();
+          resetNavigation('login');
+          window.history.replaceState(window.history.state, '', window.location.pathname);
+          return;
+        }
         if (!data.session?.user) {
           setAuthRestoreError('');
           return;

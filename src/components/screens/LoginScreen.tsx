@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
-import { supabase } from '../../lib/supabase';
+import { getRememberSessionPreference, setRememberSessionPreference, supabase } from '../../lib/supabase';
+import { isValidEmailAddress, validateSchoolAccountRegistration, validateSignInCredentials } from '../../lib/authValidation';
 
 export const LoginScreen: React.FC = () => {
   const { loginWithEmail, signUpSchoolOwner, navigateTo, t, addNotification, authRestoreError, mustChangePortalPassword, passwordRecoveryMode, setPasswordRecoveryMode } = useApp();
@@ -26,10 +27,11 @@ export const LoginScreen: React.FC = () => {
   const [fullName, setFullName] = useState('');
   const [schoolName, setSchoolName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
+  const [rememberMe, setRememberMe] = useState(getRememberSessionPreference);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPasswordReset, setIsPasswordReset] = useState(false);
   const [isCreatingSchoolAccount, setIsCreatingSchoolAccount] = useState(false);
+  const [authError, setAuthError] = useState('');
   const [mustChangePassword, setMustChangePassword] = useState(mustChangePortalPassword);
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
@@ -180,15 +182,21 @@ export const LoginScreen: React.FC = () => {
       return;
     }
     if (mustChangePassword) return;
-    if (!email.trim()) return;
 
+    const validationError = isPasswordReset
+      ? (isValidEmailAddress(email) ? undefined : 'Enter a valid email address.')
+      : isCreatingSchoolAccount
+        ? validateSchoolAccountRegistration(fullName, email, password, schoolName)
+        : validateSignInCredentials(email, password);
+    if (validationError) {
+      setAuthError(validationError);
+      return;
+    }
+
+    setAuthError('');
     setIsSubmitting(true);
     try {
       if (isPasswordReset) {
-        if (!email.trim().includes('@')) {
-          addNotification({ title: t('Enter a valid email', 'Weka barua pepe sahihi'), message: t('Enter the email address for your account.', 'Weka barua pepe ya akaunti yako.'), type: 'error' });
-          return;
-        }
         if (!supabase) {
           addNotification({ title: 'Password recovery unavailable', message: 'Authentication is not configured.', type: 'error' });
           return;
@@ -214,8 +222,11 @@ export const LoginScreen: React.FC = () => {
       }
 
       if (isCreatingSchoolAccount) {
+        setRememberSessionPreference(rememberMe);
         const result = await signUpSchoolOwner(fullName, email, password, schoolName);
         if (result.needsEmailConfirmation) {
+          setIsCreatingSchoolAccount(false);
+          setPassword('');
           addNotification({
             title: t('Confirmation email sent', 'Barua ya uthibitisho imetumwa'),
             message: t(
@@ -225,12 +236,15 @@ export const LoginScreen: React.FC = () => {
             type: 'success'
           });
         } else if (result.success) {
+          setIsCreatingSchoolAccount(false);
+          setPassword('');
           addNotification({
             title: t('School account created', 'Akaunti ya shule imeundwa'),
-            message: t('You are now signed in as the school administrator.', 'Sasa umeingia kama msimamizi wa shule.'),
+            message: t('Your account is ready. Sign in with your email and password to continue.', 'Akaunti yako iko tayari. Ingia kwa barua pepe na nenosiri lako ili kuendelea.'),
             type: 'success'
           });
         } else {
+          setAuthError(result.error || t('Could not create the school account.', 'Haikuwezekana kuunda akaunti ya shule.'));
           addNotification({
             title: t('Account creation failed', 'Kuunda akaunti kumeshindikana'),
             message: result.error || t('Could not create the school account.', 'Haikuwezekana kuunda akaunti ya shule.'),
@@ -242,13 +256,16 @@ export const LoginScreen: React.FC = () => {
 
       let result;
       try {
+        setRememberSessionPreference(rememberMe);
         result = await loginWithEmail(email, password);
       } catch (error) {
+        const message = error instanceof Error
+          ? error.message
+          : t('Could not connect to the sign-in service. Check your connection and try again.', 'Imeshindikana kuunganisha huduma ya kuingia. Angalia mtandao kisha ujaribu tena.');
+        setAuthError(message);
         addNotification({
           title: t('Sign-in service unavailable', 'Huduma ya kuingia haipatikani'),
-          message: error instanceof Error
-            ? error.message
-            : t('Could not connect to the sign-in service. Check your connection and try again.', 'Imeshindikana kuunganisha huduma ya kuingia. Angalia mtandao kisha ujaribu tena.'),
+          message,
           type: 'error'
         });
         return;
@@ -283,14 +300,28 @@ export const LoginScreen: React.FC = () => {
           type: 'success'
         });
       } else {
+        const message = result.error
+          ? t(result.error, result.error === 'The email or password is incorrect.'
+            ? 'Barua pepe au nenosiri si sahihi.'
+            : result.error)
+          : t('The credentials entered are not recognised. Please contact your school administrator.', 'Taarifa ulizoingiza hazijatambuliwa. Wasiliana na msimamizi wa shule.');
+        setAuthError(message);
         addNotification({
           title: t('Login Failed', 'Kuingia Kumeshindikana'),
-          message: result.error
-            ? t(result.error, result.error)
-            : t('The credentials entered are not recognised. Please contact your school administrator.', 'Taarifa ulizoingiza hazijatambuliwa. Wasiliana na msimamizi wa shule.'),
+          message,
           type: 'error'
         });
       }
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : t('The request could not be completed. Check your connection and try again.', 'Ombi halijakamilika. Angalia mtandao kisha ujaribu tena.');
+      setAuthError(message);
+      addNotification({
+        title: t('Request failed', 'Ombi limeshindikana'),
+        message,
+        type: 'error'
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -369,6 +400,11 @@ export const LoginScreen: React.FC = () => {
                 {t(authRestoreError, 'Kipindi chako kilichohifadhiwa hakikuweza kuthibitishwa. Angalia mtandao kisha ingia tena.')}
               </p>
             )}
+            {authError && !mustChangePassword && (
+              <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-500/10 p-3 text-xs text-rose-100">
+                {authError}
+              </p>
+            )}
             {mustChangePassword && (
               <div className="space-y-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
                 <h2 className="text-sm font-bold text-amber-200">
@@ -405,14 +441,20 @@ export const LoginScreen: React.FC = () => {
             <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-950 p-1">
               <button
                 type="button"
-                onClick={() => setIsCreatingSchoolAccount(false)}
+                onClick={() => {
+                  setIsCreatingSchoolAccount(false);
+                  setAuthError('');
+                }}
                 className={`py-2 rounded-lg text-xs font-bold ${!isCreatingSchoolAccount ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'}`}
               >
                 {t('Sign In', 'Ingia')}
               </button>
               <button
                 type="button"
-                onClick={() => setIsCreatingSchoolAccount(true)}
+                onClick={() => {
+                  setIsCreatingSchoolAccount(true);
+                  setAuthError('');
+                }}
                 className={`py-2 rounded-lg text-xs font-bold ${isCreatingSchoolAccount ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'}`}
               >
                 {t('Create School Account', 'Unda Akaunti ya Shule')}
@@ -426,8 +468,13 @@ export const LoginScreen: React.FC = () => {
                   <input
                     id="input-admin-name"
                     required
+                    minLength={2}
+                    maxLength={100}
                     value={fullName}
-                    onChange={event => setFullName(event.target.value)}
+                    onChange={event => {
+                      setFullName(event.target.value);
+                      setAuthError('');
+                    }}
                     placeholder="Full name"
                     className="w-full px-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                   />
@@ -437,8 +484,13 @@ export const LoginScreen: React.FC = () => {
                   <input
                     id="input-school-name"
                     required
+                    minLength={2}
+                    maxLength={150}
                     value={schoolName}
-                    onChange={event => setSchoolName(event.target.value)}
+                    onChange={event => {
+                      setSchoolName(event.target.value);
+                      setAuthError('');
+                    }}
                     placeholder="Your registered school name"
                     className="w-full px-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                   />
@@ -454,11 +506,15 @@ export const LoginScreen: React.FC = () => {
               <div className="relative">
                 <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
-                  type="text"
+                  type={isCreatingSchoolAccount || isPasswordReset ? 'email' : 'text'}
                   id="input-login-email"
                   required
+                  maxLength={254}
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setAuthError('');
+                  }}
                   placeholder="Email or student first-name username"
                   className="w-full pl-10 pr-4 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 text-xs font-mono transition-all"
                 />
@@ -488,8 +544,12 @@ export const LoginScreen: React.FC = () => {
                   type={showPassword ? 'text' : 'password'}
                   id="input-login-password"
                   required
+                  maxLength={128}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setAuthError('');
+                  }}
                   placeholder="••••••••••••"
                   className="w-full pl-10 pr-10 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 text-xs font-mono transition-all"
                 />
