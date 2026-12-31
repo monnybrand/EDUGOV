@@ -9,6 +9,7 @@ import {
   canEditStudentRecord
 } from '../src/lib/roles.ts';
 import { getTeacherSubjectOptions, matchesAssignedClass, matchesTeachingSubject } from '../src/lib/teacherAssignments.ts';
+import { resolveSchoolMemberships } from '../src/lib/schoolMembership.ts';
 import type { Student } from '../src/types/index.ts';
 
 test('custom roles map to six unique school staff roles', () => {
@@ -74,6 +75,19 @@ test('school data loading is restricted to role-appropriate collections', () => 
   assert.equal(ROLE_SCHOOL_RECORD_COLLECTIONS.student.includes('auditLogs'), false);
   assert.equal(ROLE_SCHOOL_RECORD_COLLECTIONS.student.includes('classTimetables'), true);
   assert.equal(ROLE_SCHOOL_RECORD_COLLECTIONS.parent.includes('schoolCalendar'), true);
+});
+
+test('school membership resolution rejects ambiguous memberships instead of choosing one', () => {
+  assert.deepEqual(resolveSchoolMemberships([]), { kind: 'none' });
+  assert.deepEqual(resolveSchoolMemberships([{ school_id: 'school-a', role: 'owner' }]), {
+    kind: 'single',
+    membership: { school_id: 'school-a', role: 'owner' }
+  });
+  assert.deepEqual(resolveSchoolMemberships([
+    { school_id: 'school-a', role: 'owner' },
+    { school_id: 'school-b', role: 'owner' }
+  ]), { kind: 'ambiguous' });
+  assert.deepEqual(resolveSchoolMemberships([{ school_id: '', role: 'owner' }]), { kind: 'invalid' });
 });
 
 test('teacher assignment matching is restricted to class and subject', () => {

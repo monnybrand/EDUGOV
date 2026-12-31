@@ -935,6 +935,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return { success: false, needsEmailConfirmation: false, error: error.message };
     }
+    clearSchoolScopedState();
     if (!data.session) {
       window.localStorage.setItem('sims-pending-school-bootstrap', JSON.stringify({
         schoolId: schoolId.trim(),

@@ -33,6 +33,7 @@ import {
 import { hasSystemOwnerRole, requiresPortalPasswordChange } from './src/lib/platformAccess';
 import { verifyHmacSha256Signature } from './src/lib/paymentWebhook';
 import { normalizeSchoolSystemRole } from './src/lib/roles';
+import { resolveSchoolMemberships } from './src/lib/schoolMembership';
 import {
   buildPortalInternalEmail,
   buildPortalUsername,
@@ -2365,7 +2366,7 @@ app.get('/api/auth/school-membership', async (request: Request, response: Respon
     const membershipUrl = new URL('/rest/v1/school_members', supabaseUrl);
     membershipUrl.searchParams.set('select', 'school_id,role');
     membershipUrl.searchParams.set('auth_user_id', `eq.${authUserId}`);
-    membershipUrl.searchParams.set('limit', '1');
+    membershipUrl.searchParams.set('limit', '2');
     const membershipResponse = await fetch(membershipUrl, {
       headers: {
         apikey: supabasePublishableKey,
@@ -2379,22 +2380,22 @@ app.get('/api/auth/school-membership', async (request: Request, response: Respon
       response.status(502).json({ error: 'Could not load your school access. Please retry.' });
       return;
     }
-    const memberships: unknown = await membershipResponse.json();
-    if (!Array.isArray(memberships)) {
-      response.status(502).json({ error: 'The school database returned an invalid membership response.' });
-      return;
-    }
-    const row: unknown = memberships[0];
-    if (typeof row !== 'object' || row === null) {
+    const resolution = resolveSchoolMemberships(await membershipResponse.json());
+    if (resolution.kind === 'none') {
       response.json({ membership: null });
       return;
     }
-    const membership = row as Record<string, unknown>;
-    if (typeof membership.school_id !== 'string' || typeof membership.role !== 'string') {
+    if (resolution.kind === 'ambiguous') {
+      response.status(409).json({
+        error: 'This account is linked to more than one school. Sign in with a school-specific account to prevent cross-school data access.'
+      });
+      return;
+    }
+    if (resolution.kind === 'invalid') {
       response.status(502).json({ error: 'The school database returned an invalid membership record.' });
       return;
     }
-    response.json({ membership: { school_id: membership.school_id, role: membership.role } });
+    response.json({ membership: resolution.membership });
   } catch (error) {
     console.error('Could not reach Supabase to load school membership:', error);
     response.status(502).json({ error: 'Could not reach the school database to load your access. Please retry.' });
