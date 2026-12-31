@@ -44,6 +44,11 @@ import {
 import { hasSystemOwnerRole, requiresPortalPasswordChange } from './src/lib/platformAccess';
 import { verifyHmacSha256Signature } from './src/lib/paymentWebhook';
 import { sanitizeOperationalError } from './src/lib/systemLogs';
+import {
+  getPublicSecurityEvent,
+  getSchoolSecurityEvent,
+  SCHOOL_SECURITY_EVENTS
+} from './src/lib/securityActivityEvents';
 import { normalizeSchoolSystemRole } from './src/lib/roles';
 import { resolveSchoolMemberships } from './src/lib/schoolMembership';
 import {
@@ -1457,6 +1462,169 @@ const isRateLimited = (ip: string) => {
   return recentRequests.length > 20;
 };
 
+const recordSchoolSecurityActivity = async (
+  client: SupabaseClient<any, any, any>,
+  schoolId: string,
+  user: NonNullable<Awaited<ReturnType<typeof authenticatedUser>>>,
+  event: NonNullable<ReturnType<typeof getSchoolSecurityEvent>>
+) => {
+  const now = new Date().toISOString();
+  const entry = {
+    id: `audit_${crypto.randomUUID()}`,
+    action: event.action,
+    details: event.details,
+    actor: user.email || 'School user',
+    time: now
+  };
+  const { error } = await client.from('school_records').upsert({
+    school_id: schoolId,
+    collection: 'auditLogs',
+    record_id: entry.id,
+    payload: entry,
+    updated_at: now
+  }, { onConflict: 'school_id,collection,record_id' });
+  if (error) throw new Error('The school security activity could not be saved.');
+  return entry;
+};
+
+const recordPortalSignInFailure = async (request: Request): Promise<void> => {
+  if (isRateLimited(`portal-sign-in:${request.ip}`)) return;
+  const requestId = crypto.randomUUID();
+  await recordSystemErrorEvent({
+    id: requestId,
+    source: 'server',
+    request_id: requestId,
+    method: request.method,
+    endpoint: '/api/auth/portal/login',
+    status_code: 401,
+    summary: 'Portal sign-in was rejected. Username and credentials were omitted.',
+    screen: 'login',
+    created_at: new Date().toISOString()
+  });
+};
+
+const recordSchoolPortalSignInFailure = async (
+  client: SupabaseClient<any, any, any>,
+  schoolId: string
+): Promise<void> => {
+  const now = new Date().toISOString();
+  const entry = {
+    id: `audit_${crypto.randomUUID()}`,
+    action: 'Sign-in failed',
+    details: 'Portal credentials were rejected. The attempt source was not verified.',
+    actor: 'Unverified sign-in attempt',
+    time: now
+  };
+  const { error } = await client.from('school_records').upsert({
+    school_id: schoolId,
+    collection: 'auditLogs',
+    record_id: entry.id,
+    payload: entry,
+    updated_at: now
+  }, { onConflict: 'school_id,collection,record_id' });
+  if (error) throw new Error('Rejected portal sign-in activity could not be saved.');
+};
+
+app.post('/api/security/activity', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request, true);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to record security activity.' });
+    return;
+  }
+  const event = getSchoolSecurityEvent(request.body?.event);
+  if (!event) {
+    response.status(400).json({ error: 'Unsupported security activity.' });
+    return;
+  }
+
+  const requestedSchoolId = typeof request.body?.schoolId === 'string'
+    ? request.body.schoolId.trim()
+    : '';
+  if (requestedSchoolId.length > 200) {
+    response.status(400).json({ error: 'Invalid school identifier.' });
+    return;
+  }
+  if (isSystemOwner(user) && !requestedSchoolId) {
+    try {
+      await recordPlatformAudit(user, event.action, event.details);
+      response.status(202).json({ accepted: true });
+    } catch (error) {
+      response.status(502).json({ error: error instanceof Error ? error.message : 'The platform security activity could not be saved.' });
+    }
+    return;
+  }
+
+  const client = adminSupabaseClient();
+  if (!client) {
+    response.status(503).json({ error: 'Security activity storage is not configured.' });
+    return;
+  }
+
+  let schoolId = '';
+  try {
+    let membershipsQuery = client
+      .from('school_members')
+      .select('school_id')
+      .eq('auth_user_id', user.id);
+    if (requestedSchoolId) membershipsQuery = membershipsQuery.eq('school_id', requestedSchoolId);
+    const { data: memberships, error: membershipError } = await membershipsQuery.limit(2);
+    if (membershipError) throw new Error('School membership could not be verified.');
+    if ((memberships || []).length > 1) {
+      response.status(409).json({ error: 'Choose a school-specific account to record security activity.' });
+      return;
+    }
+    schoolId = memberships?.[0]?.school_id || '';
+
+    if (!schoolId) {
+      let portalQuery = client
+        .from('student_portal_accounts')
+        .select('school_id')
+        .eq('auth_user_id', user.id)
+        .eq('status', 'active');
+      if (requestedSchoolId) portalQuery = portalQuery.eq('school_id', requestedSchoolId);
+      const { data: portalAccount, error: portalError } = await portalQuery.maybeSingle();
+      if (portalError) throw new Error('Portal account could not be verified.');
+      schoolId = portalAccount?.school_id || '';
+    }
+
+    if (!schoolId || (requestedSchoolId && requestedSchoolId !== schoolId)) {
+      response.status(403).json({ error: 'This account is not linked to the requested school.' });
+      return;
+    }
+
+    const entry = await recordSchoolSecurityActivity(client, schoolId, user, event);
+    response.status(202).json({ accepted: true, entry });
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : 'The school security activity could not be saved.' });
+  }
+});
+
+app.post('/api/security/auth-event', async (request: Request, response: Response) => {
+  if (isRateLimited(`security-event:${request.ip}`)) {
+    response.status(429).json({ error: 'Too many security event reports. Try again shortly.' });
+    return;
+  }
+  const event = getPublicSecurityEvent(request.body?.event);
+  if (!event) {
+    response.status(400).json({ error: 'Unsupported public security event.' });
+    return;
+  }
+
+  const requestId = crypto.randomUUID();
+  await recordSystemErrorEvent({
+    id: requestId,
+    source: 'browser',
+    request_id: requestId,
+    method: 'CLIENT',
+    endpoint: 'login/security-event',
+    status_code: event.statusCode,
+    summary: event.summary,
+    screen: 'login',
+    created_at: new Date().toISOString()
+  });
+  response.status(202).json({ accepted: true });
+});
+
 const normalizeContacts = (value: unknown): string[] => {
   if (typeof value !== 'string') return [];
 
@@ -2380,7 +2548,12 @@ app.post('/api/auth/portal/login', async (request, response) => {
     .eq('portal_username', portalUsername)
     .eq('status', 'active')
     .maybeSingle();
-  if (mappingError || !mapping) {
+  if (mappingError) {
+    response.status(502).json({ error: 'Portal account could not be verified.' });
+    return;
+  }
+  if (!mapping) {
+    await recordPortalSignInFailure(request);
     response.status(401).json({ error: 'The portal username or password is incorrect.' });
     return;
   }
@@ -2393,6 +2566,16 @@ app.post('/api/auth/portal/login', async (request, response) => {
     password
   });
   if (error || !data.session || !data.user) {
+    if (error?.message.toLowerCase().includes('invalid login credentials') || !error) {
+      await recordPortalSignInFailure(request);
+      try {
+        await recordSchoolPortalSignInFailure(adminClient, mapping.school_id);
+      } catch (auditError) {
+        console.error('Could not save rejected portal sign-in activity.', {
+          error: sanitizeOperationalError(auditError instanceof Error ? auditError.message : String(auditError))
+        });
+      }
+    }
     response.status(401).json({ error: 'The portal username or password is incorrect.' });
     return;
   }
@@ -2659,7 +2842,7 @@ app.post('/api/auth/portal/change-password', async (request, response) => {
   });
   const { data: mapping, error: mappingError } = await adminClient
     .from('student_portal_accounts')
-    .select('auth_user_id')
+    .select('auth_user_id, school_id')
     .eq('auth_user_id', user.id)
     .eq('status', 'active')
     .maybeSingle();
@@ -2684,7 +2867,18 @@ app.post('/api/auth/portal/change-password', async (request, response) => {
     response.status(400).json({ error: passwordError.message || 'Could not change the password.' });
     return;
   }
-  response.json({ success: true });
+  let auditWarning: string | undefined;
+  try {
+    await recordSchoolSecurityActivity(
+      adminClient,
+      mapping.school_id,
+      user,
+      SCHOOL_SECURITY_EVENTS.password_changed
+    );
+  } catch {
+    auditWarning = 'The password was changed, but its security activity could not be saved.';
+  }
+  response.json({ success: true, auditWarning });
 });
 
 app.get('/api/data', async (request: Request, response: Response) => {

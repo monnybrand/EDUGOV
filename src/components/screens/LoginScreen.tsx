@@ -19,9 +19,10 @@ import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
 import { getRememberSessionPreference, setRememberSessionPreference, supabase } from '../../lib/supabase';
 import { isValidEmailAddress, validateSchoolAccountRegistration, validateSignInCredentials } from '../../lib/authValidation';
+import { reportPublicSecurityActivity } from '../../lib/securityActivity';
 
 export const LoginScreen: React.FC = () => {
-  const { loginWithEmail, signUpSchoolOwner, navigateTo, t, addNotification, authRestoreError, mustChangePortalPassword, passwordRecoveryMode, setPasswordRecoveryMode } = useApp();
+  const { loginWithEmail, signUpSchoolOwner, navigateTo, t, addNotification, authRestoreError, mustChangePortalPassword, passwordRecoveryMode, setPasswordRecoveryMode, recordSecurityActivity } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -97,6 +98,7 @@ export const LoginScreen: React.FC = () => {
       try {
         const { error } = await supabase.auth.updateUser({ password: newPassword });
         if (error) throw error;
+        await recordSecurityActivity('password_changed');
         const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
         setPasswordRecoveryMode(false);
         window.history.replaceState(window.history.state, '', window.location.pathname);
@@ -138,10 +140,13 @@ export const LoginScreen: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ newPassword })
       });
-      const result = await response.json().catch(() => null) as { success?: boolean; error?: string } | null;
+      const result = await response.json().catch(() => null) as { success?: boolean; error?: string; auditWarning?: string } | null;
       if (!response.ok || !result?.success) {
         addNotification({ title: t('Password change failed', 'Kubadilisha nenosiri kumeshindikana'), message: result?.error || t('Could not update the password.', 'Haikuwezekana kubadilisha nenosiri.'), type: 'error' });
         return;
+      }
+      if (result.auditWarning) {
+        addNotification({ title: t('Security activity could not be saved', 'Tukio la usalama halikuhifadhiwa'), message: result.auditWarning, type: 'warning' });
       }
       passwordUpdated = true;
       const signInResult = await loginWithEmail(email, newPassword);
@@ -200,6 +205,13 @@ export const LoginScreen: React.FC = () => {
         title: t('Confirmation email sent', 'Barua ya uthibitisho imetumwa'),
         message: t(`Check ${email.trim()} for a new confirmation link.`, `Angalia ${email.trim()} kwa kiungo kipya cha uthibitisho.`),
         type: 'success'
+      });
+      void reportPublicSecurityActivity('confirmation_resent').catch(reportError => {
+        addNotification({
+          title: t('Security event could not be recorded', 'Tukio la usalama halikuhifadhiwa'),
+          message: reportError instanceof Error ? reportError.message : t('The confirmation resend event could not be saved.', 'Tukio la kutuma uthibitisho tena halikuhifadhiwa.'),
+          type: 'warning'
+        });
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : t('Could not resend the confirmation email.', 'Haikuwezekana kutuma tena barua ya uthibitisho.');
@@ -340,6 +352,15 @@ export const LoginScreen: React.FC = () => {
           type: 'success'
         });
       } else {
+        if (email.trim().includes('@') && result.error?.toLowerCase().includes('incorrect')) {
+          void reportPublicSecurityActivity('failed_sign_in').catch(reportError => {
+            addNotification({
+              title: t('Security event could not be recorded', 'Tukio la usalama halikuhifadhiwa'),
+              message: reportError instanceof Error ? reportError.message : t('The failed sign-in event could not be saved.', 'Tukio la jaribio la kuingia lililoshindikana halikuhifadhiwa.'),
+              type: 'warning'
+            });
+          });
+        }
         if (result.error?.toLowerCase().includes('confirm your email')) {
           setCanResendSignupConfirmation(true);
         }

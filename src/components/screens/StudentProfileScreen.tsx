@@ -426,9 +426,16 @@ export const StudentProfileScreen: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ newPassword: newPortalPassword })
       });
-      const result = await response.json().catch(() => null) as { success?: boolean; error?: string } | null;
+      const result = await response.json().catch(() => null) as { success?: boolean; error?: string; auditWarning?: string } | null;
       if (!response.ok || !result?.success) {
         throw new Error(result?.error || 'The password could not be changed.');
+      }
+      if (result.auditWarning) {
+        addNotification({
+          title: 'Security activity could not be saved',
+          message: result.auditWarning,
+          type: 'warning'
+        });
       }
 
       setNewPortalPassword('');

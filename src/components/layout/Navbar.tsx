@@ -42,7 +42,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
     setCurrentUser,
     staff,
     updateStaff,
-    addNotification
+    addNotification,
+    recordSecurityActivity
   } = useApp();
 
   const [showNotifications, setShowNotifications] = useState(false);
@@ -127,6 +128,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
     try {
       const { error } = await supabase.auth.updateUser({ password: newAccountPassword });
       if (error) throw error;
+      await recordSecurityActivity('password_changed', currentUser.schoolId);
       setNewAccountPassword('');
       setConfirmAccountPassword('');
       addNotification({

@@ -44,6 +44,8 @@ import { applyPublishedExamRecord, recalculateStudentDivision } from '../lib/exa
 import { applyPaymentToInvoice, reconcileAnnualStudentInvoices } from '../lib/feeBilling';
 import { getAcademicTerms } from '../lib/schoolSettings';
 import { getInactivityStatus, SESSION_IDLE_TIMEOUT_MS, SESSION_WARNING_LEAD_MS } from '../lib/sessionTimeout';
+import { reportPublicSecurityActivity, reportSchoolSecurityActivity } from '../lib/securityActivity';
+import type { SchoolSecurityActivity } from '../lib/securityActivityEvents';
 
 const legacyDemoStorageKeys = [
   'sims-demo-school-v1',
@@ -94,6 +96,7 @@ interface AppContextType {
   setCurrentUser: (user: User | null) => void;
   loginWithEmail: (email: string, password?: string, restoredSession?: Session) => Promise<{ success: boolean; targetScreen: ScreenId; role: UserRole; error?: string; mustChangePassword?: boolean }>;
   signUpSchoolOwner: (fullName: string, email: string, password: string, schoolName: string) => Promise<{ success: boolean; needsEmailConfirmation: boolean; error?: string }>;
+  recordSecurityActivity: (event: SchoolSecurityActivity, schoolId?: string) => Promise<void>;
   logout: () => void;
   language: Language;
   setLanguage: (lang: Language) => void;
@@ -629,13 +632,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAuthRestoreError('');
       resetNavigation(destination.screen, destination.studentId);
       if (!restoredSession) {
-        setAuditLogs(prev => [{
-          id: `audit_${Date.now()}`,
-          action: 'Login',
-          details: 'System owner signed in',
-          actor: data.user.email || email.trim(),
-          time: new Date().toLocaleString()
-        }, ...prev].slice(0, 500));
+        await recordSecurityActivity('sign_in_succeeded');
       }
       return { success: true, targetScreen: 'system_owner', role };
     }
@@ -646,6 +643,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setMustChangePortalPassword(true);
       setAuthRestoreError('');
       resetNavigation('login');
+      if (!restoredSession) await recordSecurityActivity('sign_in_succeeded', portalSession?.schoolId);
       return { success: true, targetScreen: 'login', role, mustChangePassword: true };
     }
 
@@ -910,15 +908,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : { screen: mustChangePassword ? 'login' as const : targetScreen, studentId: '' };
     setAuthRestoreError('');
     resetNavigation(destination.screen, destination.studentId);
-    if (!restoredSession) {
-      setAuditLogs(prev => [{
-        id: `audit_${Date.now()}`,
-        action: 'Login',
-        details: `Signed in to ${schoolName} as ${role}`,
-        actor: data.user.email || email.trim(),
-        time: new Date().toLocaleString()
-      }, ...prev].slice(0, 500));
-    }
+    if (!restoredSession) await recordSecurityActivity('sign_in_succeeded', membership.school_id);
     return {
       success: true,
       targetScreen,
@@ -1079,6 +1069,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
         if (currentUserRef.current) {
+          void reportPublicSecurityActivity('session_expired').catch(error => {
+            addNotification({
+              title: 'Security event could not be recorded',
+              message: error instanceof Error ? error.message : 'The session expiration event could not be saved.',
+              type: 'warning'
+            });
+          });
           clearSchoolScopedState();
           resetNavigation('login');
           const message = 'Your session expired. Sign in again to continue.';
@@ -1783,6 +1780,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newNotif.id;
   };
 
+  const recordSecurityActivity = async (event: SchoolSecurityActivity, schoolId?: string) => {
+    try {
+      const entry = await reportSchoolSecurityActivity(event, schoolId);
+      if (entry) setAuditLogs(prev => [entry, ...prev].slice(0, 500));
+    } catch (error) {
+      addNotification({
+        title: 'Security activity could not be saved',
+        message: error instanceof Error ? error.message : 'The security activity could not be recorded.',
+        type: 'warning'
+      });
+    }
+  };
+
   useEffect(() => {
     if (!currentUser) return;
 
@@ -1804,11 +1814,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       warningNotificationId = null;
     };
 
-    const expireSession = () => {
+    const expireSession = async () => {
       if (sessionExpired) return;
       sessionExpired = true;
       clearTimers();
       dismissWarning();
+      await recordSecurityActivity('session_expired', currentUser.schoolId);
       logout();
       const message = t(
         'You were signed out after 30 minutes of inactivity. Sign in again to continue.',
@@ -1831,7 +1842,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       warningTimer = window.setTimeout(() => {
         const status = getInactivityStatus(lastActivityAt, Date.now());
         if (status.expired) {
-          expireSession();
+          void expireSession();
         } else if (status.warning && !warningNotificationId) {
           warningNotificationId = addNotification({
             title: t('Session ending soon', 'Kipindi kinaisha hivi karibuni'),
@@ -1846,7 +1857,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       expiryTimer = window.setTimeout(() => {
         if (getInactivityStatus(lastActivityAt, Date.now()).expired) {
-          expireSession();
+          void expireSession();
         } else {
           scheduleTimers();
         }
@@ -1856,7 +1867,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const handleActivity = () => {
       const now = Date.now();
       if (getInactivityStatus(lastActivityAt, now).expired) {
-        expireSession();
+        void expireSession();
         return;
       }
 
@@ -2082,6 +2093,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCurrentUser,
       loginWithEmail,
       signUpSchoolOwner,
+      recordSecurityActivity,
       logout,
       language,
       setLanguage,

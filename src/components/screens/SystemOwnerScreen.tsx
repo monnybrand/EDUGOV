@@ -1553,7 +1553,7 @@ export const SystemOwnerScreen: React.FC = () => {
       </section>
 
       <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-        <div className="flex items-center gap-2 mb-4"><ClipboardList className="w-5 h-5 text-indigo-600" /><div><h2 className="text-lg font-bold text-slate-900">Platform audit trail</h2><p className="text-[11px] text-slate-500">Durable records of gateway changes, gateway tests, and payment confirmations</p></div></div>
+        <div className="flex items-center gap-2 mb-4"><ClipboardList className="w-5 h-5 text-indigo-600" /><div><h2 className="text-lg font-bold text-slate-900">Platform audit trail</h2>        <p className="text-[11px] text-slate-500">Durable records of security activity, gateway changes, gateway tests, and payment confirmations</p></div></div>
         {platformAuditEvents.length === 0 ? <p className="text-xs text-slate-500">No platform audit events yet.</p> : <div className="space-y-2">{platformAuditEvents.slice(0, 12).map(event => <div key={event.id} className="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs"><div><p className="font-bold text-slate-900">{event.action}</p><p className="text-slate-600">{event.details}</p><p className="mt-1 text-[10px] text-slate-500">By {event.actor}</p></div><span className="text-[10px] text-slate-500 whitespace-nowrap">{new Date(event.createdAt).toLocaleString()}</span></div>)}</div>}
         {auditLogs.length > 0 && (
           <div className="mt-4 border-t border-slate-200 pt-3">
@@ -1568,9 +1568,9 @@ export const SystemOwnerScreen: React.FC = () => {
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-rose-600" />
             <div>
-              <h2 className="text-lg font-bold text-slate-900">System errors and failures</h2>
+              <h2 className="text-lg font-bold text-slate-900">System errors and security events</h2>
               <p className="text-[11px] text-slate-500">
-                Server failures and unhandled browser errors. Refreshes every 30 seconds; stores sanitized summaries for 90 days.
+                Server failures, unhandled browser errors, and client-reported authentication events. Refreshes every 30 seconds; stores sanitized summaries for 90 days.
               </p>
             </div>
           </div>
@@ -1595,7 +1595,7 @@ export const SystemOwnerScreen: React.FC = () => {
         {systemErrorEventsLoading && systemErrorEvents.length === 0 ? (
           <p className="text-xs text-slate-500">Loading system logs…</p>
         ) : systemErrorEvents.length === 0 ? (
-          <p className="text-xs text-slate-500">No recent system errors have been recorded.</p>
+          <p className="text-xs text-slate-500">No recent system or security events have been recorded.</p>
         ) : (
           <div className="space-y-2">
             {systemErrorEvents.map(event => (
