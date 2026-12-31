@@ -32,6 +32,8 @@ export const LoginScreen: React.FC = () => {
   const [isPasswordReset, setIsPasswordReset] = useState(false);
   const [isCreatingSchoolAccount, setIsCreatingSchoolAccount] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [canResendSignupConfirmation, setCanResendSignupConfirmation] = useState(false);
+  const [isResendingConfirmation, setIsResendingConfirmation] = useState(false);
   const [mustChangePassword, setMustChangePassword] = useState(mustChangePortalPassword);
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
@@ -175,6 +177,43 @@ export const LoginScreen: React.FC = () => {
     }
   };
 
+  const resendSignupConfirmation = async () => {
+    if (!isValidEmailAddress(email)) {
+      setAuthError('Enter the email address used to create the school account.');
+      return;
+    }
+    if (!supabase) {
+      setAuthError('Email confirmation is unavailable because authentication is not configured.');
+      return;
+    }
+
+    setIsResendingConfirmation(true);
+    setAuthError('');
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim(),
+        options: { emailRedirectTo: `${window.location.origin}/?registration_confirmation=1` }
+      });
+      if (error) throw error;
+      addNotification({
+        title: t('Confirmation email sent', 'Barua ya uthibitisho imetumwa'),
+        message: t(`Check ${email.trim()} for a new confirmation link.`, `Angalia ${email.trim()} kwa kiungo kipya cha uthibitisho.`),
+        type: 'success'
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : t('Could not resend the confirmation email.', 'Haikuwezekana kutuma tena barua ya uthibitisho.');
+      setAuthError(message);
+      addNotification({
+        title: t('Confirmation email could not be sent', 'Barua ya uthibitisho haikutumwa'),
+        message,
+        type: 'error'
+      });
+    } finally {
+      setIsResendingConfirmation(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (passwordRecoveryMode) {
@@ -227,6 +266,7 @@ export const LoginScreen: React.FC = () => {
         if (result.needsEmailConfirmation) {
           setIsCreatingSchoolAccount(false);
           setPassword('');
+          setCanResendSignupConfirmation(true);
           addNotification({
             title: t('Confirmation email sent', 'Barua ya uthibitisho imetumwa'),
             message: t(
@@ -300,6 +340,9 @@ export const LoginScreen: React.FC = () => {
           type: 'success'
         });
       } else {
+        if (result.error?.toLowerCase().includes('confirm your email')) {
+          setCanResendSignupConfirmation(true);
+        }
         const message = result.error
           ? t(result.error, result.error === 'The email or password is incorrect.'
             ? 'Barua pepe au nenosiri si sahihi.'
@@ -404,6 +447,22 @@ export const LoginScreen: React.FC = () => {
               <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-500/10 p-3 text-xs text-rose-100">
                 {authError}
               </p>
+            )}
+            {!isCreatingSchoolAccount && !isPasswordReset && (
+              canResendSignupConfirmation
+                || /email confirmation could not be verified/i.test(authRestoreError)
+                || /confirm your email address/i.test(authError)
+            ) && (
+              <button
+                type="button"
+                onClick={() => void resendSignupConfirmation()}
+                disabled={isResendingConfirmation || isSubmitting}
+                className="w-full rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-60"
+              >
+                {isResendingConfirmation
+                  ? t('Sending confirmation email...', 'Inatuma barua ya uthibitisho...')
+                  : t('Resend confirmation email', 'Tuma tena barua ya uthibitisho')}
+              </button>
             )}
             {mustChangePassword && (
               <div className="space-y-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">

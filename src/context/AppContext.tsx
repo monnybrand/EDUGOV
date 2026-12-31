@@ -43,6 +43,7 @@ import { getSchoolClassLevelOptions, getTeacherAssignmentScope, hasTeachingAssig
 import { applyPublishedExamRecord, recalculateStudentDivision } from '../lib/examReview';
 import { applyPaymentToInvoice, reconcileAnnualStudentInvoices } from '../lib/feeBilling';
 import { getAcademicTerms } from '../lib/schoolSettings';
+import { getInactivityStatus, SESSION_IDLE_TIMEOUT_MS, SESSION_WARNING_LEAD_MS } from '../lib/sessionTimeout';
 
 const legacyDemoStorageKeys = [
   'sims-demo-school-v1',
@@ -159,7 +160,7 @@ interface AppContextType {
   notifications: NotificationItem[];
   markNotificationRead: (id: string) => void;
   dismissNotification: (id: string) => void;
-  addNotification: (notification: Omit<NotificationItem, 'id' | 'time' | 'read'>) => void;
+  addNotification: (notification: Omit<NotificationItem, 'id' | 'time' | 'read'>) => string;
 
   // Active Receipt / Report Modal trigger
   activeReceipt: PaymentTransaction | null;
@@ -1779,7 +1780,116 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       read: false
     };
     setNotifications(prev => [newNotif, ...prev]);
+    return newNotif.id;
   };
+
+  useEffect(() => {
+    if (!currentUser) return;
+
+    let lastActivityAt = Date.now();
+    let lastScheduledAt = lastActivityAt;
+    let warningNotificationId: string | null = null;
+    let sessionExpired = false;
+    let warningTimer: number | undefined;
+    let expiryTimer: number | undefined;
+
+    const clearTimers = () => {
+      if (warningTimer !== undefined) window.clearTimeout(warningTimer);
+      if (expiryTimer !== undefined) window.clearTimeout(expiryTimer);
+    };
+
+    const dismissWarning = () => {
+      if (!warningNotificationId) return;
+      dismissNotification(warningNotificationId);
+      warningNotificationId = null;
+    };
+
+    const expireSession = () => {
+      if (sessionExpired) return;
+      sessionExpired = true;
+      clearTimers();
+      dismissWarning();
+      logout();
+      const message = t(
+        'You were signed out after 30 minutes of inactivity. Sign in again to continue.',
+        'Umetolewa baada ya dakika 30 bila shughuli. Ingia tena ili kuendelea.'
+      );
+      setAuthRestoreError(message);
+      addNotification({
+        title: t('Session expired', 'Kipindi kimeisha'),
+        message,
+        type: 'warning'
+      });
+    };
+
+    const scheduleTimers = () => {
+      clearTimers();
+      const elapsed = Math.max(0, Date.now() - lastActivityAt);
+      const remaining = Math.max(0, SESSION_IDLE_TIMEOUT_MS - elapsed);
+      const warningDelay = Math.max(0, remaining - SESSION_WARNING_LEAD_MS);
+
+      warningTimer = window.setTimeout(() => {
+        const status = getInactivityStatus(lastActivityAt, Date.now());
+        if (status.expired) {
+          expireSession();
+        } else if (status.warning && !warningNotificationId) {
+          warningNotificationId = addNotification({
+            title: t('Session ending soon', 'Kipindi kinaisha hivi karibuni'),
+            message: t(
+              'You will be signed out in one minute due to inactivity. Continue using the system to stay signed in.',
+              'Utatolewa baada ya dakika moja bila shughuli. Endelea kutumia mfumo ili ubaki umeingia.'
+            ),
+            type: 'warning'
+          });
+        }
+      }, warningDelay);
+
+      expiryTimer = window.setTimeout(() => {
+        if (getInactivityStatus(lastActivityAt, Date.now()).expired) {
+          expireSession();
+        } else {
+          scheduleTimers();
+        }
+      }, remaining);
+    };
+
+    const handleActivity = () => {
+      const now = Date.now();
+      if (getInactivityStatus(lastActivityAt, now).expired) {
+        expireSession();
+        return;
+      }
+
+      lastActivityAt = now;
+      dismissWarning();
+      if (now - lastScheduledAt < 1000) return;
+      lastScheduledAt = now;
+      scheduleTimers();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') handleActivity();
+    };
+
+    scheduleTimers();
+    window.addEventListener('pointerdown', handleActivity, { passive: true });
+    window.addEventListener('pointermove', handleActivity, { passive: true });
+    window.addEventListener('keydown', handleActivity);
+    window.addEventListener('scroll', handleActivity, { passive: true });
+    window.addEventListener('touchstart', handleActivity, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      clearTimers();
+      dismissWarning();
+      window.removeEventListener('pointerdown', handleActivity);
+      window.removeEventListener('pointermove', handleActivity);
+      window.removeEventListener('keydown', handleActivity);
+      window.removeEventListener('scroll', handleActivity);
+      window.removeEventListener('touchstart', handleActivity);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [currentUser?.id, language]);
 
   const addAuditLog = (action: string, details: string) => {
     const entry: AuditLogEntry = {

@@ -15,6 +15,7 @@
     "test:roles": "tsx --test tests/roles.test.ts",
     "test:onboarding": "tsx --test src/lib/productTour.test.ts",
     "test:auth-validation": "tsx --test src/lib/authValidation.test.ts src/lib/schoolRegistrationValidation.test.ts",
+    "test:session-timeout": "tsx --test src/lib/sessionTimeout.test.ts",
     "test:attendance": "tsx --test src/lib/attendance.test.ts",
     "test:fee-billing": "tsx --test src/lib/feeBilling.test.ts",
     "test:exam-review": "tsx --test src/lib/examReview.test.ts",
@@ -28,7 +29,7 @@
     "test:whatsapp": "tsx --test src/lib/whatsapp.test.ts",
     "test:support-contact": "tsx --test src/lib/supportContact.test.ts",
     "test:security-primitives": "tsx --test src/lib/platformAccess.test.ts src/lib/paymentWebhook.test.ts src/lib/systemLogs.test.ts",
-    "test": "npm run test:storage && npm run test:packages && npm run test:roles && npm run test:onboarding && npm run test:auth-validation && npm run test:attendance && npm run test:fee-billing && npm run test:exam-review && npm run test:portal && npm run test:teacher-assignments && npm run test:library && npm run test:progression && npm run test:school-settings && npm run test:school-planning && npm run test:sms-provider && npm run test:whatsapp && npm run test:support-contact && npm run test:security-primitives"
+    "test": "npm run test:storage && npm run test:packages && npm run test:roles && npm run test:onboarding && npm run test:auth-validation && npm run test:session-timeout && npm run test:attendance && npm run test:fee-billing && npm run test:exam-review && npm run test:portal && npm run test:teacher-assignments && npm run test:library && npm run test:progression && npm run test:school-settings && npm run test:school-planning && npm run test:sms-provider && npm run test:whatsapp && npm run test:support-contact && npm run test:security-primitives"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
