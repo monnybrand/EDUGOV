@@ -87,6 +87,19 @@ type PlatformAuditRow = {
   createdAt: string;
 };
 
+type SystemErrorRow = {
+  id: string;
+  source: 'server' | 'browser';
+  requestId: string;
+  method: string;
+  endpoint: string;
+  statusCode: number | null;
+  summary: string;
+  screen: string;
+  actorUserId: string;
+  createdAt: string;
+};
+
 const defaultPackagePlans = [
   {
     name: 'Starter',
@@ -160,6 +173,10 @@ export const SystemOwnerScreen: React.FC = () => {
   });
   const [ownerPayments, setOwnerPayments] = useState<OwnerPayment[]>([]);
   const [platformAuditEvents, setPlatformAuditEvents] = useState<PlatformAuditRow[]>([]);
+  const [systemErrorEvents, setSystemErrorEvents] = useState<SystemErrorRow[]>([]);
+  const [systemErrorEventsLoading, setSystemErrorEventsLoading] = useState(true);
+  const [systemErrorEventsError, setSystemErrorEventsError] = useState('');
+  const [systemErrorEventsUpdatedAt, setSystemErrorEventsUpdatedAt] = useState('');
   const [gatewaySettings, setGatewaySettings] = useState<GatewaySettings | null>(null);
   const [gatewayLoading, setGatewayLoading] = useState(true);
   const [gatewayError, setGatewayError] = useState('');
@@ -236,6 +253,27 @@ export const SystemOwnerScreen: React.FC = () => {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Platform audit trail unavailable.');
     setPlatformAuditEvents(Array.isArray(data.events) ? data.events : []);
+  };
+
+  const refreshSystemErrorEvents = async () => {
+    setSystemErrorEventsLoading(true);
+    setSystemErrorEventsError('');
+    try {
+      const response = await apiFetch('/api/system-owner/system-logs');
+      const data = await response.json().catch(() => ({})) as {
+        events?: SystemErrorRow[];
+        persistenceWarning?: string;
+        error?: string;
+      };
+      if (!response.ok) throw new Error(data.error || 'System logs could not be loaded.');
+      setSystemErrorEvents(Array.isArray(data.events) ? data.events : []);
+      setSystemErrorEventsError(data.persistenceWarning || '');
+      setSystemErrorEventsUpdatedAt(new Date().toISOString());
+    } catch (error) {
+      setSystemErrorEventsError(error instanceof Error ? error.message : 'System logs could not be loaded.');
+    } finally {
+      setSystemErrorEventsLoading(false);
+    }
   };
 
   const saveSupportContact = async () => {
@@ -357,6 +395,12 @@ export const SystemOwnerScreen: React.FC = () => {
         type: 'warning'
       });
     });
+  }, []);
+
+  useEffect(() => {
+    void refreshSystemErrorEvents();
+    const intervalId = window.setInterval(() => void refreshSystemErrorEvents(), 30_000);
+    return () => window.clearInterval(intervalId);
   }, []);
 
   useEffect(() => {
@@ -1494,6 +1538,67 @@ export const SystemOwnerScreen: React.FC = () => {
           <div className="mt-4 border-t border-slate-200 pt-3">
             <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">Other recent owner actions (current session)</p>
             <div className="space-y-2">{auditLogs.slice(0, 8).map(log => <div key={log.id} className="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs"><div><p className="font-bold text-slate-900">{log.action}</p><p className="text-slate-600">{formatAuditLogDetails(log.action, log.details)}</p><p className="mt-1 text-[10px] text-slate-500">By {log.actor}</p></div><span className="text-[10px] text-slate-500 whitespace-nowrap">{log.time}</span></div>)}</div>
+          </div>
+        )}
+      </section>
+
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-rose-600" />
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">System errors and failures</h2>
+              <p className="text-[11px] text-slate-500">
+                Server failures and unhandled browser errors. Refreshes every 30 seconds; stores sanitized summaries for 90 days.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refreshSystemErrorEvents()}
+            disabled={systemErrorEventsLoading}
+            className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          >
+            {systemErrorEventsLoading ? 'Refreshing…' : 'Refresh logs'}
+          </button>
+        </div>
+        <p className="mb-3 text-[10px] text-slate-500">
+          Request bodies, passwords, tokens, and stack traces are not shown. Use the request ID to correlate with the hosting provider’s server logs.
+          {systemErrorEventsUpdatedAt ? ` Last checked ${new Date(systemErrorEventsUpdatedAt).toLocaleTimeString()}.` : ''}
+        </p>
+        {systemErrorEventsError && (
+          <p role="alert" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+            {systemErrorEventsError}
+          </p>
+        )}
+        {systemErrorEventsLoading && systemErrorEvents.length === 0 ? (
+          <p className="text-xs text-slate-500">Loading system logs…</p>
+        ) : systemErrorEvents.length === 0 ? (
+          <p className="text-xs text-slate-500">No recent system errors have been recorded.</p>
+        ) : (
+          <div className="space-y-2">
+            {systemErrorEvents.map(event => (
+              <article key={event.id} className="rounded-xl border border-rose-100 bg-rose-50/40 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-rose-100 px-2 py-1 text-[10px] font-bold uppercase text-rose-800">
+                      {event.source}
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-600">
+                      {event.statusCode === null ? event.method : `${event.method} · HTTP ${event.statusCode}`}
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-700">{event.endpoint}</span>
+                  </div>
+                  <time className="text-[10px] text-slate-500">{new Date(event.createdAt).toLocaleString()}</time>
+                </div>
+                <p className="mt-2 font-semibold text-slate-900">{event.summary}</p>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-slate-600">
+                  <span>Request ID: <code>{event.requestId || 'unavailable'}</code></span>
+                  {event.screen && <span>Screen: <code>{event.screen}</code></span>}
+                  {event.actorUserId && <span>User ID: <code>{event.actorUserId}</code></span>}
+                </div>
+              </article>
+            ))}
           </div>
         )}
       </section>

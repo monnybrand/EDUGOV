@@ -10,10 +10,12 @@ Render hosts the complete application as one Web Service:
 
 ## 1. Create Supabase
 
-Create a production project, then apply `202612230001_initial.sql` followed by
-`202612230002_access_and_constraints.sql` in the Supabase SQL editor (or via
-the Supabase CLI). In Auth settings, set the Site URL to the Render URL and add
-the Render production/preview URLs to Redirect URLs. Enable email/password
+Create a production project, then apply **all** migrations in
+`database/supabase/` in lexical order, starting with
+`202612230001_initial.sql` and `202612230002_access_and_constraints.sql`.
+Applying only those first two migrations leaves later features and access
+controls unavailable. In Auth settings, set the Site URL to the Render URL and
+add the Render production/preview URLs to Redirect URLs. Enable email/password
 sign-in and configure a real SMTP sender before inviting real staff.
 
 ## 2. Deploy the application on Render
@@ -43,6 +45,13 @@ Cloudflare Images token.
 For administrator password recovery, configure Supabase Auth email delivery
 and add `https://your-render-service.onrender.com/?password_recovery=1` to the
 project's allowed redirect URLs.
+
+Apply `202612310003_system_error_events.sql` to enable durable System Owner
+error logs. The application records server HTTP 5xx failures and authenticated
+browser exceptions with sanitized summaries, route/screen, timestamp, and
+request ID. It does not store request bodies, passwords, tokens, or stack
+traces. Keep Render server logs enabled to correlate an event's request ID with
+the underlying platform diagnostic details.
 
 ## 3. Cloudflare Images
 

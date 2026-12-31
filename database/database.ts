@@ -62,6 +62,19 @@ export type PlatformAuditEvent = {
   created_at: string;
 };
 
+export type SystemErrorEvent = {
+  id: string;
+  source: 'server' | 'browser';
+  request_id: string;
+  method: string;
+  endpoint: string;
+  status_code?: number;
+  summary: string;
+  screen: string;
+  actor_user_id?: string;
+  created_at: string;
+};
+
 const collections = [
   'students',
   'staff',
@@ -590,6 +603,36 @@ export const listPlatformAuditEvents = (limit = 100): PlatformAuditEvent[] =>
     ORDER BY created_at DESC
     LIMIT ?
   `).all(limit) as PlatformAuditEvent[];
+
+export const createSystemErrorEvent = (event: SystemErrorEvent): void => {
+  database.prepare(`
+    INSERT INTO system_error_events
+      (id, source, request_id, method, endpoint, status_code, summary, screen, actor_user_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    event.id,
+    event.source,
+    event.request_id,
+    event.method,
+    event.endpoint,
+    event.status_code ?? null,
+    event.summary,
+    event.screen,
+    event.actor_user_id || null,
+    event.created_at
+  );
+  database.prepare(`
+    DELETE FROM system_error_events
+    WHERE julianday(created_at) < julianday('now', '-90 days')
+  `).run();
+};
+
+export const listSystemErrorEvents = (limit = 100): SystemErrorEvent[] =>
+  database.prepare(`
+    SELECT * FROM system_error_events
+    ORDER BY created_at DESC
+    LIMIT ?
+  `).all(limit) as SystemErrorEvent[];
 
 export const listSubscriptionPayments = (schoolId?: string): SubscriptionPayment[] => {
   const rows = schoolId

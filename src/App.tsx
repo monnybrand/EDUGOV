@@ -5,6 +5,8 @@
 
 import React, { lazy } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
+import { apiFetch } from './lib/api';
+import { supabase } from './lib/supabase';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
 const LoginScreen = lazy(() => import('./components/screens/LoginScreen').then(module => ({ default: module.LoginScreen })));
@@ -58,6 +60,37 @@ const AppContent: React.FC = () => {
   React.useEffect(() => {
     document.title = school.name ? `${school.name} • TSMS` : 'TSMS — Tanzania Schools Management System';
   }, [school.name]);
+
+  React.useEffect(() => {
+    if (!currentUser || !supabase) return;
+    let lastReportAt = 0;
+    const reportClientError = (message: string) => {
+      if (!message.trim() || Date.now() - lastReportAt < 5000) return;
+      lastReportAt = Date.now();
+      void apiFetch('/api/system-errors/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: message.slice(0, 2000), screen: activeScreen })
+      }).then(response => {
+        if (!response.ok) console.warn('TSMS could not submit a client error report.', response.status);
+      }).catch(() => {
+        console.warn('TSMS could not reach the client error reporting endpoint.');
+      });
+    };
+    const handleError = (event: ErrorEvent) => {
+      if (event.message) reportClientError(event.message);
+    };
+    const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason;
+      reportClientError(reason instanceof Error ? reason.message : typeof reason === 'string' ? reason : 'Unhandled promise rejection.');
+    };
+    window.addEventListener('error', handleError);
+    window.addEventListener('unhandledrejection', handleUnhandledRejection);
+    return () => {
+      window.removeEventListener('error', handleError);
+      window.removeEventListener('unhandledrejection', handleUnhandledRejection);
+    };
+  }, [activeScreen, currentUser]);
 
   // Screen router
   const renderScreen = () => {

@@ -14,16 +14,19 @@ import {
   getSubscriptionPayment,
   listSubscriptionPayments,
   listPlatformAuditEvents,
+  listSystemErrorEvents,
   loadDataSnapshot,
   restoreDatabaseBackup,
   saveDataSnapshot,
   createPlatformAuditEvent,
+  createSystemErrorEvent,
   setPaymentConfig,
   setPlatformGatewayConfig,
   setPlatformPackagePlans,
   setPlatformSupportContact,
   PlatformGatewayConfig,
   PlatformAuditEvent,
+  SystemErrorEvent,
   SmsMessageRecord,
   SubscriptionPayment,
   updateSubscriptionPayment
@@ -40,6 +43,7 @@ import {
 } from './src/lib/packages';
 import { hasSystemOwnerRole, requiresPortalPasswordChange } from './src/lib/platformAccess';
 import { verifyHmacSha256Signature } from './src/lib/paymentWebhook';
+import { sanitizeOperationalError } from './src/lib/systemLogs';
 import { normalizeSchoolSystemRole } from './src/lib/roles';
 import { resolveSchoolMemberships } from './src/lib/schoolMembership';
 import {
@@ -864,6 +868,77 @@ const recordPlatformAudit = async (
   if (error) throw new Error('The action completed, but its platform audit event could not be saved.');
 };
 
+const recentSystemErrorEvents: SystemErrorEvent[] = [];
+let lastSystemErrorPruneAt = 0;
+
+const rememberSystemErrorEvent = (event: SystemErrorEvent) => {
+  recentSystemErrorEvents.unshift(event);
+  recentSystemErrorEvents.splice(250);
+};
+
+const recordSystemErrorEvent = async (event: SystemErrorEvent): Promise<void> => {
+  rememberSystemErrorEvent(event);
+  console.error(JSON.stringify({
+    type: 'tsms_system_error',
+    requestId: event.request_id,
+    source: event.source,
+    method: event.method,
+    endpoint: event.endpoint,
+    statusCode: event.status_code,
+    summary: event.summary
+  }));
+
+  try {
+    const client = adminSupabaseClient();
+    if (!client) {
+      createSystemErrorEvent(event);
+      return;
+    }
+
+    const { error } = await client.from('system_error_events').insert(event);
+    if (error) {
+      console.error('Could not persist system error event.', {
+        requestId: event.request_id,
+        errorCode: error.code
+      });
+      return;
+    }
+
+    if (Date.now() - lastSystemErrorPruneAt > 6 * 60 * 60 * 1000) {
+      lastSystemErrorPruneAt = Date.now();
+      const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+      const { error: pruneError } = await client
+        .from('system_error_events')
+        .delete()
+        .lt('created_at', cutoff);
+      if (pruneError) {
+        console.error('Could not prune expired system error events.', {
+          requestId: event.request_id,
+          errorCode: pruneError.code
+        });
+      }
+    }
+  } catch (error) {
+    console.error('Could not persist system error event.', {
+      requestId: event.request_id,
+      cause: sanitizeOperationalError(error instanceof Error ? error.message : String(error))
+    });
+  }
+};
+
+const systemErrorEventResponse = (event: Record<string, unknown>) => ({
+  id: String(event.id),
+  source: event.source === 'browser' ? 'browser' : 'server',
+  requestId: String(event.request_id || ''),
+  method: String(event.method || ''),
+  endpoint: String(event.endpoint || ''),
+  statusCode: typeof event.status_code === 'number' ? event.status_code : null,
+  summary: String(event.summary || ''),
+  screen: String(event.screen || ''),
+  actorUserId: typeof event.actor_user_id === 'string' ? event.actor_user_id : '',
+  createdAt: String(event.created_at || '')
+});
+
 const auditEventResponse = (event: Record<string, unknown>) => ({
   id: String(event.id),
   actorUserId: typeof event.actor_user_id === 'string' ? event.actor_user_id : '',
@@ -1231,6 +1306,43 @@ const resolveSmsGateway = async () => {
     configured: smsGatewayConfigured(provider, credentials, resolvedSender)
   };
 };
+
+app.use((request, response, next) => {
+  const requestId = crypto.randomUUID();
+  response.setHeader('X-Request-ID', requestId);
+  let responseSummary = '';
+  const originalJson = response.json.bind(response);
+  response.json = (body: unknown) => {
+    if (response.statusCode >= 500 && body && typeof body === 'object' && !Array.isArray(body)) {
+      const error = (body as Record<string, unknown>).error;
+      const message = (body as Record<string, unknown>).message;
+      const detail = typeof error === 'string' ? error : typeof message === 'string' ? message : '';
+      if (detail) responseSummary = sanitizeOperationalError(detail);
+    }
+    return originalJson(body);
+  };
+
+  response.once('finish', () => {
+    if (!request.path.startsWith('/api/') || response.statusCode < 500) return;
+    const routePath = request.route?.path;
+    const endpoint = typeof routePath === 'string'
+      ? `${request.baseUrl}${routePath}`.slice(0, 200)
+      : request.path.slice(0, 200);
+    const event: SystemErrorEvent = {
+      id: requestId,
+      source: 'server',
+      request_id: requestId,
+      method: request.method.slice(0, 12),
+      endpoint,
+      status_code: response.statusCode,
+      summary: responseSummary || `The server returned HTTP ${response.statusCode} without a safe error detail.`,
+      screen: '',
+      created_at: new Date().toISOString()
+    };
+    void recordSystemErrorEvent(event);
+  });
+  next();
+});
 
 app.use('/api/payments/webhook', express.raw({ type: 'application/json', limit: '16kb' }));
 app.use(express.json({ limit: '25mb' }));
@@ -3188,6 +3300,94 @@ app.post('/api/system-owner/gateways/test', async (request: Request, response: R
   } catch (error) {
     response.status(502).json({ error: error instanceof Error ? error.message : 'Gateway test could not be completed.' });
   }
+});
+
+app.post('/api/system-errors/report', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in before reporting a system error.' });
+    return;
+  }
+  if (isRateLimited(`client-error:${user.id}`)) {
+    response.status(429).json({ error: 'Too many error reports. Try again shortly.' });
+    return;
+  }
+
+  const message = request.body?.message;
+  if (typeof message !== 'string' || !message.trim() || message.length > 2000) {
+    response.status(400).json({ error: 'Provide a valid error summary.' });
+    return;
+  }
+  const screenInput = request.body?.screen;
+  const screen = typeof screenInput === 'string' && /^[a-z][a-z0-9_-]{0,79}$/i.test(screenInput)
+    ? screenInput
+    : 'unknown';
+  const requestId = crypto.randomUUID();
+
+  await recordSystemErrorEvent({
+    id: requestId,
+    source: 'browser',
+    request_id: requestId,
+    method: 'CLIENT',
+    endpoint: `screen:${screen}`,
+    status_code: undefined,
+    summary: sanitizeOperationalError(message),
+    screen,
+    actor_user_id: user.id,
+    created_at: new Date().toISOString()
+  });
+  response.status(202).json({ accepted: true, requestId });
+});
+
+app.get('/api/system-owner/system-logs', async (request: Request, response: Response) => {
+  const user = await authenticatedUser(request);
+  if (!user) {
+    response.status(401).json({ error: 'Sign in to view system logs.' });
+    return;
+  }
+  if (!isSystemOwner(user)) {
+    response.status(403).json({ error: 'System owner access required.' });
+    return;
+  }
+
+  const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+  let persistedEvents: Record<string, unknown>[] = [];
+  let persistenceWarning = '';
+  const client = adminSupabaseClient();
+  if (client) {
+    try {
+      const { data, error } = await client
+        .from('system_error_events')
+        .select('id, source, request_id, method, endpoint, status_code, summary, screen, actor_user_id, created_at')
+        .gte('created_at', cutoff)
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (error) {
+        persistenceWarning = 'Persistent system logs are unavailable; showing only recent in-process errors. Apply the system-error-events migration and check Supabase connectivity.';
+      } else {
+        persistedEvents = (data || []) as Record<string, unknown>[];
+      }
+    } catch {
+      persistenceWarning = 'Persistent system logs are unavailable; showing only recent in-process errors.';
+    }
+  } else {
+    try {
+      persistedEvents = listSystemErrorEvents(100)
+        .filter(event => event.created_at >= cutoff) as unknown as Record<string, unknown>[];
+    } catch {
+      persistenceWarning = 'Local system logs could not be loaded.';
+    }
+  }
+
+  const uniqueEvents = new Map<string, Record<string, unknown>>();
+  [...persistedEvents, ...recentSystemErrorEvents]
+    .filter(event => String(event.created_at || '') >= cutoff)
+    .forEach(event => uniqueEvents.set(String(event.id), event));
+  const events = [...uniqueEvents.values()]
+    .sort((left, right) => String(right.created_at).localeCompare(String(left.created_at)))
+    .slice(0, 100)
+    .map(systemErrorEventResponse);
+  response.json({ events, persistenceWarning });
 });
 
 app.get('/api/system-owner/audit', async (request: Request, response: Response) => {

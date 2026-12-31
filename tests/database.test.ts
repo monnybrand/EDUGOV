@@ -184,4 +184,26 @@ test('SMS history stores encrypted retry data and platform audit events durably'
   assert.equal(storage.listPlatformAuditEvents()[0].actor_email, 'owner@example.test');
 });
 
+test('system error events persist cause summaries and request context', () => {
+  const event = {
+    id: 'system-error-test-1',
+    source: 'server' as const,
+    request_id: 'request-test-1',
+    method: 'POST',
+    endpoint: '/api/payments/checkout',
+    status_code: 502,
+    summary: 'Payment provider request failed.',
+    screen: '',
+    created_at: new Date().toISOString()
+  };
+  storage.createSystemErrorEvent(event);
+
+  const logged = storage.listSystemErrorEvents(1)[0];
+  assert.equal(logged.id, event.id);
+  assert.equal(logged.request_id, event.request_id);
+  assert.equal(logged.endpoint, event.endpoint);
+  assert.equal(logged.status_code, event.status_code);
+  assert.equal(logged.summary, event.summary);
+});
+
 test.after(() => fs.rmSync(testDirectory, { recursive: true, force: true }));

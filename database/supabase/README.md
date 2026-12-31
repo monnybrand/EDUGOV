@@ -219,6 +219,15 @@ details configured by the System Owner. The public support page reads these
 details through the application server; the table has RLS enabled without user
 policies and is accessible through the server's service role only.
 
+Apply `202612310003_system_error_events.sql` to enable the System Owner's
+operational error log. The server stores HTTP 5xx failures and authenticated
+browser exceptions with a sanitized summary, endpoint or screen, timestamp,
+and request ID. Request bodies, passwords, tokens, and stack traces are not
+stored. Events older than 90 days are pruned. Keep hosting-provider logs
+available to correlate request IDs with server diagnostics. The table has RLS
+enabled without user policies and can be accessed only through the server's
+service role.
+
 System Owner school-account password recovery sends a Supabase Auth recovery
 email to a school owner/admin account linked by membership. Configure Supabase Auth email
 delivery and set `FRONTEND_ORIGIN` to the app URL; add its
