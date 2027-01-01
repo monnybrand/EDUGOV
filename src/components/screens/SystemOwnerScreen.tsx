@@ -7,6 +7,8 @@ import { calculatePaidMonthlyRecurringRevenue, PACKAGE_ENTITLEMENTS, parsePackag
 import { formatAuditLogDetails } from '../../lib/examReview';
 import { formatSmsProviderError } from '../../lib/smsProviderUi';
 import { smsProviderLabel, type SmsProvider } from '../../lib/smsProvider';
+import { isValidEmailAddress } from '../../lib/authValidation';
+import { filterPersonNameInput, isValidPersonName } from '../../lib/formValidation';
 import {
   DEFAULT_SUPPORT_CONTACT,
   hasSupportContactMethod,
@@ -792,6 +794,15 @@ export const SystemOwnerScreen: React.FC = () => {
 
   const saveSchoolEdit = async () => {
     if (!editingSchoolId) return;
+    if (!isValidPersonName(schoolEdit.contactName, true) || !isValidPersonName(schoolEdit.assistantName, true)) {
+      addNotification({ title: 'Check contact name', message: 'Use letters, spaces, apostrophes, periods, or hyphens only.', type: 'warning' });
+      return;
+    }
+    if ((schoolEdit.contactEmail && !isValidEmailAddress(schoolEdit.contactEmail))
+      || (schoolEdit.assistantEmail && !isValidEmailAddress(schoolEdit.assistantEmail))) {
+      addNotification({ title: 'Check contact email', message: 'Enter valid email addresses, or leave optional email fields blank.', type: 'warning' });
+      return;
+    }
     const selected = schools.find(school => school.id === editingSchoolId);
     if (!selected) {
       addNotification({ title: 'School not found', message: 'Reload registered schools before trying again.', type: 'error' });
@@ -1047,6 +1058,14 @@ export const SystemOwnerScreen: React.FC = () => {
         message: 'Please complete all required school registration details.',
         type: 'warning'
       });
+      return;
+    }
+    if (!isValidPersonName(form.contactName)) {
+      addNotification({ title: 'Check primary contact name', message: 'Use letters, spaces, apostrophes, periods, or hyphens only.', type: 'warning' });
+      return;
+    }
+    if (!isValidEmailAddress(form.contactEmail)) {
+      addNotification({ title: 'Check primary contact email', message: 'Enter a valid email address.', type: 'warning' });
       return;
     }
 
@@ -1662,7 +1681,7 @@ export const SystemOwnerScreen: React.FC = () => {
               <label className="block font-semibold text-slate-700 mb-1">Primary contact</label>
               <input
                 value={form.contactName}
-                onChange={(e) => setForm({ ...form, contactName: e.target.value })}
+                onChange={(e) => setForm({ ...form, contactName: filterPersonNameInput(e.target.value) })}
                 className="w-full p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:border-emerald-500 focus:outline-none"
                 placeholder="Head teacher or founder"
               />
@@ -1842,10 +1861,10 @@ export const SystemOwnerScreen: React.FC = () => {
                 <label className="font-semibold text-slate-700">Package<select value={schoolEdit.packageName} onChange={event => setSchoolEdit({ ...schoolEdit, packageName: event.target.value as OwnerSchool['packageName'] })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal">{packagePlans.map(plan => <option key={plan.name} value={plan.name}>{plan.displayName}</option>)}</select></label>
                 <label className="font-semibold text-slate-700">Billing cycle<select value={schoolEdit.billingCycle} onChange={event => setSchoolEdit({ ...schoolEdit, billingCycle: event.target.value as 'monthly' | 'yearly' })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal"><option value="monthly">Monthly</option><option value="yearly">Yearly (10% discount)</option></select></label>
                 <label className="font-semibold text-slate-700">Status<select value={schoolEdit.status} onChange={event => setSchoolEdit({ ...schoolEdit, status: event.target.value as OwnerSchool['status'] })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal"><option>Active</option><option>Trial</option><option>Pending Approval</option><option>Expired</option></select></label>
-                <label className="font-semibold text-slate-700">Primary contact<input value={schoolEdit.contactName} onChange={event => setSchoolEdit({ ...schoolEdit, contactName: event.target.value })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
-                <label className="font-semibold text-slate-700">Primary email<input type="email" value={schoolEdit.contactEmail} onChange={event => setSchoolEdit({ ...schoolEdit, contactEmail: event.target.value })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
-                <label className="font-semibold text-slate-700">Assistant name<input value={schoolEdit.assistantName} onChange={event => setSchoolEdit({ ...schoolEdit, assistantName: event.target.value })} placeholder="Optional assistant" className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
-                <label className="font-semibold text-slate-700">Assistant email<input type="email" value={schoolEdit.assistantEmail} onChange={event => setSchoolEdit({ ...schoolEdit, assistantEmail: event.target.value })} placeholder="assistant@school.ac.tz" className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
+                <label className="font-semibold text-slate-700">Primary contact<input value={schoolEdit.contactName} onChange={event => setSchoolEdit({ ...schoolEdit, contactName: filterPersonNameInput(event.target.value) })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
+                <label className="font-semibold text-slate-700">Primary email<input type="email" maxLength={254} value={schoolEdit.contactEmail} onChange={event => setSchoolEdit({ ...schoolEdit, contactEmail: event.target.value })} className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
+                <label className="font-semibold text-slate-700">Assistant name<input value={schoolEdit.assistantName} onChange={event => setSchoolEdit({ ...schoolEdit, assistantName: filterPersonNameInput(event.target.value) })} placeholder="Optional assistant" className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
+                <label className="font-semibold text-slate-700">Assistant email<input type="email" maxLength={254} value={schoolEdit.assistantEmail} onChange={event => setSchoolEdit({ ...schoolEdit, assistantEmail: event.target.value })} placeholder="assistant@school.ac.tz" className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl bg-white font-normal" /></label>
                 <label className="font-semibold text-slate-700">Administrator account
                   <select
                     value={schoolEdit.administratorId}

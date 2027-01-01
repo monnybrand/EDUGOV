@@ -38,6 +38,8 @@ import { useApp } from '../../context/AppContext';
 import { SendSmsModal } from '../modals/SendSmsModal';
 import { hasSchoolEntitlement } from '../../lib/packages';
 import { getSchoolClassLevelOptions, getTeacherAssignmentScope, matchesTeacherScope } from '../../lib/teacherAssignments';
+import { isValidEmailAddress } from '../../lib/authValidation';
+import { filterPersonNameInput, isValidNonFutureDate, isValidPersonName, isValidPhoneNumber } from '../../lib/formValidation';
 import { summarizeStudentAttendance } from '../../lib/attendance';
 import { apiFetch } from '../../lib/api';
 import { canEditStudentRecord } from '../../lib/roles';
@@ -200,6 +202,23 @@ export const StudentProfileScreen: React.FC = () => {
 
   const saveStudentChanges = async () => {
     if (!canEditStudentInfo || isSavingStudentChanges) return;
+    if (!isValidPersonName(editForm.firstName) || !isValidPersonName(editForm.lastName)
+      || !isValidPersonName(editForm.middleName, true) || !isValidPersonName(editForm.guardianName, true)) {
+      addNotification({ title: 'Check student or guardian name', message: 'Use letters, spaces, apostrophes, periods, or hyphens only.', type: 'warning' });
+      return;
+    }
+    if (!isValidPhoneNumber(editForm.guardianPhone, true)) {
+      addNotification({ title: 'Check guardian phone', message: 'Enter a phone number containing 7 to 15 digits, or leave it blank.', type: 'warning' });
+      return;
+    }
+    if (editForm.guardianEmail && !isValidEmailAddress(editForm.guardianEmail)) {
+      addNotification({ title: 'Check guardian email', message: 'Enter a valid email address, or leave it blank.', type: 'warning' });
+      return;
+    }
+    if (!isValidNonFutureDate(editForm.dob)) {
+      addNotification({ title: 'Check date of birth', message: 'Enter a valid date of birth that is not in the future.', type: 'warning' });
+      return;
+    }
     setIsSavingStudentChanges(true);
     try {
       await updateStudent(student.id, {
@@ -871,9 +890,9 @@ export const StudentProfileScreen: React.FC = () => {
                     </button>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    <label className="font-semibold">First name<input value={editForm.firstName} onChange={e => setEditForm({ ...editForm, firstName: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
-                    <label className="font-semibold">Middle name<input value={editForm.middleName} onChange={e => setEditForm({ ...editForm, middleName: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
-                    <label className="font-semibold">Surname<input value={editForm.lastName} onChange={e => setEditForm({ ...editForm, lastName: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                    <label className="font-semibold">First name<input value={editForm.firstName} onChange={e => setEditForm({ ...editForm, firstName: filterPersonNameInput(e.target.value) })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                    <label className="font-semibold">Middle name<input value={editForm.middleName} onChange={e => setEditForm({ ...editForm, middleName: filterPersonNameInput(e.target.value) })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                    <label className="font-semibold">Surname<input value={editForm.lastName} onChange={e => setEditForm({ ...editForm, lastName: filterPersonNameInput(e.target.value) })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
                     <label className="font-semibold">Gender<select value={editForm.gender} onChange={e => setEditForm({ ...editForm, gender: e.target.value as 'Female' | 'Male' })} className="mt-1 w-full p-2 border rounded-lg font-normal"><option>Female</option><option>Male</option></select></label>
                     <label className="font-semibold">Date of birth<input type="date" value={editForm.dob} onChange={e => setEditForm({ ...editForm, dob: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
                     <label className="font-semibold">National ID<input value={editForm.nationalIdNumber} onChange={e => setEditForm({ ...editForm, nationalIdNumber: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
@@ -883,7 +902,7 @@ export const StudentProfileScreen: React.FC = () => {
                     {editForm.subjectScope === 'Combination' && <label className="font-semibold">Subject combination<select value={editForm.combination} onChange={e => setEditForm({ ...editForm, combination: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal"><option value="">Select combination</option>{(school.combinations || []).map(combination => <option key={combination} value={combination}>{combination}</option>)}</select></label>}
                     <label className="font-semibold">Accommodation<select value={editForm.category} onChange={e => setEditForm({ ...editForm, category: e.target.value as 'Boarder' | 'Day Scholar', boardingHouse: e.target.value === 'Boarder' ? editForm.boardingHouse : '' })} className="mt-1 w-full p-2 border rounded-lg font-normal"><option>Day Scholar</option><option>Boarder</option></select></label>
                     {editForm.category === 'Boarder' && <label className="font-semibold">Dormitory<select value={editForm.boardingHouse} onChange={e => setEditForm({ ...editForm, boardingHouse: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal"><option value="">Select dormitory</option>{(school.boardingHouses || []).map(house => <option key={house} value={house}>{house}</option>)}</select></label>}
-                    <label className="font-semibold">Guardian name<input value={editForm.guardianName} onChange={e => setEditForm({ ...editForm, guardianName: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
+                    <label className="font-semibold">Guardian name<input value={editForm.guardianName} onChange={e => setEditForm({ ...editForm, guardianName: filterPersonNameInput(e.target.value) })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
                     <label className="font-semibold">Guardian phone<input value={editForm.guardianPhone} onChange={e => setEditForm({ ...editForm, guardianPhone: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
                     <label className="font-semibold">Guardian email<input type="email" value={editForm.guardianEmail} onChange={e => setEditForm({ ...editForm, guardianEmail: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>
                     <label className="font-semibold sm:col-span-2">Residential address<input value={editForm.residentialAddress} onChange={e => setEditForm({ ...editForm, residentialAddress: e.target.value })} className="mt-1 w-full p-2 border rounded-lg font-normal" /></label>

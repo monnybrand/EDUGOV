@@ -19,6 +19,7 @@ import { useApp } from '../../context/AppContext';
 import { apiFetch } from '../../lib/api';
 import { getRememberSessionPreference, setRememberSessionPreference, supabase } from '../../lib/supabase';
 import { isValidEmailAddress, validateSchoolAccountRegistration, validateSignInCredentials } from '../../lib/authValidation';
+import { filterPersonNameInput } from '../../lib/formValidation';
 import { reportPublicSecurityActivity } from '../../lib/securityActivity';
 
 export const LoginScreen: React.FC = () => {
@@ -552,7 +553,7 @@ export const LoginScreen: React.FC = () => {
                     maxLength={100}
                     value={fullName}
                     onChange={event => {
-                      setFullName(event.target.value);
+                      setFullName(filterPersonNameInput(event.target.value));
                       setAuthError('');
                     }}
                     placeholder="Full name"

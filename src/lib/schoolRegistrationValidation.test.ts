@@ -19,6 +19,7 @@ test('school profile validation reports the first incomplete step', () => {
   assert.equal(validateSchoolRegistration({ ...validProfile, name: '' })?.step, 1);
   assert.equal(validateSchoolRegistration({ ...validProfile, district: '' })?.step, 2);
   assert.equal(validateSchoolRegistration({ ...validProfile, headEmail: 'not-an-email' })?.step, 3);
+  assert.equal(validateSchoolRegistration({ ...validProfile, headOfSchool: 'Principal 2' })?.step, 3);
 });
 
 test('school profile accepts complete details and rejects malformed phone numbers', () => {

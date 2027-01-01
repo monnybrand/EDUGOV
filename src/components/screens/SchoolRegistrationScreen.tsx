@@ -22,6 +22,7 @@ import { getTanzaniaSubjects } from '../../data/tanzaniaSubjects';
 import { getTanzaniaClassLevels } from '../../lib/tanzaniaEducation';
 import { TANZANIA_EDUCATION_LEVELS } from '../../data/initialData';
 import { validateSchoolRegistration } from '../../lib/schoolRegistrationValidation';
+import { filterPersonNameInput } from '../../lib/formValidation';
 
 export const SchoolRegistrationScreen: React.FC = () => {
   const { school, updateSchool, currentUser, navigateTo, t, addNotification } = useApp();
@@ -547,7 +548,7 @@ export const SchoolRegistrationScreen: React.FC = () => {
                       minLength={2}
                       maxLength={100}
                       value={formData.headOfSchool}
-                      onChange={(e) => handleChange('headOfSchool', e.target.value)}
+                      onChange={(e) => handleChange('headOfSchool', filterPersonNameInput(e.target.value))}
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                     />
                   </div>

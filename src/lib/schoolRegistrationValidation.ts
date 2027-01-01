@@ -1,4 +1,6 @@
 import type { SchoolInfo } from '../types';
+import { isValidEmailAddress } from './authValidation';
+import { isValidPersonName, isValidPhoneNumber } from './formValidation';
 
 export interface SchoolRegistrationValidationError {
   step: 1 | 2 | 3;
@@ -26,17 +28,14 @@ export const validateSchoolRegistration = (
   if (!profile.postalAddress.trim() || profile.postalAddress.trim().length > 200) {
     return { step: 2, message: 'Enter a postal address or physical location (up to 200 characters).' };
   }
-  if (profile.headOfSchool.trim().length < 2 || profile.headOfSchool.trim().length > 100) {
-    return { step: 3, message: 'Enter the head of school’s name between 2 and 100 characters.' };
+  if (!isValidPersonName(profile.headOfSchool)) {
+    return { step: 3, message: 'Enter a valid head of school name using letters, spaces, apostrophes, periods, or hyphens.' };
   }
 
-  const phone = profile.headPhone.trim();
-  const phoneDigits = phone.replace(/\D/g, '');
-  if (!/^\+?[0-9][0-9 ()-]*$/.test(phone) || phoneDigits.length < 7 || phoneDigits.length > 15) {
+  if (!isValidPhoneNumber(profile.headPhone)) {
     return { step: 3, message: 'Enter a valid phone number with 7 to 15 digits.' };
   }
-  const email = profile.headEmail.trim();
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (!isValidEmailAddress(profile.headEmail)) {
     return { step: 3, message: 'Enter a valid official email address.' };
   }
   return undefined;

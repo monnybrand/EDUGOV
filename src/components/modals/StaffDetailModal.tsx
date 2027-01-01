@@ -35,6 +35,8 @@ import { TeacherStaff, StaffMember, TeacherTeachingAssignment } from '../../type
 import { uploadProfileImage } from '../../lib/cloudflareImages';
 import { apiFetch } from '../../lib/api';
 import { formatSmsProviderError } from '../../lib/smsProviderUi';
+import { isValidEmailAddress } from '../../lib/authValidation';
+import { filterPersonNameInput, isValidPersonName, isValidPhoneNumber } from '../../lib/formValidation';
 import {
   getClassLevelFromAssignment,
   getSchoolClassLevelOptions,
@@ -258,6 +260,18 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!staffMember) return;
+    if (!isValidPersonName(formData.fullName || '')) {
+      addNotification({ title: 'Check staff name', message: 'Use letters, spaces, apostrophes, periods, or hyphens only.', type: 'warning' });
+      return;
+    }
+    if (!isValidPhoneNumber(formData.phone || '')) {
+      addNotification({ title: 'Check staff phone', message: 'Enter a phone number containing 7 to 15 digits.', type: 'warning' });
+      return;
+    }
+    if (!isValidEmailAddress(formData.email || '')) {
+      addNotification({ title: 'Check staff email', message: 'Enter a valid email address.', type: 'warning' });
+      return;
+    }
     const editedAssignments = formData.teachingAssignments || [];
     if (assignmentWasEdited && editedAssignments.some(assignment => !assignment.className || !assignment.subjectName)) {
       addNotification({
@@ -613,7 +627,7 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
                   <input
                     type="text"
                     value={formData.fullName || ''}
-                    onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                    onChange={(e) => setFormData({ ...formData, fullName: filterPersonNameInput(e.target.value) })}
                     required
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
                   />

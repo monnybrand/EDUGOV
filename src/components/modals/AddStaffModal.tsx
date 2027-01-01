@@ -26,6 +26,8 @@ import { formatSmsProviderError } from '../../lib/smsProviderUi';
 import { TeacherStaff, TeacherTeachingAssignment } from '../../types';
 import { createSchoolIdentifier, formatSchoolIdentifierExample, getIdentifierSettings } from '../../lib/schoolSettings';
 import { getSchoolClassLevelOptions } from '../../lib/teacherAssignments';
+import { isValidEmailAddress } from '../../lib/authValidation';
+import { filterPersonNameInput, isValidPersonName, isValidPhoneNumber } from '../../lib/formValidation';
 
 interface AddStaffModalProps {
   isOpen: boolean;
@@ -80,7 +82,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
   if (!isOpen) return null;
 
   const handleNameChange = (name: string) => {
-    setFormData(prev => ({ ...prev, fullName: name }));
+    setFormData(prev => ({ ...prev, fullName: filterPersonNameInput(name) }));
   };
 
   // Adjust default subjects & roles when role changes
@@ -123,6 +125,18 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
     e.preventDefault();
     if (!formData.fullName.trim() || !formData.gender || !formData.role || !formData.phone.trim() || !formData.email.trim()) {
       addNotification({ title: 'Required staff details missing', message: 'Enter the staff name, role, gender, phone, and email.', type: 'warning' });
+      return;
+    }
+    if (!isValidPersonName(formData.fullName)) {
+      addNotification({ title: 'Check staff name', message: 'Use letters, spaces, apostrophes, periods, or hyphens only.', type: 'warning' });
+      return;
+    }
+    if (!isValidPhoneNumber(formData.phone)) {
+      addNotification({ title: 'Check staff phone', message: 'Enter a phone number containing 7 to 15 digits.', type: 'warning' });
+      return;
+    }
+    if (!isValidEmailAddress(formData.email)) {
+      addNotification({ title: 'Check staff email', message: 'Enter a valid email address.', type: 'warning' });
       return;
     }
     if (formData.role === 'Custom Role' && !formData.customRoleName.trim()) {

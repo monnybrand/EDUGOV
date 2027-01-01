@@ -21,6 +21,8 @@ import { assignStudentToClass } from '../../lib/classAssignment';
 import { apiFetch } from '../../lib/api';
 import { createSchoolIdentifier, getAcademicTerms, getIdentifierSettings } from '../../lib/schoolSettings';
 import { getFeeItemAmountForClass } from '../../lib/feeBilling';
+import { isValidEmailAddress } from '../../lib/authValidation';
+import { filterPersonNameInput, isValidNonFutureDate, isValidPersonName, isValidPhoneNumber } from '../../lib/formValidation';
 
 export const RegisterStudentScreen: React.FC = () => {
   const { addStudent, navigateTo, school, students, feeStructure, currentUser, t, addNotification } = useApp();
@@ -77,7 +79,11 @@ export const RegisterStudentScreen: React.FC = () => {
     emergencyContact: ''
   });
   const handleChange = (field: string, value: any) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
+    const personNameFields = ['firstName', 'middleName', 'lastName', 'guardianName'];
+    const safeValue = personNameFields.includes(field) && typeof value === 'string'
+      ? filterPersonNameInput(value)
+      : value;
+    setFormData(prev => ({ ...prev, [field]: safeValue }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -85,6 +91,23 @@ export const RegisterStudentScreen: React.FC = () => {
 
     if (!formData.firstName.trim() || !formData.lastName.trim() || !formData.dob || !formData.gender || !formData.stream || !formData.category || !formData.guardianName.trim() || !formData.guardianPhone.trim() || (formData.subjectScope === 'Combination' && !formData.combination)) {
       addNotification({ title: 'Required information missing', message: 'Complete student, placement, and guardian fields before saving.', type: 'warning' });
+      return;
+    }
+    if (![formData.firstName, formData.lastName, formData.guardianName].every(name => isValidPersonName(name))
+      || !isValidPersonName(formData.middleName, true)) {
+      addNotification({ title: 'Check student or guardian name', message: 'Use letters, spaces, apostrophes, periods, or hyphens only.', type: 'warning' });
+      return;
+    }
+    if (!isValidPhoneNumber(formData.guardianPhone)) {
+      addNotification({ title: 'Check guardian phone', message: 'Enter a phone number containing 7 to 15 digits.', type: 'warning' });
+      return;
+    }
+    if (formData.guardianEmail && !isValidEmailAddress(formData.guardianEmail)) {
+      addNotification({ title: 'Check guardian email', message: 'Enter a valid email address.', type: 'warning' });
+      return;
+    }
+    if (!isValidNonFutureDate(formData.dob)) {
+      addNotification({ title: 'Check date of birth', message: 'Enter a valid date of birth that is not in the future.', type: 'warning' });
       return;
     }
     const assignment = school.classes?.length

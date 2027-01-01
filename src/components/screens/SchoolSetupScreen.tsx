@@ -8,6 +8,8 @@ import { uploadProfileImage } from '../../lib/cloudflareImages';
 import { SchoolSubjectsChecklist } from '../forms/SchoolSubjectsChecklist';
 import { getTanzaniaSubjects } from '../../data/tanzaniaSubjects';
 import { getTanzaniaClassLevels } from '../../lib/tanzaniaEducation';
+import { isValidEmailAddress } from '../../lib/authValidation';
+import { filterPersonNameInput, isValidPersonName, isValidPhoneNumber } from '../../lib/formValidation';
 import {
   allocateEqualTermShares,
   buildFeeTermSplit,
@@ -95,6 +97,18 @@ export const SchoolSetupScreen: React.FC = () => {
   const saveStep = async () => {
     if (step === 0 && (!form.name.trim() || !form.headOfSchool.trim())) {
       addNotification({ title: 'Complete school profile', message: 'School name and head of school are required.', type: 'warning' });
+      return;
+    }
+    if (step === 0 && !isValidPersonName(form.headOfSchool)) {
+      addNotification({ title: 'Check head of school name', message: 'Use letters, spaces, apostrophes, periods, or hyphens only.', type: 'warning' });
+      return;
+    }
+    if (step === 0 && form.headPhone && !isValidPhoneNumber(form.headPhone)) {
+      addNotification({ title: 'Check head of school phone', message: 'Enter a phone number containing 7 to 15 digits, or leave it blank.', type: 'warning' });
+      return;
+    }
+    if (step === 0 && form.headEmail && !isValidEmailAddress(form.headEmail)) {
+      addNotification({ title: 'Check head of school email', message: 'Enter a valid email address, or leave it blank.', type: 'warning' });
       return;
     }
     if (step === 1 && !form.classes.length) {
@@ -357,11 +371,11 @@ export const SchoolSetupScreen: React.FC = () => {
               </div>
             </div>
           </div>
-          <label className="font-semibold text-slate-700">Head of school<input value={form.headOfSchool} onChange={event => setForm({ ...form, headOfSchool: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
+          <label className="font-semibold text-slate-700">Head of school<input value={form.headOfSchool} onChange={event => setForm({ ...form, headOfSchool: filterPersonNameInput(event.target.value) })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
           <label className="font-semibold text-slate-700">Region<input value={form.region} onChange={event => setForm({ ...form, region: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
           <label className="font-semibold text-slate-700">District<input value={form.district} onChange={event => setForm({ ...form, district: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
-          <label className="font-semibold text-slate-700">Head of school phone<input value={form.headPhone} onChange={event => setForm({ ...form, headPhone: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
-          <label className="font-semibold text-slate-700">Head of school email<input type="email" value={form.headEmail} onChange={event => setForm({ ...form, headEmail: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
+          <label className="font-semibold text-slate-700">Head of school phone<input type="tel" maxLength={30} value={form.headPhone} onChange={event => setForm({ ...form, headPhone: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
+          <label className="font-semibold text-slate-700">Head of school email<input type="email" maxLength={254} value={form.headEmail} onChange={event => setForm({ ...form, headEmail: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
           <label className="font-semibold text-slate-700 sm:col-span-2">Postal address<input value={form.postalAddress} onChange={event => setForm({ ...form, postalAddress: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
           <label className="font-semibold text-slate-700 sm:col-span-2">School motto<input value={form.motto} onChange={event => setForm({ ...form, motto: event.target.value })} className="mt-1 w-full p-2.5 border rounded-xl font-normal" /></label>
         </div>}

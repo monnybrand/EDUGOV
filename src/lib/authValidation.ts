@@ -1,3 +1,5 @@
+import { isValidPersonName } from './formValidation';
+
 export const isValidEmailAddress = (value: string): boolean => {
   const email = value.trim();
   return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -9,8 +11,8 @@ export const validateSchoolAccountRegistration = (
   password: string,
   schoolName: string
 ): string | undefined => {
-  if (fullName.trim().length < 2 || fullName.trim().length > 100) {
-    return 'Enter an administrator name between 2 and 100 characters.';
+  if (!isValidPersonName(fullName)) {
+    return 'Enter a valid administrator name using letters, spaces, apostrophes, periods, or hyphens.';
   }
   if (schoolName.trim().length < 2 || schoolName.trim().length > 150) {
     return 'Enter a school name between 2 and 150 characters.';
