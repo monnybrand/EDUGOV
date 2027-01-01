@@ -34,10 +34,19 @@ jobs:
           test -n "$R2_BUCKET" || { echo "::error::Missing R2_BUCKET secret"; exit 1; }
           test -n "$BACKUP_AGE_RECIPIENT" || { echo "::error::Missing BACKUP_AGE_RECIPIENT variable"; exit 1; }
 
+      - name: Set up age build toolchain
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.0'
+
       - name: Install encryption and JSON utilities
         run: |
           sudo apt-get update
-          sudo apt-get install --yes age awscli jq
+          sudo apt-get install --yes awscli jq
+          mkdir -p "$RUNNER_TEMP/age-bin"
+          GOBIN="$RUNNER_TEMP/age-bin" go install filippo.io/age/cmd/...@v1.4.0
+          echo "$RUNNER_TEMP/age-bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/age-bin/age" --version
 
       - name: Dump and encrypt public application schema
         id: backup
@@ -106,8 +115,17 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - name: Install age
-        run: sudo apt-get update && sudo apt-get install --yes age
+      - name: Set up age build toolchain
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.0'
+
+      - name: Install age v1.4.0
+        run: |
+          mkdir -p "$RUNNER_TEMP/age-bin"
+          GOBIN="$RUNNER_TEMP/age-bin" go install filippo.io/age/cmd/...@v1.4.0
+          echo "$RUNNER_TEMP/age-bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/age-bin/age" --version
 
       - name: Download encrypted backup artifact
         uses: actions/download-artifact@v4
