@@ -170,7 +170,33 @@ jobs:
             psql "$TEST_DATABASE_URL" --set ON_ERROR_STOP=1 \
               --file /backup/restore-setup.sql
           docker run --rm --network host -v "$RUNNER_TEMP:/backup" postgres:17 \
-            pg_restore --exit-on-error --no-owner --no-acl \
+            pg_restore --exit-on-error --no-owner --no-acl --section=pre-data \
+              --dbname "$TEST_DATABASE_URL" --schema=public /backup/restore.dump
+          docker run --rm --network host -v "$RUNNER_TEMP:/backup" postgres:17 \
+            pg_restore --exit-on-error --no-owner --no-acl --section=data \
+              --dbname "$TEST_DATABASE_URL" --schema=public /backup/restore.dump
+          cat > "$RUNNER_TEMP/seed-auth-users.sql" <<'SQL'
+          INSERT INTO auth.users (id)
+          SELECT referenced_users.id
+          FROM (
+            SELECT auth_user_id AS id FROM public.school_members
+            UNION
+            SELECT auth_user_id FROM public.student_portal_accounts
+            UNION
+            SELECT created_by FROM public.school_sms_messages
+            UNION
+            SELECT actor_user_id FROM public.platform_audit_events
+            UNION
+            SELECT actor_user_id FROM public.system_error_events
+          ) AS referenced_users
+          WHERE referenced_users.id IS NOT NULL
+          ON CONFLICT (id) DO NOTHING;
+          SQL
+          docker run --rm --network host -v "$RUNNER_TEMP:/backup" postgres:17 \
+            psql "$TEST_DATABASE_URL" --set ON_ERROR_STOP=1 \
+              --file /backup/seed-auth-users.sql
+          docker run --rm --network host -v "$RUNNER_TEMP:/backup" postgres:17 \
+            pg_restore --exit-on-error --no-owner --no-acl --section=post-data \
               --dbname "$TEST_DATABASE_URL" --schema=public /backup/restore.dump
           docker run --rm --network host postgres:17 \
             psql "$TEST_DATABASE_URL" --set ON_ERROR_STOP=1 \
