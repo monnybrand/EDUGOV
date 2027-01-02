@@ -394,7 +394,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch(() => setDatabaseStatus('unavailable'));
   }, [databaseLoaded, currentUser?.schoolId, school, students, staff, feeStructure, invoices, transactions, attendanceRecords, examRecords, timetableEntries, schoolCalendarEvents, libraryBooks, libraryLoans, notifications, auditLogs]);
 
-  const selectedStudent = students.find(s => s.id === selectedStudentId) || students[0];
+  const selectedStudent = students.find(s => s.id === selectedStudentId);
 
   const clearSchoolScopedState = () => {
     setCurrentUser(null);
@@ -631,9 +631,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : { screen: 'system_owner' as const, studentId: '' };
       setAuthRestoreError('');
       resetNavigation(destination.screen, destination.studentId);
-      if (!restoredSession) {
-        await recordSecurityActivity('sign_in_succeeded');
-      }
+      if (!restoredSession) void recordSecurityActivity('sign_in_succeeded');
       return { success: true, targetScreen: 'system_owner', role };
     }
 
@@ -733,11 +731,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : role === 'parent'
             ? 'Parent / Guardian'
         : role);
-    const { data: school, error: schoolError } = await supabase
-      .from('schools')
-      .select('profile, created_at')
-      .eq('id', membership.school_id)
-      .maybeSingle();
+    const readableCollections = ROLE_SCHOOL_RECORD_COLLECTIONS[role];
+    const [schoolResult, schoolRecordsResult] = await Promise.all([
+      supabase
+        .from('schools')
+        .select('profile, created_at')
+        .eq('id', membership.school_id)
+        .maybeSingle(),
+      supabase
+        .from('school_records')
+        .select('collection, payload, updated_at')
+        .eq('school_id', membership.school_id)
+        .in('collection', [...readableCollections])
+        .order('updated_at', { ascending: true })
+    ]);
+    const { data: school, error: schoolError } = schoolResult;
     if (schoolError) {
       await signOutIntentionally('local');
       return {
@@ -764,13 +772,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       name: schoolName
     });
 
-    const readableCollections = ROLE_SCHOOL_RECORD_COLLECTIONS[role];
-    const { data: schoolRecords, error: schoolRecordsError } = await supabase
-      .from('school_records')
-      .select('collection, payload, updated_at')
-      .eq('school_id', membership.school_id)
-      .in('collection', [...readableCollections])
-      .order('updated_at', { ascending: true });
+    const { data: schoolRecords, error: schoolRecordsError } = schoolRecordsResult;
     if (schoolRecordsError) {
       await signOutIntentionally('local');
       clearSchoolScopedState();
@@ -908,7 +910,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : { screen: mustChangePassword ? 'login' as const : targetScreen, studentId: '' };
     setAuthRestoreError('');
     resetNavigation(destination.screen, destination.studentId);
-    if (!restoredSession) await recordSecurityActivity('sign_in_succeeded', membership.school_id);
+    if (!restoredSession) void recordSecurityActivity('sign_in_succeeded', membership.school_id);
     return {
       success: true,
       targetScreen,
@@ -1781,9 +1783,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const recordSecurityActivity = async (event: SchoolSecurityActivity, schoolId?: string) => {
+    const activitySchoolId = schoolId ?? currentUserRef.current?.schoolId;
     try {
       const entry = await reportSchoolSecurityActivity(event, schoolId);
-      if (entry) setAuditLogs(prev => [entry, ...prev].slice(0, 500));
+      if (entry && currentUserRef.current?.schoolId === activitySchoolId) {
+        setAuditLogs(prev => [entry, ...prev].slice(0, 500));
+      }
     } catch (error) {
       addNotification({
         title: 'Security activity could not be saved',

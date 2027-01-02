@@ -12,7 +12,7 @@ export const validateSchoolAccountRegistration = (
   schoolName: string
 ): string | undefined => {
   if (!isValidPersonName(fullName)) {
-    return 'Enter a valid administrator name using letters, spaces, apostrophes, periods, or hyphens.';
+    return 'Enter an administrator name using English letters A-Z and spaces only.';
   }
   if (schoolName.trim().length < 2 || schoolName.trim().length > 150) {
     return 'Enter a school name between 2 and 150 characters.';

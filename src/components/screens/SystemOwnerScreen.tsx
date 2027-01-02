@@ -795,7 +795,7 @@ export const SystemOwnerScreen: React.FC = () => {
   const saveSchoolEdit = async () => {
     if (!editingSchoolId) return;
     if (!isValidPersonName(schoolEdit.contactName, true) || !isValidPersonName(schoolEdit.assistantName, true)) {
-      addNotification({ title: 'Check contact name', message: 'Use letters, spaces, apostrophes, periods, or hyphens only.', type: 'warning' });
+      addNotification({ title: 'Check contact name', message: 'Use English letters A-Z and spaces only.', type: 'warning' });
       return;
     }
     if ((schoolEdit.contactEmail && !isValidEmailAddress(schoolEdit.contactEmail))
@@ -1061,7 +1061,7 @@ export const SystemOwnerScreen: React.FC = () => {
       return;
     }
     if (!isValidPersonName(form.contactName)) {
-      addNotification({ title: 'Check primary contact name', message: 'Use letters, spaces, apostrophes, periods, or hyphens only.', type: 'warning' });
+      addNotification({ title: 'Check primary contact name', message: 'Use English letters A-Z and spaces only.', type: 'warning' });
       return;
     }
     if (!isValidEmailAddress(form.contactEmail)) {

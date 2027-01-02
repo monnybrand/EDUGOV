@@ -128,7 +128,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
       return;
     }
     if (!isValidPersonName(formData.fullName)) {
-      addNotification({ title: 'Check staff name', message: 'Use letters, spaces, apostrophes, periods, or hyphens only.', type: 'warning' });
+      addNotification({ title: 'Check staff name', message: 'Use English letters A-Z and spaces only.', type: 'warning' });
       return;
     }
     if (!isValidPhoneNumber(formData.phone)) {

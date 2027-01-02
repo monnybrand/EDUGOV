@@ -17,7 +17,7 @@ import { useApp } from '../../context/AppContext';
 import { Student } from '../../types';
 import { supabase } from '../../lib/supabase';
 import { uploadProfileImage } from '../../lib/cloudflareImages';
-import { assignStudentToClass } from '../../lib/classAssignment';
+import { assignStudentToPlacement, assignStudentToStream } from '../../lib/classAssignment';
 import { apiFetch } from '../../lib/api';
 import { createSchoolIdentifier, getAcademicTerms, getIdentifierSettings } from '../../lib/schoolSettings';
 import { getFeeItemAmountForClass } from '../../lib/feeBilling';
@@ -62,7 +62,6 @@ export const RegisterStudentScreen: React.FC = () => {
     dob: '',
     nationalIdNumber: '',
     classLevel: '',
-    stream: '',
     subjectScope: 'All Subjects' as 'All Subjects' | 'Combination',
     combination: '',
     category: '' as '' | 'Boarder' | 'Day Scholar',
@@ -89,13 +88,13 @@ export const RegisterStudentScreen: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.firstName.trim() || !formData.lastName.trim() || !formData.dob || !formData.gender || !formData.stream || !formData.category || !formData.guardianName.trim() || !formData.guardianPhone.trim() || (formData.subjectScope === 'Combination' && !formData.combination)) {
+    if (!formData.firstName.trim() || !formData.lastName.trim() || !formData.dob || !formData.gender || !formData.category || !formData.guardianName.trim() || !formData.guardianPhone.trim() || (formData.subjectScope === 'Combination' && !formData.combination)) {
       addNotification({ title: 'Required information missing', message: 'Complete student, placement, and guardian fields before saving.', type: 'warning' });
       return;
     }
     if (![formData.firstName, formData.lastName, formData.guardianName].every(name => isValidPersonName(name))
       || !isValidPersonName(formData.middleName, true)) {
-      addNotification({ title: 'Check student or guardian name', message: 'Use letters, spaces, apostrophes, periods, or hyphens only.', type: 'warning' });
+      addNotification({ title: 'Check student or guardian name', message: 'Use English letters A-Z and spaces only.', type: 'warning' });
       return;
     }
     if (!isValidPhoneNumber(formData.guardianPhone)) {
@@ -110,22 +109,28 @@ export const RegisterStudentScreen: React.FC = () => {
       addNotification({ title: 'Check date of birth', message: 'Enter a valid date of birth that is not in the future.', type: 'warning' });
       return;
     }
-    const assignment = school.classes?.length
-      ? assignStudentToClass(school.classes, students, formData.gender, formData.stream)
-      : { className: formData.classLevel || school.classLevels?.[0] || null, reason: undefined };
-    const assignedClass = formData.classLevel || assignment.className;
+    const placement = school.classes?.length
+      ? assignStudentToPlacement(school.classes, students, formData.gender, school.streams || [], formData.classLevel)
+      : {
+          className: formData.classLevel || school.classLevels?.[0] || null,
+          stream: '',
+          reason: undefined
+        };
+    const assignedClass = placement.className;
 
     if (!assignedClass) {
       addNotification({
         title: 'No class available',
-        message: assignment.reason || 'Configure classes and capacity before registering students.',
+        message: placement.reason || 'Configure classes and capacity before registering students.',
         type: 'warning'
       });
       return;
     }
 
-    if (assignment.reason) {
-      addNotification({ title: 'Capacity notice', message: assignment.reason, type: 'warning' });
+    const assignedStream = placement.stream || assignStudentToStream(school.streams || [], students, assignedClass);
+
+    if (placement.reason) {
+      addNotification({ title: 'Capacity notice', message: placement.reason, type: 'warning' });
     }
 
     const academicTermCount = getAcademicTerms(school.academicTerms).length;
@@ -166,7 +171,7 @@ export const RegisterStudentScreen: React.FC = () => {
       gender: formData.gender,
       dob: formData.dob,
       classLevel: assignedClass,
-      stream: formData.stream,
+      stream: assignedStream,
       subjectScope: formData.subjectScope,
       combination: formData.subjectScope === 'Combination' ? formData.combination : undefined,
       category: formData.category,
@@ -496,20 +501,9 @@ export const RegisterStudentScreen: React.FC = () => {
                   </select>
                 </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    {t("Stream / Section", "Mkondo / Sehemu")} *
-                  </label>
-                  <select
-                    value={formData.stream}
-                    onChange={(e) => handleChange('stream', e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                  >
-                    <option value="">Select stream or section</option>
-                    {(school.streams || []).map(stream => (
-                      <option key={stream} value={stream}>{stream}</option>
-                    ))}
-                  </select>
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                  <p className="font-semibold text-emerald-900">{t("Stream / Section", "Mkondo / Sehemu")}</p>
+                  <p className="mt-1 text-slate-700">{t("Assigned automatically to the least-populated configured stream for this class.", "Mwanafunzi atapangiwa mkondo wenye wanafunzi wachache zaidi katika darasa hili.")}</p>
                 </div>
 
                 <div>

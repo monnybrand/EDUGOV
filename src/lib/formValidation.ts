@@ -1,13 +1,15 @@
-const personNameTokenPattern = /^\p{L}[\p{L}\p{M}]*(?:['’\-]\p{L}[\p{L}\p{M}]*)*\.?$/u;
+const personNamePattern = /^[A-Za-z]+(?: [A-Za-z]+)*$/;
 
 export const filterPersonNameInput = (value: string): string =>
-  value.replace(/[^\p{L}\p{M} .'\u2019-]/gu, '');
+  value.replace(/[^A-Za-z ]/g, ' ').replace(/\s{2,}/g, ' ');
 
 export const isValidPersonName = (value: string, optional = false): boolean => {
-  const normalized = value.trim().replace(/\s+/gu, ' ');
-  if (!normalized) return optional;
+  const trimmed = value.trim();
+  if (!trimmed) return optional;
+  if (!/^[A-Za-z ]+$/.test(value)) return false;
+  const normalized = trimmed.replace(/ +/g, ' ');
   if (normalized.length < 2 || normalized.length > 100) return false;
-  return normalized.split(' ').every(token => personNameTokenPattern.test(token));
+  return personNamePattern.test(normalized);
 };
 
 export const isValidPhoneNumber = (value: string, optional = false): boolean => {

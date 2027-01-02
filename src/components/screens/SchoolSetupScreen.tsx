@@ -100,7 +100,7 @@ export const SchoolSetupScreen: React.FC = () => {
       return;
     }
     if (step === 0 && !isValidPersonName(form.headOfSchool)) {
-      addNotification({ title: 'Check head of school name', message: 'Use letters, spaces, apostrophes, periods, or hyphens only.', type: 'warning' });
+      addNotification({ title: 'Check head of school name', message: 'Use English letters A-Z and spaces only.', type: 'warning' });
       return;
     }
     if (step === 0 && form.headPhone && !isValidPhoneNumber(form.headPhone)) {

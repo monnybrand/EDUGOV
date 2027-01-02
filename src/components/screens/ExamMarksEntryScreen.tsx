@@ -21,10 +21,13 @@ import {
   isTeachingUser,
   matchesAssignedClass,
   matchesClassAssignment,
-  matchesTeachingSubject
+  matchesTeachingSubject,
+  getSchoolClassOptions
 } from '../../lib/teacherAssignments';
 import { buildAssessmentChoices, getAcademicTerms } from '../../lib/schoolSettings';
 import { getExamSubmissionId } from '../../lib/examReview';
+import { getTanzaniaCombinationSubjects, isTanzaniaCombinationSubject } from '../../lib/tanzaniaEducation';
+import { getTanzaniaSubjects } from '../../data/tanzaniaSubjects';
 
 interface MarkRow {
   studentId: string;
@@ -90,14 +93,41 @@ export const ExamMarksEntryScreen: React.FC = () => {
       setSelectedClass(assignmentScope.assignedClasses[0] || '');
     }
   }, [assignmentScope.assignedClasses, isTeachingAccount, selectedClass]);
-  const allClasses: string[] = Array.from(new Set<string>(students.map(student => `${student.classLevel} ${student.stream}`.trim())));
-  const allSubjects: string[] = Array.from(new Set<string>([
-    ...students.flatMap(student => student.subjects.map(subject => `${subject.subjectName} (${subject.subjectCode})`)),
-    ...(isTeachingAccount ? assignmentScope.teachingSubjects : [])
-  ]));
+  const allClasses = useMemo(() => Array.from(new Set([
+    ...getSchoolClassOptions(school),
+    ...students.map(student => `${student.classLevel} ${student.stream}`.trim())
+  ])), [school, students]);
   const assignedClasses = isTeachingAccount
     ? assignmentScope.assignedClasses
     : allClasses;
+  const classStudents = useMemo(
+    () => selectedClass
+      ? students.filter(student => matchesAssignedClass(student, [selectedClass]))
+      : students,
+    [selectedClass, students]
+  );
+  const allSubjects = useMemo(() => {
+    const subjectsByName = new Map<string, string>();
+    const addSubject = (name: string, code = '') => {
+      const cleanName = name.trim();
+      if (!cleanName) return;
+      const normalizedName = cleanName.toLowerCase().replace(/\s+/g, ' ');
+      if (!subjectsByName.has(normalizedName)) {
+        subjectsByName.set(normalizedName, code.trim() ? `${cleanName} (${code.trim()})` : cleanName);
+      }
+    };
+
+    classStudents.forEach(student => {
+      (student.subjects || []).forEach(subject => addSubject(subject.subjectName, subject.subjectCode));
+      getTanzaniaCombinationSubjects(student.combination || '').forEach(subject => addSubject(subject));
+    });
+    examRecords
+      .filter(record => !selectedClass || matchesClassAssignment(record.classLevel, record.stream, [selectedClass]))
+      .forEach(record => addSubject(record.subjectName, record.subjectCode));
+    (school.availableSubjects?.length ? school.availableSubjects : getTanzaniaSubjects(school.level))
+      .forEach(subject => addSubject(subject));
+    return Array.from(subjectsByName.values());
+  }, [classStudents, examRecords, school.availableSubjects, school.level, selectedClass]);
   const teacherSubjects = isTeachingAccount
     ? assignmentScope.teachingSubjects
     : allSubjects;
@@ -147,18 +177,36 @@ export const ExamMarksEntryScreen: React.FC = () => {
 
   const buildMarksData = (): MarkRow[] => {
     if (!selectedClass || !selectedSubject) return [];
-    const subjectName = selectedSubject.split(' (')[0].toLowerCase();
+    const subjectName = selectedSubject.split(' (')[0].trim().toLowerCase();
+    const studentTakesSubject = (student: typeof students[number]) => {
+      if (student.subjectScope !== 'Combination' || !student.combination) return true;
+      const combinationSubjects = getTanzaniaCombinationSubjects(student.combination);
+      if (!combinationSubjects.length) {
+        return !student.subjects.length || student.subjects.some(subject =>
+          subject.subjectName.trim().toLowerCase() === subjectName
+        );
+      }
+      return isTanzaniaCombinationSubject(student.combination, subjectName);
+    };
     return students
       .filter(student => !isTeachingAccount || matchesAssignedClass(student, assignmentScope.assignedClasses))
       .filter(student => matchesAssignedClass(student, [selectedClass]))
+      .filter(studentTakesSubject)
       .map(student => {
         const subjects = student.subjects || [];
+        const combinationSubjects = getTanzaniaCombinationSubjects(student.combination || '');
         const subjectScores = Object.fromEntries(allSubjects.map(subject => {
           const name = subject.split(' (')[0].toLowerCase();
-          const subjectRecord = subjects.find(item => item.subjectName.toLowerCase().includes(name));
+          const eligibleForSubject = student.subjectScope !== 'Combination'
+            || (combinationSubjects.length
+              ? isTanzaniaCombinationSubject(student.combination || '', name)
+              : !subjects.length || subjects.some(item => item.subjectName.trim().toLowerCase() === name));
+          const subjectRecord = eligibleForSubject
+            ? subjects.find(item => item.subjectName.trim().toLowerCase() === name)
+            : undefined;
           return [subject, subjectRecord?.score ?? 0];
         }));
-        const foundSubject = subjects.find(item => item.subjectName.toLowerCase().includes(subjectName));
+        const foundSubject = subjects.find(item => item.subjectName.trim().toLowerCase() === subjectName);
         const savedRecord = examRecords.find(record =>
           record.id === `${selectedAssessment?.label}-${selectedSubject}-${student.id}`
         );
@@ -189,7 +237,7 @@ export const ExamMarksEntryScreen: React.FC = () => {
     setIsSaved(false);
     setIsPublished(false);
     setIsSubmitted(false);
-  }, [selectedSubject, selectedClass, selectedExamType, selectedAssessment, students]);
+  }, [selectedSubject, selectedClass, selectedExamType, selectedAssessment, students, allSubjects]);
 
   const handleScoreChange = (studentId: string, field: 'continuousAssessment' | 'finalExamScore', valStr: string) => {
     if (!canEditSubject) return;

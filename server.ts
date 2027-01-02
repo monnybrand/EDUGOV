@@ -2235,7 +2235,13 @@ app.post('/api/staff/accounts', async (request, response) => {
     return;
   }
 
-  const schoolPackage = await loadSchoolPackageEntitlements(adminClient, schoolId);
+  const [schoolPackage, membersResult] = await Promise.all([
+    loadSchoolPackageEntitlements(adminClient, schoolId),
+    adminClient
+      .from('school_members')
+      .select('role')
+      .eq('school_id', schoolId)
+  ]);
   if (!schoolPackage) {
     response.status(502).json({ error: 'The school package could not be verified before checking seat limits.' });
     return;
@@ -2246,10 +2252,7 @@ app.post('/api/staff/accounts', async (request, response) => {
   }
   const { packageName, entitlements: packageEntitlements } = schoolPackage;
 
-  const { data: members, error: membersError } = await adminClient
-    .from('school_members')
-    .select('role')
-    .eq('school_id', schoolId);
+  const { data: members, error: membersError } = membersResult;
   if (membersError) {
     response.status(503).json({ error: 'Could not verify the school seat limit.' });
     return;
@@ -2376,19 +2379,22 @@ app.post('/api/student-portal/accounts', async (request, response) => {
     response.status(403).json({ error: 'Only a school owner, administrator, or receptionist can activate student portal accounts.' });
     return;
   }
-  const schoolPackage = await loadSchoolPackageEntitlements(adminClient, schoolId);
+  const [schoolPackage, studentResult] = await Promise.all([
+    loadSchoolPackageEntitlements(adminClient, schoolId),
+    adminClient
+      .from('school_records')
+      .select('payload')
+      .eq('school_id', schoolId)
+      .eq('collection', 'students')
+      .eq('record_id', studentId)
+      .maybeSingle()
+  ]);
   if (!schoolPackage?.subscriptionActive) {
     response.status(403).json({ error: 'The school subscription is inactive; renew it before activating portal accounts.' });
     return;
   }
 
-  const { data: studentRecord, error: studentError } = await adminClient
-    .from('school_records')
-    .select('payload')
-    .eq('school_id', schoolId)
-    .eq('collection', 'students')
-    .eq('record_id', studentId)
-    .maybeSingle();
+  const { data: studentRecord, error: studentError } = studentResult;
   if (studentError || !studentRecord?.payload) {
     response.status(404).json({ error: 'Registered student not found in this school.' });
     return;
@@ -2397,18 +2403,25 @@ app.post('/api/student-portal/accounts', async (request, response) => {
   const surname = typeof student.lastName === 'string' ? student.lastName : '';
   const firstName = typeof student.firstName === 'string' ? student.firstName : '';
 
-  const { data: existing } = await adminClient
-    .from('student_portal_accounts')
-    .select('auth_user_id, internal_email')
-    .eq('school_id', schoolId)
-    .eq('student_id', studentId)
-    .maybeSingle();
-
   const usernameBase = buildPortalUsername(firstName);
-  const { data: matchingUsernames, error: matchingUsernamesError } = await adminClient
-    .from('student_portal_accounts')
-    .select('auth_user_id, portal_username')
-    .like('portal_username', `${usernameBase}%`);
+  const [existingResult, matchingUsernamesResult] = await Promise.all([
+    adminClient
+      .from('student_portal_accounts')
+      .select('auth_user_id, internal_email')
+      .eq('school_id', schoolId)
+      .eq('student_id', studentId)
+      .maybeSingle(),
+    adminClient
+      .from('student_portal_accounts')
+      .select('auth_user_id, portal_username')
+      .like('portal_username', `${usernameBase}%`)
+  ]);
+  const { data: existing, error: existingError } = existingResult;
+  const { data: matchingUsernames, error: matchingUsernamesError } = matchingUsernamesResult;
+  if (existingError) {
+    response.status(502).json({ error: 'Could not load the existing student portal account.' });
+    return;
+  }
   if (matchingUsernamesError) {
     response.status(502).json({ error: 'Could not verify an available student portal username.' });
     return;

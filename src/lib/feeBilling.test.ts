@@ -4,9 +4,28 @@ import type { AcademicTerm, FeeStructureItem, Student } from '../types';
 import {
   applyPaymentToInvoice,
   buildAnnualStudentInvoice,
+  filterTransactionsForStudent,
   getFeeItemAmountForClass,
   reconcileAnnualStudentInvoices
 } from './feeBilling';
+
+test('payment history only matches a student id or their non-empty GePG control number', () => {
+  const transactions = [
+    { id: 'student-match', studentId: 'student-1', gepgControlNumber: '' },
+    { id: 'gepg-match', studentId: '', gepgControlNumber: 'GEPG-1' },
+    { id: 'other-student', studentId: 'student-2', gepgControlNumber: '' },
+    { id: 'unlinked', studentId: '', gepgControlNumber: '' }
+  ];
+
+  assert.deepEqual(
+    filterTransactionsForStudent(transactions, { id: 'student-1', gepgControlNumber: 'GEPG-1' }).map(item => item.id),
+    ['student-match', 'gepg-match']
+  );
+  assert.deepEqual(
+    filterTransactionsForStudent(transactions, { id: 'student-2', gepgControlNumber: '' }).map(item => item.id),
+    ['other-student']
+  );
+});
 
 const terms: AcademicTerm[] = [
   { id: 'term-1', name: 'Term 1', feeSharePercent: 50, feeDueDate: '10 January' },

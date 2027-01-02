@@ -29,7 +29,7 @@ export const validateSchoolRegistration = (
     return { step: 2, message: 'Enter a postal address or physical location (up to 200 characters).' };
   }
   if (!isValidPersonName(profile.headOfSchool)) {
-    return { step: 3, message: 'Enter a valid head of school name using letters, spaces, apostrophes, periods, or hyphens.' };
+    return { step: 3, message: 'Enter a head of school name using English letters A-Z and spaces only.' };
   }
 
   if (!isValidPhoneNumber(profile.headPhone)) {

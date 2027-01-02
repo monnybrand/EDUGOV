@@ -4,8 +4,20 @@ import type {
   Invoice,
   InvoiceInstallment,
   InvoiceItem,
+  PaymentTransaction,
   Student
 } from '../types';
+
+export const filterTransactionsForStudent = <T extends Pick<PaymentTransaction, 'studentId' | 'gepgControlNumber'>>(
+  transactions: T[],
+  student: Pick<Student, 'id' | 'gepgControlNumber'>
+): T[] => {
+  const controlNumber = student.gepgControlNumber?.trim();
+  return transactions.filter(transaction =>
+    transaction.studentId === student.id
+    || (Boolean(controlNumber) && transaction.gepgControlNumber === controlNumber)
+  );
+};
 
 const normalizeClassLevel = (classLevel: string): string =>
   classLevel.trim().toLowerCase().replace(/\s+/g, '');

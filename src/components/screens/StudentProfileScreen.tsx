@@ -41,9 +41,11 @@ import { getSchoolClassLevelOptions, getTeacherAssignmentScope, matchesTeacherSc
 import { isValidEmailAddress } from '../../lib/authValidation';
 import { filterPersonNameInput, isValidNonFutureDate, isValidPersonName, isValidPhoneNumber } from '../../lib/formValidation';
 import { summarizeStudentAttendance } from '../../lib/attendance';
+import { filterTransactionsForStudent } from '../../lib/feeBilling';
+import { isTanzaniaFormFourClass } from '../../lib/tanzaniaEducation';
 import { apiFetch } from '../../lib/api';
 import { canEditStudentRecord } from '../../lib/roles';
-import type { Invoice } from '../../types';
+import type { Invoice, PaymentTransaction } from '../../types';
 
 export const StudentProfileScreen: React.FC = () => {
   const { 
@@ -95,7 +97,7 @@ export const StudentProfileScreen: React.FC = () => {
     getSchoolClassLevelOptions(school, students.map(item => item.classLevel))
   );
 
-  const student = selectedStudent || students[0];
+  const student = selectedStudent;
   const studentInvoices = invoices.filter(invoice => invoice.studentId === student?.id);
   const selectedPaymentInvoice = studentInvoices.find(invoice => invoice.id === paymentInvoiceId);
 
@@ -113,7 +115,8 @@ export const StudentProfileScreen: React.FC = () => {
     );
   }
 
-  const studentTransactions = (transactions || []).filter(t => t.studentId === student.id || t.gepgControlNumber === student.gepgControlNumber);
+  const studentTransactions = filterTransactionsForStudent<PaymentTransaction>(transactions || [], student);
+  const isFormFourStudent = isTanzaniaFormFourClass(student.classLevel);
   const studentAttendanceRecords = attendanceRecords.filter(record => record.studentId === student.id);
   const attendanceSummary = studentAttendanceRecords.length > 0
     ? summarizeStudentAttendance(studentAttendanceRecords)
@@ -204,7 +207,7 @@ export const StudentProfileScreen: React.FC = () => {
     if (!canEditStudentInfo || isSavingStudentChanges) return;
     if (!isValidPersonName(editForm.firstName) || !isValidPersonName(editForm.lastName)
       || !isValidPersonName(editForm.middleName, true) || !isValidPersonName(editForm.guardianName, true)) {
-      addNotification({ title: 'Check student or guardian name', message: 'Use letters, spaces, apostrophes, periods, or hyphens only.', type: 'warning' });
+      addNotification({ title: 'Check student or guardian name', message: 'Use English letters A-Z and spaces only.', type: 'warning' });
       return;
     }
     if (!isValidPhoneNumber(editForm.guardianPhone, true)) {
@@ -788,10 +791,15 @@ export const StudentProfileScreen: React.FC = () => {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-                    {t("Form 4 Science Core Subject Breakdown & Continuous Assessment", "Matokeo ya Masomo ya Sayansi Kidato cha 4")}
+                    {isFormFourStudent
+                      ? t("Form 4 Science Core Subject Breakdown & Continuous Assessment", "Matokeo ya Masomo ya Sayansi Kidato cha 4")
+                      : `${student.classLevel} Subject Breakdown & Continuous Assessment`}
                   </h3>
                   <p className="text-xs text-slate-500">
                     {t("School grading scale: A (75-100), B (65-74), C (45-64), D (30-44), F (0-29)", "Viwango vya shule: A, B, C, D, F")}
+                  </p>
+                  <p className="mt-1 text-xs font-semibold text-slate-600">
+                    {t('Student class:', 'Darasa la mwanafunzi:')} {student.classLevel}{student.stream ? ` • ${student.stream}` : ''}
                   </p>
                 </div>
                 <div className="px-3 py-1 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-bold text-emerald-800">
