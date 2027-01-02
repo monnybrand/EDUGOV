@@ -134,8 +134,14 @@ export const StudentProfileScreen: React.FC = () => {
     fullMark: 100
   }));
 
+  const publishedStudentExamRecords = examRecords.filter(record =>
+    record.studentId === student.id && record.status === 'Published'
+  );
+  const publishedExamAverage = publishedStudentExamRecords.length
+    ? publishedStudentExamRecords.reduce((sum, record) => sum + record.totalScore, 0) / publishedStudentExamRecords.length
+    : null;
   const termTotals = new Map<string, { term: string; total: number; count: number }>();
-  examRecords.filter(record => record.studentId === student.id && record.status === 'Published').forEach(record => {
+  publishedStudentExamRecords.forEach(record => {
     const key = `${record.term} ${record.year}`;
     const entry = termTotals.get(key) || { term: key, total: 0, count: 0 };
     entry.total += record.totalScore;
@@ -741,8 +747,14 @@ export const StudentProfileScreen: React.FC = () => {
           {/* Quick stats pillbox */}
           <div className={`grid ${isTeacher ? 'grid-cols-2' : 'grid-cols-3'} gap-3 w-full md:w-auto text-center text-xs`}>
             <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
-              <span className="text-[10px] text-slate-400 uppercase font-semibold">{t("GPA Score", "GPA")}</span>
-              <p className="text-lg font-black text-emerald-400 font-mono">{(student.currentGpa ?? 0).toFixed(2)}</p>
+              <span className="text-[10px] text-slate-400 uppercase font-semibold">
+                {publishedExamAverage === null ? t("GPA Score", "GPA") : t("Published Average", "Wastani wa Matokeo")}
+              </span>
+              <p className="text-lg font-black text-emerald-400 font-mono">
+                {publishedExamAverage === null
+                  ? (student.currentGpa ?? 0).toFixed(2)
+                  : `${publishedExamAverage.toFixed(1)}%`}
+              </p>
             </div>
             <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
               <span className="text-[10px] text-slate-400 uppercase font-semibold">{t("Attendance", "Mahudhurio")}</span>

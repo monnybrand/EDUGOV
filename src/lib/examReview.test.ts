@@ -70,6 +70,36 @@ test('only approved marks update the student academic summary', () => {
   assert.equal(published.projectedDivision, 'Not Applicable');
 });
 
+test('publishing all Form 4 subject records updates the student summary and division', () => {
+  const student: Student = {
+    ...INITIAL_STUDENTS[0],
+    id: 'student-1',
+    classLevel: 'Form 4',
+    subjects: [],
+    projectedPoints: 35,
+    projectedDivision: 'Division 0'
+  };
+  const publishedRecords = Array.from({ length: 7 }, (_, index): ExamRecord => ({
+    ...record,
+    id: `terminal-subject-${index}`,
+    classLevel: 'Form 4',
+    subjectCode: `SUB${index}`,
+    subjectName: `Subject ${index + 1}`,
+    totalScore: 80,
+    grade: 'A',
+    points: 1,
+    status: 'Published'
+  }));
+  const updatedStudent = publishedRecords.reduce(
+    (updated, examRecord) => applyPublishedExamRecord(updated, examRecord),
+    student
+  );
+
+  assert.equal(updatedStudent.subjects.length, 7);
+  assert.equal(updatedStudent.projectedPoints, 7);
+  assert.equal(updatedStudent.projectedDivision, 'Division I');
+});
+
 test('Tanzania divisions use best seven CSEE results and classify failures as Division 0', () => {
   const cseeSubjects = Array.from({ length: 7 }, (_, index) => ({
     subjectName: `Subject ${index + 1}`,

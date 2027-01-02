@@ -142,6 +142,7 @@ interface AppContextType {
   // Marks / Exams
   examRecords: ExamRecord[];
   saveExamRecord: (record: ExamRecord) => Promise<boolean>;
+  saveExamRecords: (records: ExamRecord[]) => Promise<{ complete: boolean; saved: number; total: number }>;
   reviewExamSubmission: (submissionId: string, decision: 'approve' | 'reject', notes?: string) => Promise<boolean>;
 
   // Library
@@ -1703,6 +1704,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
+  const saveExamRecords = async (
+    records: ExamRecord[]
+  ): Promise<{ complete: boolean; saved: number; total: number }> => {
+    if (!records.length) return { complete: false, saved: 0, total: 0 };
+    if (isTeachingUser(currentUser, staff)) {
+      addNotification({
+        title: 'Bulk marks not allowed',
+        message: 'Teacher accounts must submit marks only for their assigned classes and subjects.',
+        type: 'warning'
+      });
+      return { complete: false, saved: 0, total: records.length };
+    }
+
+    const batchSize = 500;
+    let savedCount = 0;
+    for (let index = 0; index < records.length; index += batchSize) {
+      const batch = records.slice(index, index + batchSize);
+      if (supabase && currentUser?.schoolId) {
+        try {
+          const { error } = await supabase
+            .from('school_records')
+            .upsert(batch.map(record => ({
+              school_id: currentUser.schoolId!,
+              collection: 'examRecords',
+              record_id: record.id,
+              payload: record,
+              updated_at: new Date().toISOString()
+            })), { onConflict: 'school_id,collection,record_id' });
+          if (error) throw error;
+        } catch (error) {
+          addNotification({
+            title: 'Marks could not be saved',
+            message: error instanceof Error ? error.message : 'The school database could not save this batch of marks.',
+            type: 'alert'
+          });
+          return { complete: false, saved: savedCount, total: records.length };
+        }
+      }
+
+      setExamRecords(previous => {
+        const recordsById = new Map(previous.map(record => [record.id, record]));
+        batch.forEach(record => recordsById.set(record.id, record));
+        return Array.from(recordsById.values());
+      });
+
+      const publishedByStudent = new Map<string, ExamRecord[]>();
+      batch.filter(record => record.status === 'Published').forEach(record => {
+        const studentRecords = publishedByStudent.get(record.studentId) || [];
+        studentRecords.push(record);
+        publishedByStudent.set(record.studentId, studentRecords);
+      });
+      if (publishedByStudent.size) {
+        setStudents(previous => previous.map(student =>
+          (publishedByStudent.get(student.id) || []).reduce<Student>(
+            (updated, record) => applyPublishedExamRecord(updated, record),
+            student
+          )
+        ));
+      }
+      savedCount += batch.length;
+    }
+    return { complete: true, saved: savedCount, total: records.length };
+  };
+
   const reviewExamSubmission = async (
     submissionId: string,
     decision: 'approve' | 'reject',
@@ -2132,6 +2197,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       markAttendance,
       examRecords,
       saveExamRecord,
+      saveExamRecords,
       reviewExamSubmission,
       libraryBooks,
       libraryLoans,
