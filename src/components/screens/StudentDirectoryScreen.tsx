@@ -22,6 +22,8 @@ import { getSchoolClassLevelOptions, getTeacherAssignmentScope, matchesTeacherSc
 export const StudentDirectoryScreen: React.FC = () => {
   const { 
     students, 
+    studentPageInfo,
+    loadMoreStudents,
     school,
     navigateTo, 
     setSelectedStudentId, 
@@ -176,7 +178,11 @@ export const StudentDirectoryScreen: React.FC = () => {
         </div>
 
         <div className="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100 font-medium">
-          <span>{t("Showing", "Inaonyesha")} <strong className="text-slate-900">{filteredStudents.length}</strong> {isTeacher ? t('assigned students', 'wanafunzi uliopangiwa') : t("enrolled students", "wanafunzi waliosajiliwa")}</span>
+          <span>
+            {t("Showing", "Inaonyesha")} <strong className="text-slate-900">{filteredStudents.length}</strong>
+            {!isTeacher && studentPageInfo.hasMore && ` ${t('of', 'kati ya')} ${studentPageInfo.total}`}
+            {' '}{isTeacher ? t('assigned students', 'wanafunzi uliopangiwa') : t("enrolled students", "wanafunzi waliosajiliwa")}
+          </span>
           <span className="font-mono text-[11px] text-slate-500">Local student records</span>
         </div>
       </div>
@@ -223,6 +229,8 @@ export const StudentDirectoryScreen: React.FC = () => {
                         <img
                           src={student.avatar}
                           alt={student.firstName}
+                          loading="lazy"
+                          decoding="async"
                           className="w-10 h-10 rounded-full object-cover ring-1 ring-slate-200 shrink-0"
                         />
                         <div>
@@ -332,6 +340,19 @@ export const StudentDirectoryScreen: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {studentPageInfo.hasMore && (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => void loadMoreStudents()}
+            disabled={studentPageInfo.loading}
+            className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white text-xs font-bold"
+          >
+            {studentPageInfo.loading ? t('Loading students…', 'Inapakia wanafunzi…') : t('Load next 100 students', 'Pakia wanafunzi 100 wanaofuata')}
+          </button>
+        </div>
+      )}
 
       {/* SMS Modal */}
       <SendSmsModal

@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { supabase } from '../../lib/supabase';
 import { TANZANIA_A_LEVEL_COMBINATIONS, TANZANIA_EDUCATION_LEVELS, TANZANIA_STREAM_OPTIONS } from '../../data/initialData';
 import { AcademicTerm, ClassConfiguration } from '../../types';
-import { uploadProfileImage } from '../../lib/cloudflareImages';
+import { profileImageToDataUrl, uploadProfileImage } from '../../lib/cloudflareImages';
 import { SchoolSubjectsChecklist } from '../forms/SchoolSubjectsChecklist';
 import { getTanzaniaSubjects } from '../../data/tanzaniaSubjects';
 import { getTanzaniaClassLevels } from '../../lib/tanzaniaEducation';
@@ -66,15 +66,7 @@ export const SchoolSetupScreen: React.FC = () => {
       if (import.meta.env.VITE_CLOUDFLARE_IMAGES_HASH) {
         logoUrl = await uploadProfileImage(file);
       } else {
-        logoUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => {
-            if (typeof reader.result === 'string') resolve(reader.result);
-            else reject(new Error('Could not read the selected image.'));
-          };
-          reader.onerror = () => reject(reader.error || new Error('Could not read the selected image.'));
-          reader.readAsDataURL(file);
-        });
+        logoUrl = await profileImageToDataUrl(file);
       }
 
       setForm(current => ({ ...current, logoUrl }));

@@ -20,7 +20,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { uploadProfileImage } from '../../lib/cloudflareImages';
+import { profileImageToDataUrl, uploadProfileImage } from '../../lib/cloudflareImages';
 import { apiFetch } from '../../lib/api';
 import { formatSmsProviderError } from '../../lib/smsProviderUi';
 import { TeacherStaff, TeacherTeachingAssignment } from '../../types';
@@ -111,13 +111,16 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({ isOpen, onClose })
         }
         return;
       }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        if (typeof reader.result === 'string') {
-          setFormData(prev => ({ ...prev, avatar: reader.result as string }));
-        }
-      };
-      reader.readAsDataURL(file);
+      try {
+        const avatar = await profileImageToDataUrl(file);
+        setFormData(prev => ({ ...prev, avatar }));
+      } catch (error) {
+        addNotification({
+          title: 'Photo upload failed',
+          message: error instanceof Error ? error.message : 'Could not process the photo.',
+          type: 'error'
+        });
+      }
     }
   };
 

@@ -225,6 +225,8 @@ export const StaffManagementScreen: React.FC = () => {
                         <img
                           src={member.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80'}
                           alt={member.fullName}
+                          loading="lazy"
+                          decoding="async"
                           className="w-14 h-14 rounded-2xl object-cover ring-2 ring-slate-100 group-hover:ring-emerald-500/40 transition-all"
                         />
                         <span className="absolute -bottom-1 -right-1 w-4 h-4 bg-emerald-500 border-2 border-white rounded-full"></span>
@@ -321,6 +323,8 @@ export const StaffManagementScreen: React.FC = () => {
                           <img
                             src={member.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80'}
                             alt={member.fullName}
+                            loading="lazy"
+                            decoding="async"
                             className="w-9 h-9 rounded-xl object-cover ring-1 ring-slate-200"
                           />
                           <div>

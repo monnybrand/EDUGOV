@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../lib/supabase';
-import { uploadProfileImage } from '../../lib/cloudflareImages';
+import { profileImageToDataUrl, uploadProfileImage } from '../../lib/cloudflareImages';
 
 interface NavbarProps {
   onToggleSidebar?: () => void;
@@ -81,9 +81,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
       if (import.meta.env.VITE_CLOUDFLARE_IMAGES_HASH) {
         setProfileAvatar(await uploadProfileImage(file));
       } else {
-        const reader = new FileReader();
-        reader.onload = () => setProfileAvatar(typeof reader.result === 'string' ? reader.result : '');
-        reader.readAsDataURL(file);
+        setProfileAvatar(await profileImageToDataUrl(file));
       }
     } catch (error) {
       addNotification({

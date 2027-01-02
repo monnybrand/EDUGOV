@@ -416,7 +416,7 @@ export const AttendanceTrackingScreen: React.FC = () => {
               <div key={std.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/50 transition-colors">
                 <div className="flex items-center space-x-3">
                   <span className="font-mono text-slate-400 w-5">{idx + 1}.</span>
-                  <img src={std.avatar} alt={std.firstName} className="w-10 h-10 rounded-full object-cover ring-1 ring-slate-200 shrink-0" />
+                  <img src={std.avatar} alt={std.firstName} loading="lazy" decoding="async" className="w-10 h-10 rounded-full object-cover ring-1 ring-slate-200 shrink-0" />
                   <div>
                     <p className="font-bold text-slate-900 text-sm">{std.firstName} {std.middleName} {std.lastName}</p>
                     <p className="text-[11px] text-slate-500 font-mono">

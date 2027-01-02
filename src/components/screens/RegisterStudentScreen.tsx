@@ -16,7 +16,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { Student } from '../../types';
 import { supabase } from '../../lib/supabase';
-import { uploadProfileImage } from '../../lib/cloudflareImages';
+import { profileImageToDataUrl, uploadProfileImage } from '../../lib/cloudflareImages';
 import { assignStudentToPlacement, assignStudentToStream } from '../../lib/classAssignment';
 import { apiFetch } from '../../lib/api';
 import { createSchoolIdentifier, getAcademicTerms, getIdentifierSettings } from '../../lib/schoolSettings';
@@ -39,9 +39,7 @@ export const RegisterStudentScreen: React.FC = () => {
       if (import.meta.env.VITE_CLOUDFLARE_IMAGES_HASH) {
         setAvatarUrl(await uploadProfileImage(file));
       } else {
-        const reader = new FileReader();
-        reader.onload = () => setAvatarUrl(typeof reader.result === 'string' ? reader.result : '');
-        reader.readAsDataURL(file);
+        setAvatarUrl(await profileImageToDataUrl(file));
       }
     } catch (error) {
       addNotification({

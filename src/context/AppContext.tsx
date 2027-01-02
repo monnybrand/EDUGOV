@@ -39,7 +39,8 @@ import {
   ROLE_SCHOOL_RECORD_COLLECTIONS,
   canEditStudentRecord
 } from '../lib/roles';
-import { getSchoolClassLevelOptions, getTeacherAssignmentScope, hasTeachingAssignments, isTeachingUser, matchesAssignedClass, matchesTeacherScope, matchesTeachingSubject } from '../lib/teacherAssignments';
+import type { SchoolRecordCollection } from '../lib/roles';
+import { getSchoolClassLevelOptions, getTeacherAssignmentScope, getTeacherClassLevels, hasTeachingAssignments, isTeachingUser, matchesAssignedClass, matchesTeacherScope, matchesTeachingSubject } from '../lib/teacherAssignments';
 import { applyPublishedExamRecord, recalculateStudentDivision } from '../lib/examReview';
 import {
   applyPaymentToInvoice,
@@ -71,6 +72,28 @@ const legacyLocalStorageKeys = [
   'sims-local-attendance-v1',
   'sims-local-exams-v1'
 ];
+const SCHOOL_RECORD_PAGE_SIZE = 100;
+const SCREEN_SCHOOL_RECORD_COLLECTIONS: Partial<Record<ScreenId, readonly SchoolRecordCollection[]>> = {
+  dashboard: ['students', 'staff', 'transactions', 'examRecords'],
+  student_directory: ['students'],
+  student_profile: [],
+  register_student: ['students', 'staff', 'feeStructure', 'invoices'],
+  academic_performance: ['students', 'examRecords', 'attendanceRecords'],
+  academic_marks_review: ['students', 'staff', 'examRecords'],
+  student_progression: ['students', 'examRecords', 'invoices', 'libraryLoans'],
+  exam_marks_entry: ['students', 'staff', 'examRecords'],
+  attendance_tracking: ['students', 'staff', 'attendanceRecords'],
+  class_timetable: ['students', 'staff', 'classTimetables'],
+  school_calendar: ['schoolCalendar'],
+  finance_overview: ['students', 'invoices', 'transactions', 'feeStructure'],
+  fee_structure: ['students', 'invoices', 'feeStructure'],
+  invoicing: ['students', 'invoices', 'feeStructure'],
+  invoicing_payments: ['students', 'invoices', 'transactions'],
+  ministry_reporting: ['students', 'examRecords', 'attendanceRecords', 'invoices'],
+  staff_management: ['staff'],
+  library: ['students', 'libraryBooks', 'libraryLoans'],
+  security_audit: ['auditLogs']
+};
 
 if (typeof window !== 'undefined') {
   try {
@@ -115,6 +138,8 @@ interface AppContextType {
 
   // Students
   students: Student[];
+  studentPageInfo: { total: number; hasMore: boolean; loading: boolean };
+  loadMoreStudents: () => Promise<void>;
   selectedStudentId: string;
   selectedStudent: Student | undefined;
   setSelectedStudentId: (id: string) => void;
@@ -234,6 +259,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [language, setLanguage] = useState<Language>('en');
   const [school, setSchool] = useState<SchoolInfo>(INITIAL_SCHOOL);
   const [students, setStudents] = useState<Student[]>(INITIAL_STUDENTS);
+  const [studentPageInfo, setStudentPageInfo] = useState({ total: 0, hasMore: false, loading: false });
+  const studentPageOffset = useRef(0);
+  const studentPageLoading = useRef(false);
+  const studentCollectionComplete = useRef(true);
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [staff, setStaff] = useState<TeacherStaff[]>(INITIAL_STAFF);
   const [feeStructure, setFeeStructure] = useState<FeeStructureItem[]>(INITIAL_FEE_STRUCTURE);
@@ -246,6 +275,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [libraryLoans, setLibraryLoans] = useState<LibraryLoan[]>([]);
   const [timetableEntries, setTimetableEntries] = useState<TimetableEntry[]>([]);
   const [schoolCalendarEvents, setSchoolCalendarEvents] = useState<SchoolCalendarEvent[]>([]);
+  const [loadedSchoolCollectionsVersion, setLoadedSchoolCollectionsVersion] = useState(0);
+  const loadedSchoolCollections = useRef<{
+    key: string;
+    collections: Set<SchoolRecordCollection>;
+  }>({ key: '', collections: new Set() });
+  const loadingSchoolCollections = useRef(new Set<string>());
+  const loadedSchoolStudentDetails = useRef(new Set<string>());
+  const loadingSchoolStudentDetails = useRef(new Set<string>());
 
   const updatePasswordRecoveryMode = (enabled: boolean) => {
     passwordRecoveryPending.current = enabled;
@@ -403,6 +440,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearSchoolScopedState = () => {
     setCurrentUser(null);
+    loadedSchoolCollections.current = { key: '', collections: new Set() };
+    loadingSchoolCollections.current.clear();
+    loadedSchoolStudentDetails.current.clear();
+    loadingSchoolStudentDetails.current.clear();
+    setLoadedSchoolCollectionsVersion(version => version + 1);
+    studentPageOffset.current = 0;
+    studentPageLoading.current = false;
+    studentCollectionComplete.current = true;
+    setStudentPageInfo({ total: 0, hasMore: false, loading: false });
     setMustChangePortalPassword(false);
     setSchool(INITIAL_SCHOOL);
     setStudents([]);
@@ -737,18 +783,133 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? 'Parent / Guardian'
         : role);
     const readableCollections = ROLE_SCHOOL_RECORD_COLLECTIONS[role];
+    const schoolId = membership.school_id;
+    const portalStudentId = portalSession?.studentId
+      || (typeof data.user.user_metadata?.student_id === 'string' ? data.user.user_metadata.student_id : '');
+    const isStudentPortal = role === 'student' || role === 'parent';
+    const initialScreen = getDefaultScreenForRole(role);
+    const paginatedStudentDirectory = role === 'receptionist' && initialScreen === 'student_directory';
+    const initialScreenCollections = isStudentPortal
+      ? [...readableCollections]
+      : (SCREEN_SCHOOL_RECORD_COLLECTIONS[initialScreen] || [])
+        .filter(collection => readableCollections.includes(collection));
+    let linkedTeacher: TeacherStaff | null = null;
+    if (role === 'teacher') {
+      try {
+        const response = await apiFetch(`/api/teacher/assignment?schoolId=${encodeURIComponent(schoolId)}`);
+        const assignmentData = await response.json().catch(() => ({})) as {
+          staff?: TeacherStaff;
+          error?: string;
+        };
+        if (!response.ok || !assignmentData.staff) {
+          throw new Error(assignmentData.error || 'Your teaching assignments could not be loaded.');
+        }
+        linkedTeacher = assignmentData.staff;
+      } catch (error) {
+        addNotification({
+          title: 'Teaching assignments unavailable',
+          message: error instanceof Error ? error.message : 'Your teaching assignments could not be loaded.',
+          type: 'warning'
+        });
+      }
+    }
+    const teacherAssignedClasses = [
+      ...(linkedTeacher?.teachingAssignments || []).map(assignment => assignment.className),
+      ...(linkedTeacher?.assignedClasses || []),
+      ...(linkedTeacher?.classTeacherClasses || [])
+    ];
+    const teacherClassLevels = getTeacherClassLevels(teacherAssignedClasses, []);
+    const fetchSchoolRecords = async () => {
+      if (!isStudentPortal) {
+        if (!initialScreenCollections.length) return { data: [], error: null };
+        if (paginatedStudentDirectory) {
+            return supabase
+              .from('school_records')
+              .select('collection, payload, updated_at', { count: 'exact' })
+              .eq('school_id', schoolId)
+              .eq('collection', 'students')
+              .order('record_id', { ascending: true })
+              .range(0, SCHOOL_RECORD_PAGE_SIZE - 1);
+        }
+        if (role === 'teacher') {
+          const [studentsResult, examRecordsResult] = teacherClassLevels.length
+              ? await Promise.all([
+                  supabase
+                    .from('school_records')
+                    .select('collection, payload, updated_at')
+                    .eq('school_id', schoolId)
+                    .eq('collection', 'students')
+                    .in('payload->>classLevel', teacherClassLevels)
+                    .order('updated_at', { ascending: true }),
+                  supabase
+                    .from('school_records')
+                    .select('collection, payload, updated_at')
+                    .eq('school_id', schoolId)
+                    .eq('collection', 'examRecords')
+                    .in('payload->>classLevel', teacherClassLevels)
+                    .order('updated_at', { ascending: true })
+                ])
+              : [{ data: [], error: null }, { data: [], error: null }];
+          return {
+              data: [
+                ...(studentsResult.data || []),
+                ...(examRecordsResult.data || []),
+                ...(linkedTeacher ? [{
+                  collection: 'staff',
+                  payload: linkedTeacher,
+                  updated_at: ''
+                }] : [])
+              ],
+              error: studentsResult.error || examRecordsResult.error
+          };
+        }
+        return supabase
+            .from('school_records')
+            .select('collection, payload, updated_at')
+            .eq('school_id', schoolId)
+            .in('collection', [...initialScreenCollections])
+            .order('updated_at', { ascending: true });
+      }
+
+      const studentRecordId = portalStudentId || '__unlinked_portal_account__';
+      const [studentRecords, studentRelatedRecords, sharedRecords] = await Promise.all([
+        supabase
+            .from('school_records')
+            .select('collection, payload, updated_at')
+            .eq('school_id', schoolId)
+            .eq('collection', 'students')
+            .eq('record_id', studentRecordId),
+        supabase
+            .from('school_records')
+            .select('collection, payload, updated_at')
+            .eq('school_id', schoolId)
+            .in('collection', ['examRecords', 'invoices', 'transactions', 'attendanceRecords'])
+            .contains('payload', { studentId: studentRecordId })
+            .order('updated_at', { ascending: true }),
+        supabase
+            .from('school_records')
+            .select('collection, payload, updated_at')
+            .eq('school_id', schoolId)
+            .in('collection', ['feeStructure', 'classTimetables', 'schoolCalendar'])
+            .order('updated_at', { ascending: true })
+      ]);
+      return {
+        data: [
+            ...(studentRecords.data || []),
+            ...(studentRelatedRecords.data || []),
+            ...(sharedRecords.data || [])
+        ],
+        error: studentRecords.error || studentRelatedRecords.error || sharedRecords.error,
+        count: studentRecords.data?.length || 0
+      };
+    };
     const [schoolResult, schoolRecordsResult] = await Promise.all([
       supabase
         .from('schools')
         .select('profile, created_at')
         .eq('id', membership.school_id)
         .maybeSingle(),
-      supabase
-        .from('school_records')
-        .select('collection, payload, updated_at')
-        .eq('school_id', membership.school_id)
-        .in('collection', [...readableCollections])
-        .order('updated_at', { ascending: true })
+      fetchSchoolRecords()
     ]);
     const { data: school, error: schoolError } = schoolResult;
     if (schoolError) {
@@ -789,6 +950,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     }
 
+    loadedSchoolCollections.current = {
+      key: `${data.user.id}:${schoolId}:${role}`,
+      collections: new Set(initialScreenCollections)
+    };
+    loadingSchoolCollections.current.clear();
+    setLoadedSchoolCollectionsVersion(version => version + 1);
+
     const recordsFor = (collection: string) => (schoolRecords || [])
       .filter(record => record.collection === collection)
       .map(record => record.payload)
@@ -797,8 +965,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const loadedExamRecords = recordsFor('examRecords') as ExamRecord[];
     const loadedStaff = recordsFor('staff') as TeacherStaff[];
     let loadedInvoices = recordsFor('invoices') as Invoice[];
-    const portalStudentId = portalSession?.studentId
-      || (typeof data.user.user_metadata?.student_id === 'string' ? data.user.user_metadata.student_id : '');
+    if (initialScreenCollections.includes('students')) {
+      const studentTotal = paginatedStudentDirectory
+        ? schoolRecordsResult.count ?? loadedStudents.length
+        : loadedStudents.length;
+      studentPageOffset.current = loadedStudents.length;
+      studentCollectionComplete.current = !paginatedStudentDirectory || loadedStudents.length >= studentTotal;
+      setStudentPageInfo({
+        total: studentTotal,
+        hasMore: loadedStudents.length < studentTotal,
+        loading: false
+      });
+    } else {
+      studentPageOffset.current = 0;
+      studentCollectionComplete.current = false;
+      setStudentPageInfo({ total: 0, hasMore: false, loading: false });
+    }
     if (role === 'student' || role === 'parent') {
       if (!portalStudentId) {
         addNotification({
@@ -1221,6 +1403,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newStudent;
   };
 
+  const loadMoreStudents = async () => {
+    if (!supabase || !currentUser?.schoolId || !studentPageInfo.hasMore || studentPageLoading.current) return;
+    studentPageLoading.current = true;
+    const userId = currentUser.id;
+    const schoolId = currentUser.schoolId;
+    const start = studentPageOffset.current;
+    setStudentPageInfo(previous => ({ ...previous, loading: true }));
+    try {
+      const { data, count, error } = await supabase
+        .from('school_records')
+        .select('payload', { count: 'exact' })
+        .eq('school_id', schoolId)
+        .eq('collection', 'students')
+        .order('record_id', { ascending: true })
+        .range(start, start + SCHOOL_RECORD_PAGE_SIZE - 1);
+      if (error) throw error;
+      const activeUser = currentUserRef.current;
+      if (!activeUser || activeUser.id !== userId || activeUser.schoolId !== schoolId) return;
+
+      const nextStudents = (data || [])
+        .map(row => row.payload as Student)
+        .filter(student => Boolean(student?.id))
+        .map(recalculateStudentDivision);
+      const recordsWithPublishedMarks = examRecords.reduce(
+        (schoolStudents, record) => schoolStudents.map(student => applyPublishedExamRecord(student, record)),
+        nextStudents
+      );
+      setStudents(previous => {
+        const byId = new Map(previous.map(student => [student.id, student]));
+        recordsWithPublishedMarks.forEach(student => byId.set(student.id, student));
+        return Array.from(byId.values());
+      });
+
+      const nextOffset = start + nextStudents.length;
+      const total = count ?? studentPageInfo.total;
+      const hasMore = nextStudents.length === SCHOOL_RECORD_PAGE_SIZE && nextOffset < total;
+      studentPageOffset.current = nextOffset;
+      studentCollectionComplete.current = !hasMore;
+      setStudentPageInfo({ total, hasMore, loading: false });
+    } catch (error) {
+      if (currentUserRef.current?.id === userId && currentUserRef.current.schoolId === schoolId) {
+        addNotification({
+          title: 'More students could not be loaded',
+          message: error instanceof Error ? error.message : 'The next student page could not be retrieved.',
+          type: 'alert'
+        });
+        setStudentPageInfo(previous => ({ ...previous, loading: false }));
+      }
+    } finally {
+      if (currentUserRef.current?.id === userId && currentUserRef.current.schoolId === schoolId) {
+        studentPageLoading.current = false;
+      }
+    }
+  };
+
   const updateStudent = async (id: string, data: Partial<Student>) => {
     if (!canEditStudentRecord(currentUser?.role)) {
       throw new Error('You do not have permission to edit student records.');
@@ -1489,7 +1726,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addInvoice = (invoice: Invoice) => {
-    setInvoices(prev => [invoice, ...prev.filter(existing => existing.id !== invoice.id)]);
+    const updatedInvoices = [invoice, ...invoices.filter(existing => existing.id !== invoice.id)];
+    setInvoices(updatedInvoices);
+    setStudents(previous => previous.map(student =>
+      student.id === invoice.studentId
+        ? summarizeStudentFeesFromInvoices(student, updatedInvoices)
+        : student
+    ));
     if (supabase && currentUser?.schoolId) {
       void supabase
         .from('school_records')
@@ -1503,8 +1746,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const billingReconciliationKey = JSON.stringify({
+    schoolId: currentUser?.schoolId,
+    role: currentUser?.role,
+    year: new Date().getFullYear(),
+    billingDataLoaded: !supabase || ([
+      'students',
+      'invoices',
+      'feeStructure'
+    ] as const).every(collection => loadedSchoolCollections.current.collections.has(collection)),
+    academicTerms: school.academicTerms,
+    feeStructure,
+    students: students.map(student => [
+      student.id,
+      student.admissionNumber,
+      student.firstName,
+      student.middleName,
+      student.lastName,
+      student.classLevel,
+      student.category,
+      student.status
+    ])
+  });
+
   useEffect(() => {
     if (!databaseLoaded || !['owner', 'admin', 'bursar'].includes(currentUser?.role || '')) return;
+    if (supabase && !([
+      'students',
+      'invoices',
+      'feeStructure'
+    ] as const).every(collection => loadedSchoolCollections.current.collections.has(collection))) return;
     if (supabase && currentUser?.schoolId) {
       void (async () => {
         try {
@@ -1573,7 +1844,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (changedInvoices.length) setInvoices(nextInvoices);
     if (changedStudents.length) setStudents(nextStudents);
-  }, [databaseLoaded, currentUser?.role, currentUser?.schoolId, students, feeStructure, school.academicTerms, invoices]);
+  }, [databaseLoaded, currentUser?.role, currentUser?.schoolId, billingReconciliationKey]);
 
   const markAttendance = (newRecords: AttendanceRecord[]) => {
     const scope = getTeacherAssignmentScope(currentUser, staff, getSchoolClassLevelOptions(school, students.map(student => student.classLevel)));
@@ -1851,6 +2122,201 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }
   };
+
+  useEffect(() => {
+    if (!supabase || !databaseLoaded || !currentUser?.schoolId || activeScreen === 'login') return;
+
+    const dataKey = `${currentUser.id}:${currentUser.schoolId}:${currentUser.role}`;
+    const schoolId = currentUser.schoolId;
+    if (loadedSchoolCollections.current.key !== dataKey) return;
+    const allowedCollections = ROLE_SCHOOL_RECORD_COLLECTIONS[currentUser.role];
+    const schoolCollectionLoadKey = (collection: SchoolRecordCollection) => `${dataKey}:${collection}`;
+    const needsFullStudentCollection = activeScreen !== 'student_directory'
+      && !studentCollectionComplete.current;
+    const requestedCollections = (SCREEN_SCHOOL_RECORD_COLLECTIONS[activeScreen] || [])
+      .filter(collection =>
+        allowedCollections.includes(collection)
+        && (!loadedSchoolCollections.current.collections.has(collection)
+          || (collection === 'students' && needsFullStudentCollection))
+        && !loadingSchoolCollections.current.has(schoolCollectionLoadKey(collection))
+      );
+    const isStudentProfile = activeScreen === 'student_profile'
+      && Boolean(selectedStudentId)
+      && currentUser.role !== 'student'
+      && currentUser.role !== 'parent';
+    const reportCardStudentId = activeReportCardStudent?.id || '';
+    const detailStudentId = isStudentProfile ? selectedStudentId : reportCardStudentId;
+    const isReportCardOnly = Boolean(reportCardStudentId) && !isStudentProfile;
+    const studentDetailKey = (collection: SchoolRecordCollection) =>
+      `${dataKey}:${detailStudentId}:${collection}`;
+    const requestedDetailCollections = isStudentProfile || isReportCardOnly
+      ? (isReportCardOnly
+        ? ['examRecords'] as const
+        : ['examRecords', 'attendanceRecords', 'invoices', 'transactions'] as const)
+        .filter(collection =>
+          allowedCollections.includes(collection)
+          && !loadedSchoolCollections.current.collections.has(collection)
+          && !loadedSchoolStudentDetails.current.has(studentDetailKey(collection))
+          && !loadingSchoolStudentDetails.current.has(studentDetailKey(collection))
+        )
+      : [];
+    const loadSelectedStudent = isStudentProfile
+      && !students.some(student => student.id === detailStudentId)
+      && !loadedSchoolStudentDetails.current.has(studentDetailKey('students'))
+      && !loadingSchoolStudentDetails.current.has(studentDetailKey('students'));
+    if (!requestedCollections.length && !requestedDetailCollections.length && !loadSelectedStudent) return;
+    requestedCollections.forEach(collection =>
+      loadingSchoolCollections.current.add(schoolCollectionLoadKey(collection))
+    );
+    requestedDetailCollections.forEach(collection =>
+      loadingSchoolStudentDetails.current.add(studentDetailKey(collection))
+    );
+    if (loadSelectedStudent) loadingSchoolStudentDetails.current.add(studentDetailKey('students'));
+
+    void (async () => {
+      try {
+        const [collectionResult, studentDetailsResult, selectedStudentResult] = await Promise.all([
+          requestedCollections.length
+            ? supabase
+              .from('school_records')
+              .select('collection, payload, updated_at')
+              .eq('school_id', schoolId)
+              .in('collection', requestedCollections)
+              .order('updated_at', { ascending: true })
+            : Promise.resolve({ data: [], error: null }),
+          requestedDetailCollections.length
+            ? supabase
+              .from('school_records')
+              .select('collection, payload, updated_at')
+              .eq('school_id', schoolId)
+              .in('collection', requestedDetailCollections)
+              .contains('payload', { studentId: detailStudentId })
+              .order('updated_at', { ascending: true })
+            : Promise.resolve({ data: [], error: null }),
+          loadSelectedStudent
+            ? supabase
+              .from('school_records')
+              .select('payload')
+              .eq('school_id', schoolId)
+              .eq('collection', 'students')
+              .eq('record_id', detailStudentId)
+              .maybeSingle()
+            : Promise.resolve({ data: null, error: null })
+        ]);
+        const error = collectionResult.error || studentDetailsResult.error || selectedStudentResult.error;
+        if (error) throw error;
+
+        const activeUser = currentUserRef.current;
+        if (!activeUser
+          || activeUser.id !== currentUser.id
+          || activeUser.schoolId !== schoolId
+          || activeUser.role !== currentUser.role) return;
+        const records = collectionResult.data || [];
+        const recordsFor = (collection: SchoolRecordCollection) => records
+          .filter(record => record.collection === collection)
+          .map(record => record.payload)
+          .filter(Boolean);
+        const details = studentDetailsResult.data || [];
+        const detailsFor = (collection: SchoolRecordCollection) => details
+          .filter(record => record.collection === collection)
+          .map(record => record.payload)
+          .filter(Boolean);
+
+        const loadedStudents = requestedCollections.includes('students')
+          ? recordsFor('students') as Student[]
+          : students;
+        const selectedStudent = selectedStudentResult.data?.payload as Student | undefined;
+        const studentsWithSelectedRecord = selectedStudent
+          ? [...loadedStudents.filter(student => student.id !== selectedStudent.id), selectedStudent]
+          : loadedStudents;
+        const loadedExamRecords = requestedCollections.includes('examRecords')
+          ? recordsFor('examRecords') as ExamRecord[]
+          : [...examRecords, ...detailsFor('examRecords') as ExamRecord[]];
+        const publishedStudents = loadedExamRecords.reduce(
+            (schoolStudents, record) => schoolStudents.map(student => applyPublishedExamRecord(student, record)),
+            studentsWithSelectedRecord.map(recalculateStudentDivision)
+          );
+        if (requestedCollections.includes('students')
+          || requestedCollections.includes('examRecords')
+          || details.length
+          || selectedStudent) {
+          setStudents(publishedStudents);
+        }
+        if (requestedCollections.includes('staff')) setStaff(recordsFor('staff') as TeacherStaff[]);
+        if (requestedCollections.includes('feeStructure')) setFeeStructure(recordsFor('feeStructure') as FeeStructureItem[]);
+        if (requestedCollections.includes('invoices')) setInvoices(recordsFor('invoices') as Invoice[]);
+        if (requestedCollections.includes('transactions')) setTransactions(recordsFor('transactions') as PaymentTransaction[]);
+        if (requestedCollections.includes('attendanceRecords')) setAttendanceRecords(recordsFor('attendanceRecords') as AttendanceRecord[]);
+        if (requestedCollections.includes('examRecords')) setExamRecords(loadedExamRecords);
+        if (details.length && requestedDetailCollections.includes('examRecords')) {
+          setExamRecords(previous => [...previous, ...detailsFor('examRecords') as ExamRecord[]]);
+        }
+        if (requestedDetailCollections.includes('invoices')) {
+          setInvoices(previous => {
+            const byId = new Map(previous.map(invoice => [invoice.id, invoice]));
+            (detailsFor('invoices') as Invoice[]).forEach(invoice => byId.set(invoice.id, invoice));
+            return Array.from(byId.values());
+          });
+        }
+        if (requestedDetailCollections.includes('transactions')) {
+          setTransactions(previous => {
+            const byId = new Map(previous.map(transaction => [transaction.id, transaction]));
+            (detailsFor('transactions') as PaymentTransaction[]).forEach(transaction => byId.set(transaction.id, transaction));
+            return Array.from(byId.values());
+          });
+        }
+        if (requestedDetailCollections.includes('attendanceRecords')) {
+          setAttendanceRecords(previous => {
+            const byId = new Map(previous.map(record => [record.id, record]));
+            (detailsFor('attendanceRecords') as AttendanceRecord[]).forEach(record => byId.set(record.id, record));
+            return Array.from(byId.values());
+          });
+        }
+        if (requestedCollections.includes('libraryBooks')) setLibraryBooks(recordsFor('libraryBooks') as LibraryBook[]);
+        if (requestedCollections.includes('libraryLoans')) setLibraryLoans(recordsFor('libraryLoans') as LibraryLoan[]);
+        if (requestedCollections.includes('classTimetables')) setTimetableEntries(recordsFor('classTimetables') as TimetableEntry[]);
+        if (requestedCollections.includes('schoolCalendar')) setSchoolCalendarEvents(recordsFor('schoolCalendar') as SchoolCalendarEvent[]);
+        if (requestedCollections.includes('auditLogs')) setAuditLogs(recordsFor('auditLogs').reverse() as AuditLogEntry[]);
+
+        requestedCollections.forEach(collection => loadedSchoolCollections.current.collections.add(collection));
+        if (requestedCollections.includes('students')) {
+          studentPageOffset.current = loadedStudents.length;
+          studentCollectionComplete.current = true;
+          setStudentPageInfo({ total: loadedStudents.length, hasMore: false, loading: false });
+        }
+        requestedDetailCollections.forEach(collection =>
+          loadedSchoolStudentDetails.current.add(studentDetailKey(collection))
+        );
+        if (selectedStudent) loadedSchoolStudentDetails.current.add(studentDetailKey('students'));
+        setLoadedSchoolCollectionsVersion(version => version + 1);
+      } catch (error) {
+        if (currentUserRef.current?.id === currentUser.id) {
+          addNotification({
+            title: 'Screen data could not be loaded',
+            message: error instanceof Error ? error.message : 'The requested school records could not be loaded.',
+            type: 'alert'
+          });
+        }
+      } finally {
+        requestedCollections.forEach(collection =>
+          loadingSchoolCollections.current.delete(schoolCollectionLoadKey(collection))
+        );
+        requestedDetailCollections.forEach(collection =>
+          loadingSchoolStudentDetails.current.delete(studentDetailKey(collection))
+        );
+        if (loadSelectedStudent) loadingSchoolStudentDetails.current.delete(studentDetailKey('students'));
+      }
+    })();
+  }, [
+    activeScreen,
+    currentUser?.id,
+    currentUser?.role,
+    currentUser?.schoolId,
+    databaseLoaded,
+    activeReportCardStudent?.id,
+    selectedStudentId,
+    loadedSchoolCollectionsVersion
+  ]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -2163,6 +2629,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       school,
       updateSchool,
       students,
+      studentPageInfo,
+      loadMoreStudents,
       selectedStudentId,
       selectedStudent,
       setSelectedStudentId,

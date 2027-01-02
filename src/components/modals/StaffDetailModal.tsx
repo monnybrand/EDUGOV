@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { TeacherStaff, StaffMember, TeacherTeachingAssignment } from '../../types';
-import { uploadProfileImage } from '../../lib/cloudflareImages';
+import { profileImageToDataUrl, uploadProfileImage } from '../../lib/cloudflareImages';
 import { apiFetch } from '../../lib/api';
 import { formatSmsProviderError } from '../../lib/smsProviderUi';
 import { isValidEmailAddress } from '../../lib/authValidation';
@@ -214,28 +214,22 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({ staffMember,
         }
         return;
       }
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        if (typeof reader.result === 'string') {
-          const newAvatar = reader.result as string;
-          try {
-            await updateStaff(staffMember.id, { avatar: newAvatar });
-            setFormData(prev => ({ ...prev, avatar: newAvatar }));
-            addNotification({
-              title: t("Photo Updated", "Picha Imebadilishwa"),
-              message: `${formData.fullName || staffMember.fullName}'s profile photo has been updated.`,
-              type: 'success'
-            });
-          } catch (error) {
-            addNotification({
-              title: 'Photo could not be saved',
-              message: error instanceof Error ? error.message : 'Could not save the photo.',
-              type: 'error'
-            });
-          }
-        }
-      };
-      reader.readAsDataURL(file);
+      try {
+        const newAvatar = await profileImageToDataUrl(file);
+        await updateStaff(staffMember.id, { avatar: newAvatar });
+        setFormData(prev => ({ ...prev, avatar: newAvatar }));
+        addNotification({
+          title: t("Photo Updated", "Picha Imebadilishwa"),
+          message: `${formData.fullName || staffMember.fullName}'s profile photo has been updated.`,
+          type: 'success'
+        });
+      } catch (error) {
+        addNotification({
+          title: 'Photo could not be saved',
+          message: error instanceof Error ? error.message : 'Could not save the photo.',
+          type: 'error'
+        });
+      }
     }
   };
 

@@ -2041,7 +2041,7 @@ app.get('/api/teacher/assignment', async (request: Request, response: Response) 
     .eq('auth_user_id', user.id)
     .eq('school_id', schoolId)
     .maybeSingle();
-  if (membershipError || !membership || !['admin', 'owner', 'academic_master'].includes(membership.role)) {
+  if (membershipError || !membership || !['admin', 'owner', 'academic_master', 'teacher'].includes(membership.role)) {
     response.status(403).json({ error: 'You do not have permission to load teaching assignments.' });
     return;
   }
@@ -2050,19 +2050,19 @@ app.get('/api/teacher/assignment', async (request: Request, response: Response) 
     response.status(403).json({ error: 'The school subscription is inactive.' });
     return;
   }
-  const { data: staffRecords, error: staffError } = await client
+  const emailPattern = (user.email || '').trim().replace(/[\\%_]/g, '\\$&');
+  const { data: staffRecord, error: staffError } = await client
     .from('school_records')
     .select('payload')
     .eq('school_id', schoolId)
-    .eq('collection', 'staff');
+    .eq('collection', 'staff')
+    .ilike('payload->>email', emailPattern)
+    .maybeSingle();
   if (staffError) {
     response.status(502).json({ error: 'Teaching assignments could not be loaded.' });
     return;
   }
-  const staffMember = (staffRecords || [])
-    .map(row => row.payload)
-    .find(payload => typeof payload?.email === 'string'
-      && payload.email.trim().toLowerCase() === user.email?.trim().toLowerCase());
+  const staffMember = staffRecord?.payload;
   if (!staffMember) {
     response.status(404).json({ error: 'No staff profile is linked to this login.' });
     return;

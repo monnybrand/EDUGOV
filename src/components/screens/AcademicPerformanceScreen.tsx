@@ -392,7 +392,7 @@ export const AcademicPerformanceScreen: React.FC = () => {
                     </span>
                   </td>
                   <td className="p-3 font-bold text-slate-900 flex items-center space-x-2.5">
-                    <img src={std.avatar} alt={std.firstName} className="w-8 h-8 rounded-full object-cover" />
+                    <img src={std.avatar} alt={std.firstName} loading="lazy" decoding="async" className="w-8 h-8 rounded-full object-cover" />
                     <span>{std.firstName} {std.middleName} {std.lastName}</span>
                   </td>
                   <td className="p-3 font-mono font-bold text-emerald-800">{std.admissionNumber}</td>
