@@ -8,6 +8,7 @@ import {
   formatAuditLogDetails,
   formatExamReviewAuditDetails,
   formatLegacyExamReviewAuditDetails,
+  getStudentAcademicResults,
   getExamSubmissionId
 } from './examReview';
 
@@ -98,6 +99,39 @@ test('publishing all Form 4 subject records updates the student summary and divi
   assert.equal(updatedStudent.subjects.length, 7);
   assert.equal(updatedStudent.projectedPoints, 7);
   assert.equal(updatedStudent.projectedDivision, 'Division I');
+});
+
+test('PCM results show every combination subject, exclude unrelated marks, and calculate average and GPA', () => {
+  const student: Student = {
+    ...INITIAL_STUDENTS[0],
+    id: 'student-1',
+    classLevel: 'Form 5',
+    subjectScope: 'Combination',
+    combination: 'PCM',
+    currentGpa: 0,
+    subjects: [],
+    projectedPoints: 0,
+    projectedDivision: 'Pending'
+  };
+  const publishedRecords: ExamRecord[] = [
+    { ...record, id: 'physics-mark', subjectName: 'Physics', subjectCode: 'PHY', totalScore: 80, grade: 'A', points: 1, status: 'Published' as const },
+    { ...record, id: 'kiswahili-mark', subjectName: 'Kiswahili', subjectCode: 'KIS', totalScore: 99, grade: 'A', points: 1, status: 'Published' as const }
+  ];
+
+  const results = getStudentAcademicResults(student, publishedRecords);
+
+  assert.deepEqual(results.subjects.map(subject => subject.subjectName), [
+    'General Studies',
+    'Basic Applied Mathematics',
+    'Physics',
+    'Chemistry',
+    'Advanced Mathematics'
+  ]);
+  assert.equal(results.subjects.find(subject => subject.subjectName === 'Physics')?.score, 80);
+  assert.equal(results.subjects.find(subject => subject.subjectName === 'Kiswahili'), undefined);
+  assert.equal(results.subjects.filter(subject => subject.score === null).length, 4);
+  assert.equal(results.averageScore, 80);
+  assert.equal(results.currentGpa, 4);
 });
 
 test('Tanzania divisions use best seven CSEE results and classify failures as Division 0', () => {

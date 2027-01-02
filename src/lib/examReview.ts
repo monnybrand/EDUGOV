@@ -1,4 +1,5 @@
-import type { ExamRecord, GradeDivision, Student } from '../types';
+import type { ExamRecord, GradeDivision, Student, SubjectGrade } from '../types';
+import { getTanzaniaCombinationSubjects, isTanzaniaCombinationSubject } from './tanzaniaEducation';
 
 type DivisionSubject = {
   subjectName: string;
@@ -53,9 +54,126 @@ export const calculateTanzaniaDivision = (
   return { points, division };
 };
 
+// Use a four-point GPA scale for the school's letter grades.
+const gpaGradePoints: Record<SubjectGrade['grade'], number> = {
+  A: 4,
+  B: 3,
+  C: 2,
+  D: 1,
+  F: 0
+};
+
+const calculateGradePointAverage = (subjects: Pick<SubjectGrade, 'grade'>[]): number | null => {
+  if (!subjects.length) return null;
+  const total = subjects.reduce((sum, subject) => sum + gpaGradePoints[subject.grade], 0);
+  return Number((total / subjects.length).toFixed(2));
+};
+
+const normalizeSubjectName = (name: string): string => name.trim().replace(/\s+/g, ' ').toLowerCase();
+
+const getCombinationSubjectNames = (student: Student): string[] => (
+  student.subjectScope === 'Combination' && student.combination
+    ? getTanzaniaCombinationSubjects(student.combination)
+    : []
+);
+
+const getEligibleSubjectGrades = (student: Student): SubjectGrade[] => {
+  const subjects = student.subjects || [];
+  const combinationSubjects = getCombinationSubjectNames(student);
+  if (!combinationSubjects.length) return subjects;
+  return subjects.filter(subject =>
+    isTanzaniaCombinationSubject(student.combination || '', subject.subjectName)
+  );
+};
+
 export const recalculateStudentDivision = (student: Student): Student => {
-  const { points, division } = calculateTanzaniaDivision(student.classLevel, student.subjects);
-  return { ...student, projectedPoints: points, projectedDivision: division };
+  const subjects = getEligibleSubjectGrades(student);
+  const { points, division } = calculateTanzaniaDivision(student.classLevel, subjects);
+  const currentGpa = calculateGradePointAverage(subjects) ?? student.currentGpa;
+  return {
+    ...student,
+    subjects,
+    currentGpa,
+    projectedPoints: points,
+    projectedDivision: division
+  };
+};
+
+export interface StudentAcademicSubject {
+  subjectCode: string;
+  subjectName: string;
+  subjectNameSw: string;
+  score: number | null;
+  grade: SubjectGrade['grade'] | null;
+  points: number | null;
+  remarks: string;
+  teacherName: string;
+}
+
+export interface StudentAcademicResults {
+  subjects: StudentAcademicSubject[];
+  averageScore: number | null;
+  currentGpa: number;
+  projectedPoints: number;
+  projectedDivision: GradeDivision;
+}
+
+export const getStudentAcademicResults = (
+  student: Student,
+  examRecords: ExamRecord[]
+): StudentAcademicResults => {
+  const publishedRecords = examRecords
+    .filter(record => record.studentId === student.id && record.status === 'Published')
+    .sort((first, second) => first.updatedAt.localeCompare(second.updatedAt));
+  const updatedStudent = recalculateStudentDivision(
+    publishedRecords.reduce(applyPublishedExamRecord, student)
+  );
+  const savedSubjects = updatedStudent.subjects || [];
+  const combinationSubjectNames = getCombinationSubjectNames(student);
+  const subjects: StudentAcademicSubject[] = combinationSubjectNames.length
+    ? combinationSubjectNames.map(subjectName => {
+        const saved = savedSubjects.find(subject =>
+          normalizeSubjectName(subject.subjectName) === normalizeSubjectName(subjectName)
+        );
+        return {
+          subjectCode: saved?.subjectCode || '',
+          subjectName: subjectName,
+          subjectNameSw: saved?.subjectNameSw || '',
+          score: saved?.score ?? null,
+          grade: saved?.grade ?? null,
+          points: saved?.points ?? null,
+          remarks: saved?.remarks || 'Awaiting published marks',
+          teacherName: saved?.teacherName || ''
+        };
+      })
+    : savedSubjects.map(subject => ({
+        ...subject,
+        score: subject.score,
+        grade: subject.grade,
+        points: subject.points
+      }));
+  const markedSubjects = subjects.filter(
+    (subject): subject is StudentAcademicSubject & { score: number; grade: SubjectGrade['grade']; points: number } =>
+      subject.score !== null && subject.grade !== null && subject.points !== null
+  );
+  const averageScore = markedSubjects.length
+    ? markedSubjects.reduce((sum, subject) => sum + subject.score, 0) / markedSubjects.length
+    : null;
+  const currentGpa = calculateGradePointAverage(markedSubjects) ?? updatedStudent.currentGpa ?? 0;
+  const division = markedSubjects.length
+    ? calculateTanzaniaDivision(student.classLevel, markedSubjects)
+    : {
+        points: updatedStudent.projectedPoints,
+        division: updatedStudent.projectedDivision
+      };
+
+  return {
+    subjects,
+    averageScore,
+    currentGpa,
+    projectedPoints: division.points,
+    projectedDivision: division.division
+  };
 };
 
 type ExamSubmissionFields = Pick<
@@ -145,6 +263,12 @@ export const getExamSubmissionId = (
 
 export const applyPublishedExamRecord = (student: Student, record: ExamRecord): Student => {
   if (record.status !== 'Published' || student.id !== record.studentId) return student;
+
+  const combinationSubjects = getCombinationSubjectNames(student);
+  if (combinationSubjects.length
+    && !isTanzaniaCombinationSubject(student.combination || '', record.subjectName)) {
+    return recalculateStudentDivision(student);
+  }
 
   const subjectName = record.subjectName.toLowerCase();
   const existingIndex = student.subjects.findIndex(subject =>

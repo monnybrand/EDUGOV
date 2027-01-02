@@ -1,14 +1,16 @@
 import React, { useRef } from 'react';
 import { X, Printer, Award, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { getStudentAcademicResults } from '../../lib/examReview';
 
 export const ReportCardModal: React.FC = () => {
-  const { activeReportCardStudent, setActiveReportCardStudent, school, t } = useApp();
+  const { activeReportCardStudent, setActiveReportCardStudent, school, examRecords, t } = useApp();
   const printRef = useRef<HTMLDivElement>(null);
 
   if (!activeReportCardStudent) return null;
 
   const student = activeReportCardStudent;
+  const academicResults = getStudentAcademicResults(student, examRecords);
 
   const handlePrint = () => {
     window.print();
@@ -74,7 +76,10 @@ export const ReportCardModal: React.FC = () => {
               <p className="font-black text-emerald-700 text-sm">
                 Rank #{student.rankInClass} <span className="text-xs text-slate-500 font-normal">of {student.totalStudentsInClass}</span>
               </p>
-              <p className="text-[11px] font-bold text-slate-700">GPA: {(student.currentGpa ?? 0).toFixed(2)}</p>
+              <p className="text-[11px] font-bold text-slate-700">GPA: {academicResults.currentGpa.toFixed(2)} / 4.00</p>
+              <p className="text-[10px] text-slate-500">
+                Average: {academicResults.averageScore === null ? 'Pending' : `${academicResults.averageScore.toFixed(1)}%`}
+              </p>
             </div>
           </div>
 
@@ -97,23 +102,24 @@ export const ReportCardModal: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {(student.subjects || []).map((sub, idx) => (
+                  {academicResults.subjects.map((sub, idx) => (
                     <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}>
                       <td className="p-2 font-mono font-semibold text-slate-600">{sub.subjectCode}</td>
                       <td className="p-2 font-bold text-slate-900">
-                        {sub.subjectName} <span className="text-[10px] text-slate-500 font-normal italic">({sub.subjectNameSw})</span>
+                        {sub.subjectName} {sub.subjectNameSw && <span className="text-[10px] text-slate-500 font-normal italic">({sub.subjectNameSw})</span>}
                       </td>
-                      <td className="p-2 text-center font-bold text-slate-900">{sub.score}%</td>
+                      <td className="p-2 text-center font-bold text-slate-900">{sub.score === null ? 'Pending' : `${sub.score}%`}</td>
                       <td className="p-2 text-center">
                         <span className={`inline-block w-6 py-0.5 rounded font-black text-xs text-center ${
                           sub.grade === 'A' ? 'bg-emerald-100 text-emerald-800' :
                           sub.grade === 'B' ? 'bg-blue-100 text-blue-800' :
-                          sub.grade === 'C' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
+                          sub.grade === 'C' ? 'bg-amber-100 text-amber-800' :
+                          sub.grade === null ? 'bg-slate-100 text-slate-500' : 'bg-rose-100 text-rose-800'
                         }`}>
-                          {sub.grade}
+                          {sub.grade || '—'}
                         </span>
                       </td>
-                      <td className="p-2 text-center font-mono font-bold text-slate-800">{sub.points}</td>
+                      <td className="p-2 text-center font-mono font-bold text-slate-800">{sub.points ?? '—'}</td>
                       <td className="p-2 text-slate-700 italic text-[11px]">{sub.remarks}</td>
                       <td className="p-2 text-slate-500 text-[11px]">{sub.teacherName}</td>
                     </tr>
@@ -129,13 +135,13 @@ export const ReportCardModal: React.FC = () => {
               <span className="text-emerald-800 font-bold uppercase text-[10px] tracking-wider">
                 {t("Projected Division", "Makadirio ya Daraja")}
               </span>
-              <p className="text-xl font-black text-emerald-950 mt-1">{student.projectedDivision}</p>
+              <p className="text-xl font-black text-emerald-950 mt-1">{academicResults.projectedDivision}</p>
               <p className="text-xs text-emerald-800 font-bold mt-0.5">
-                {student.projectedDivision === 'Not Applicable'
+                {academicResults.projectedDivision === 'Not Applicable'
                   ? 'Division is calculated for Form 4 and Form 6 examination classes.'
                   : student.classLevel === 'Form 6'
-                    ? `ACSEE estimate: ${student.projectedPoints} points (best 3 principal subjects)`
-                    : `CSEE estimate: ${student.projectedPoints} points (best 7 subjects)`}
+                    ? `ACSEE estimate: ${academicResults.projectedPoints} points (best 3 principal subjects)`
+                    : `CSEE estimate: ${academicResults.projectedPoints} points (best 7 subjects)`}
               </p>
             </div>
 

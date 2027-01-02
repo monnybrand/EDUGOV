@@ -45,6 +45,7 @@ import { filterTransactionsForStudent } from '../../lib/feeBilling';
 import { isTanzaniaFormFourClass } from '../../lib/tanzaniaEducation';
 import { apiFetch } from '../../lib/api';
 import { canEditStudentRecord } from '../../lib/roles';
+import { getStudentAcademicResults } from '../../lib/examReview';
 import type { Invoice, PaymentTransaction } from '../../types';
 
 export const StudentProfileScreen: React.FC = () => {
@@ -127,19 +128,24 @@ export const StudentProfileScreen: React.FC = () => {
         daysAbsent: student.daysAbsent ?? 0
       };
 
-  // Subject marks for radar & charts
-  const radarData = (student.subjects || []).map(s => ({
-    subject: s?.subjectName ? s.subjectName.split(' ')[0] : 'Subject',
-    score: s?.score || 0,
+  const academicResults = getStudentAcademicResults(student, examRecords);
+  const eligibleSubjectNames = new Set(
+    academicResults.subjects.map(subject => subject.subjectName.trim().toLowerCase())
+  );
+  const radarData = academicResults.subjects
+    .filter(subject => subject.score !== null)
+    .map(subject => ({
+    subject: subject.subjectName ? subject.subjectName.split(' ')[0] : 'Subject',
+    score: subject.score || 0,
     fullMark: 100
   }));
 
   const publishedStudentExamRecords = examRecords.filter(record =>
-    record.studentId === student.id && record.status === 'Published'
+    record.studentId === student.id
+    && record.status === 'Published'
+    && eligibleSubjectNames.has(record.subjectName.trim().toLowerCase())
   );
-  const publishedExamAverage = publishedStudentExamRecords.length
-    ? publishedStudentExamRecords.reduce((sum, record) => sum + record.totalScore, 0) / publishedStudentExamRecords.length
-    : null;
+  const publishedExamAverage = academicResults.averageScore;
   const termTotals = new Map<string, { term: string; total: number; count: number }>();
   publishedStudentExamRecords.forEach(record => {
     const key = `${record.term} ${record.year}`;
@@ -728,7 +734,7 @@ export const StudentProfileScreen: React.FC = () => {
                   {student.firstName} {student.middleName} {student.lastName}
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-mono font-bold">
-                  {student.projectedDivision}
+                  {academicResults.projectedDivision}
                 </span>
                 <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 text-xs font-medium">
                   {student.classLevel} - {student.stream}
@@ -748,13 +754,16 @@ export const StudentProfileScreen: React.FC = () => {
           <div className={`grid ${isTeacher ? 'grid-cols-2' : 'grid-cols-3'} gap-3 w-full md:w-auto text-center text-xs`}>
             <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
               <span className="text-[10px] text-slate-400 uppercase font-semibold">
-                {publishedExamAverage === null ? t("GPA Score", "GPA") : t("Published Average", "Wastani wa Matokeo")}
+                {publishedExamAverage === null ? t("GPA Score", "GPA") : t("Subject Average", "Wastani wa Masomo")}
               </span>
               <p className="text-lg font-black text-emerald-400 font-mono">
                 {publishedExamAverage === null
-                  ? (student.currentGpa ?? 0).toFixed(2)
+                  ? academicResults.currentGpa.toFixed(2)
                   : `${publishedExamAverage.toFixed(1)}%`}
               </p>
+              {publishedExamAverage !== null && (
+                <p className="text-[10px] text-slate-400">{t("GPA", "GPA")}: {academicResults.currentGpa.toFixed(2)} / 4.00</p>
+              )}
             </div>
             <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700">
               <span className="text-[10px] text-slate-400 uppercase font-semibold">{t("Attendance", "Mahudhurio")}</span>
@@ -815,7 +824,7 @@ export const StudentProfileScreen: React.FC = () => {
                   </p>
                 </div>
                 <div className="px-3 py-1 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-bold text-emerald-800">
-                  {student.projectedDivision === 'Pending' ? t('No published results yet', 'Hakuna matokeo yaliyochapishwa') : `${t('Projected Points:', 'Pointi:')} ${student.projectedPoints} (${student.projectedDivision})`}
+                  {academicResults.projectedDivision === 'Pending' ? t('No published results yet', 'Hakuna matokeo yaliyochapishwa') : `${t('Projected Points:', 'Pointi:')} ${academicResults.projectedPoints} (${academicResults.projectedDivision})`}
                 </div>
               </div>
 
@@ -834,23 +843,24 @@ export const StudentProfileScreen: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {(student.subjects || []).map((sub, idx) => (
+                    {academicResults.subjects.map((sub, idx) => (
                       <tr key={idx} className="hover:bg-slate-50/50">
                         <td className="p-3 font-mono font-semibold text-slate-500">{sub.subjectCode}</td>
                         <td className="p-3 font-bold text-slate-900">
-                          {sub.subjectName} <span className="text-[11px] text-slate-500 font-normal">({sub.subjectNameSw})</span>
+                          {sub.subjectName} {sub.subjectNameSw && <span className="text-[11px] text-slate-500 font-normal">({sub.subjectNameSw})</span>}
                         </td>
-                        <td className="p-3 text-center font-bold text-slate-900">{sub.score}%</td>
+                        <td className="p-3 text-center font-bold text-slate-900">{sub.score === null ? '—' : `${sub.score}%`}</td>
                         <td className="p-3 text-center">
                           <span className={`inline-block w-6 py-0.5 rounded font-black text-xs text-center ${
                             sub.grade === 'A' ? 'bg-emerald-100 text-emerald-800' :
                             sub.grade === 'B' ? 'bg-blue-100 text-blue-800' :
-                            sub.grade === 'C' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
+                            sub.grade === 'C' ? 'bg-amber-100 text-amber-800' :
+                            sub.grade === null ? 'bg-slate-100 text-slate-500' : 'bg-rose-100 text-rose-800'
                           }`}>
-                            {sub.grade}
+                            {sub.grade || '—'}
                           </span>
                         </td>
-                        <td className="p-3 text-center font-mono font-bold text-slate-800">{sub.points}</td>
+                        <td className="p-3 text-center font-mono font-bold text-slate-800">{sub.points ?? '—'}</td>
                         <td className="p-3 text-slate-700 italic text-[11px]">{sub.remarks}</td>
                         <td className="p-3 text-slate-500 text-[11px]">{sub.teacherName}</td>
                       </tr>

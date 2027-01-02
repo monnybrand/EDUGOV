@@ -41,7 +41,11 @@ import {
 } from '../lib/roles';
 import { getSchoolClassLevelOptions, getTeacherAssignmentScope, hasTeachingAssignments, isTeachingUser, matchesAssignedClass, matchesTeacherScope, matchesTeachingSubject } from '../lib/teacherAssignments';
 import { applyPublishedExamRecord, recalculateStudentDivision } from '../lib/examReview';
-import { applyPaymentToInvoice, reconcileAnnualStudentInvoices } from '../lib/feeBilling';
+import {
+  applyPaymentToInvoice,
+  reconcileAnnualStudentInvoices,
+  summarizeStudentFeesFromInvoices
+} from '../lib/feeBilling';
 import { getAcademicTerms } from '../lib/schoolSettings';
 import { getInactivityStatus, SESSION_IDLE_TIMEOUT_MS, SESSION_WARNING_LEAD_MS } from '../lib/sessionTimeout';
 import { reportPublicSecurityActivity, reportSchoolSecurityActivity } from '../lib/securityActivity';
@@ -1440,6 +1444,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       receiptNumber: receiptNo
     };
 
+    const invoice = invoices.find(item => item.id === paymentData.invoiceId);
+    if (!invoice || invoice.studentId !== paymentData.studentId) {
+      throw new Error('The selected invoice could not be matched to this student.');
+    }
+    const updatedInvoice = applyPaymentToInvoice(invoice, paymentData.amountTzs);
+    const updatedInvoices = invoices.map(item =>
+      item.id === updatedInvoice.id ? updatedInvoice : item
+    );
+
     setTransactions(prev => [newTransaction, ...prev]);
     if (supabase && currentUser?.schoolId) {
       void supabase
@@ -1453,37 +1466,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }, { onConflict: 'school_id,collection,record_id' });
     }
 
-    setInvoices(prev => prev.map(invoice => {
-      if (invoice.id !== paymentData.invoiceId) return invoice;
-      const updated = applyPaymentToInvoice(invoice, paymentData.amountTzs);
-      if (supabase && currentUser?.schoolId) {
-        void supabase
-          .from('school_records')
-          .upsert({
-            school_id: currentUser.schoolId,
-            collection: 'invoices',
-            record_id: invoice.id,
-            payload: updated,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'school_id,collection,record_id' });
-      }
-      return updated;
-    }));
+    setInvoices(updatedInvoices);
+    if (supabase && currentUser?.schoolId) {
+      void supabase
+        .from('school_records')
+        .upsert({
+          school_id: currentUser.schoolId,
+          collection: 'invoices',
+          record_id: updatedInvoice.id,
+          payload: updatedInvoice,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'school_id,collection,record_id' });
+    }
 
-    // Update student fee balance
-    setStudents(prev => prev.map(student => {
-      if (student.id === paymentData.studentId) {
-        const newPaid = student.totalFeesPaid + paymentData.amountTzs;
-        const newBal = Math.max(0, student.totalFeesInvoiced - newPaid);
-        return {
-          ...student,
-          totalFeesPaid: newPaid,
-          balanceDue: newBal,
-          feeStatus: newBal === 0 ? 'Cleared' : newPaid > 0 ? 'Partial' : 'Arrears'
-        };
-      }
-      return student;
-    }));
+    setStudents(prev => prev.map(student =>
+      student.id === paymentData.studentId
+        ? summarizeStudentFeesFromInvoices(student, updatedInvoices)
+        : student
+    ));
 
     return newTransaction;
   };
@@ -1557,20 +1557,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const current = invoices.find(existing => existing.id === invoice.id);
       return !current || JSON.stringify(current) !== JSON.stringify(invoice);
     });
-    const nextStudents = students.map(student => {
-      const studentInvoices = nextInvoices.filter(invoice => invoice.studentId === student.id);
-      if (!studentInvoices.length) return student;
-      const totalFeesInvoiced = studentInvoices.reduce((total, invoice) => total + invoice.amountTzs, 0);
-      const totalFeesPaid = studentInvoices.reduce((total, invoice) => total + invoice.paidAmountTzs, 0);
-      const balanceDue = Math.max(0, totalFeesInvoiced - totalFeesPaid);
-      return {
-        ...student,
-        totalFeesInvoiced,
-        totalFeesPaid,
-        balanceDue,
-        feeStatus: balanceDue === 0 ? 'Cleared' : totalFeesPaid > 0 ? 'Partial' : 'Arrears'
-      };
-    });
+    const nextStudents = students.map(student =>
+      summarizeStudentFeesFromInvoices(student, nextInvoices)
+    );
     const changedStudents = nextStudents.filter(student => {
       const current = students.find(existing => existing.id === student.id);
       return current && (

@@ -6,7 +6,8 @@ import {
   buildAnnualStudentInvoice,
   filterTransactionsForStudent,
   getFeeItemAmountForClass,
-  reconcileAnnualStudentInvoices
+  reconcileAnnualStudentInvoices,
+  summarizeStudentFeesFromInvoices
 } from './feeBilling';
 
 test('payment history only matches a student id or their non-empty GePG control number', () => {
@@ -90,6 +91,36 @@ const fee = (overrides: Partial<FeeStructureItem> = {}): FeeStructureItem => ({
   termSplit: { 'term-1': 50, 'term-2': 30, 'term-3': 20 },
   description: 'Tuition',
   ...overrides
+});
+
+test('student fee totals are recalculated from all linked invoice payments', () => {
+  const firstInvoice = buildAnnualStudentInvoice(student(), [fee()], terms, 2026, { id: 'invoice-1' })!;
+  const secondInvoice = buildAnnualStudentInvoice(
+    student(),
+    [fee({ id: 'fee-2', amountTzs: 500 })],
+    terms,
+    2026,
+    { id: 'invoice-2', billingKind: 'supplemental' }
+  )!;
+  const partiallyPaid = [
+    applyPaymentToInvoice(firstInvoice, 250),
+    applyPaymentToInvoice(secondInvoice, 300)
+  ];
+
+  const partialSummary = summarizeStudentFeesFromInvoices(student(), partiallyPaid);
+  assert.equal(partialSummary.totalFeesInvoiced, 1500);
+  assert.equal(partialSummary.totalFeesPaid, 550);
+  assert.equal(partialSummary.balanceDue, 950);
+  assert.equal(partialSummary.feeStatus, 'Partial');
+
+  const fullyPaid = [
+    applyPaymentToInvoice(firstInvoice, firstInvoice.amountTzs),
+    applyPaymentToInvoice(secondInvoice, secondInvoice.amountTzs)
+  ];
+  const clearedSummary = summarizeStudentFeesFromInvoices(student(), fullyPaid);
+  assert.equal(clearedSummary.totalFeesPaid, 1500);
+  assert.equal(clearedSummary.balanceDue, 0);
+  assert.equal(clearedSummary.feeStatus, 'Cleared');
 });
 
 test('builds per-class annual invoices with annual, per-term, and once-off installment amounts', () => {

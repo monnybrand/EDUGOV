@@ -19,6 +19,25 @@ export const filterTransactionsForStudent = <T extends Pick<PaymentTransaction, 
   );
 };
 
+export const summarizeStudentFeesFromInvoices = (
+  student: Student,
+  invoices: readonly Invoice[]
+): Student => {
+  const studentInvoices = invoices.filter(invoice => invoice.studentId === student.id);
+  if (!studentInvoices.length) return student;
+
+  const totalFeesInvoiced = studentInvoices.reduce((total, invoice) => total + invoice.amountTzs, 0);
+  const totalFeesPaid = studentInvoices.reduce((total, invoice) => total + invoice.paidAmountTzs, 0);
+  const balanceDue = Math.max(0, totalFeesInvoiced - totalFeesPaid);
+  return {
+    ...student,
+    totalFeesInvoiced,
+    totalFeesPaid,
+    balanceDue,
+    feeStatus: balanceDue === 0 ? 'Cleared' : totalFeesPaid > 0 ? 'Partial' : 'Arrears'
+  };
+};
+
 const normalizeClassLevel = (classLevel: string): string =>
   classLevel.trim().toLowerCase().replace(/\s+/g, '');
 

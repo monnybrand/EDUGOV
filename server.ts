@@ -59,7 +59,11 @@ import {
 import { generatePortalTemporaryPassword } from './src/lib/portalCredentials';
 import { sameClassLocation } from './src/lib/teacherAssignments';
 import { formatExamReviewAuditDetails, getExamSubmissionId } from './src/lib/examReview';
-import { applyPaymentToInvoice, reconcileAnnualStudentInvoices } from './src/lib/feeBilling';
+import {
+  applyPaymentToInvoice,
+  reconcileAnnualStudentInvoices,
+  summarizeStudentFeesFromInvoices
+} from './src/lib/feeBilling';
 import { getAcademicTerms } from './src/lib/schoolSettings';
 import {
   buildSmsProviderRequest,
@@ -4553,20 +4557,9 @@ app.post('/api/billing/reconcile', async (request: Request, response: Response) 
     return !previous || JSON.stringify(previous) !== JSON.stringify(invoice);
   });
 
-  const updatedStudents = students.map(student => {
-    const studentInvoices = reconciledInvoices.filter(invoice => invoice.studentId === student.id);
-    if (!studentInvoices.length) return student;
-    const totalFeesInvoiced = studentInvoices.reduce((total, invoice) => total + invoice.amountTzs, 0);
-    const totalFeesPaid = studentInvoices.reduce((total, invoice) => total + invoice.paidAmountTzs, 0);
-    const balanceDue = Math.max(0, totalFeesInvoiced - totalFeesPaid);
-    return {
-      ...student,
-      totalFeesInvoiced,
-      totalFeesPaid,
-      balanceDue,
-      feeStatus: balanceDue === 0 ? 'Cleared' : totalFeesPaid > 0 ? 'Partial' : 'Arrears'
-    };
-  });
+  const updatedStudents = students.map(student =>
+    summarizeStudentFeesFromInvoices(student, reconciledInvoices)
+  );
   const changedStudents = updatedStudents.filter(student => {
     const previous = students.find(existing => existing.id === student.id);
     return previous && (
@@ -4711,14 +4704,28 @@ app.post('/api/payments/manual', async (request: Request, response: Response) =>
   const now = new Date();
   const updatedInvoice = applyPaymentToInvoice(invoice, amountTzs, now.toISOString().slice(0, 10));
   const student = studentRow.payload as Student;
-  const totalFeesPaid = Number(student.totalFeesPaid || 0) + amountTzs;
-  const balanceDue = Math.max(0, Number(student.totalFeesInvoiced || 0) - totalFeesPaid);
-  const updatedStudent = {
-    ...student,
-    totalFeesPaid,
-    balanceDue,
-    feeStatus: balanceDue === 0 ? 'Cleared' : totalFeesPaid > 0 ? 'Partial' : 'Arrears'
-  };
+  const { data: invoiceRows, error: invoiceListError } = await membership.client
+    .from('school_records')
+    .select('payload')
+    .eq('school_id', membership.schoolId)
+    .eq('collection', 'invoices')
+    .contains('payload', { studentId: student.id });
+  if (invoiceListError) {
+    console.error('Manual payment could not load student invoices for balance reconciliation.', {
+      code: invoiceListError.code,
+      message: invoiceListError.message
+    });
+    response.status(502).json({ error: 'The student fee balance could not be recalculated after payment.' });
+    return;
+  }
+  const studentInvoices = (invoiceRows || [])
+    .map(row => row.payload as Invoice)
+    .filter(studentInvoice => studentInvoice.studentId === student.id)
+    .map(studentInvoice => studentInvoice.id === updatedInvoice.id ? updatedInvoice : studentInvoice);
+  if (!studentInvoices.some(studentInvoice => studentInvoice.id === updatedInvoice.id)) {
+    studentInvoices.push(updatedInvoice);
+  }
+  const updatedStudent = summarizeStudentFeesFromInvoices(student, studentInvoices);
   const paymentId = `manual_${crypto.randomUUID()}`;
   const receiptNumber = `REC-${now.getFullYear()}-${paymentId.slice(-8).toUpperCase()}`;
   const transaction: PaymentTransaction = {
